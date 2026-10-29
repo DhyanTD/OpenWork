@@ -1,0 +1,31 @@
+# Using Open Work
+
+## Plan a day
+
+Review your timezone, working days, hours, break and holidays in Settings. Create a project and tasks with remaining effort and an agreed deadline. An example workspace is available only while the database is empty.
+
+Use **Review schedule**, inspect the revised finish times, then **Apply schedule**. Original deadlines and the first accepted plan stay available. Drag future blocks to move them, use the bottom handle to reserve more/less time, or press Enter to use date/time fields and split a block. Arrow keys move five minutes; Shift+arrow resizes. Review and apply every proposal. Resize reserves capacity; use the task editor to revise the actual effort estimate.
+
+Fixed events reserve calendar space without logging work. Planning is bounded to a 90-day horizon and explains conflicts rather than inventing an achievable finish.
+
+## Capture the real day
+
+Start a task. When something interrupts it, choose **Interrupt**, describe the work, give a reason and an initial estimate. Private requester details stay out of the default manager report. Nested interruptions preserve the resume chain.
+
+Choose **Resume previous**, **Record recovery** or stop when finished. Recovery is optional actual time, not an automatic penalty. Use **Log past work** for missed records and **Activity** to correct closed records. Corrections require a reason and retain the earlier record. Overlaps must be explicitly resolved.
+
+After restart or a detected timer gap, review whether to stop at the last heartbeat, leave an unclassified gap and resume now, or confirm that you worked continuously. Do not use continuous confirmation to fill unknown time.
+
+## Explain the day
+
+Reports show recorded time, interruption titles and the current task outlook. Review and edit the text before copying or exporting. Save a snapshot to retain exactly what you shared. The app never sends a manager report automatically. Current forecasts are identified as current; saved report snapshots retain their original wording/cutoff.
+
+CSV exports closed effective records; JSON exports complete history and may contain private notes. An unfinished timer is not a timesheet entry. OZT preparation uses reviewed closed portions and a separate explicit submission step; see the integration guide.
+
+## Install and run
+
+For this CachyOS/Hyprland build, make the supplied AppImage executable if your download method removed its executable permission, then run it. It needs no source checkout, dev server or OZT for local tracking. The build is an initial implementation awaiting the native qualification listed in `acceptance.md`.
+
+The normal database is under the app-data folder shown in Settings, usually `~/.local/share/io.dhyantd.openwork/`. Development/browser tests use separate generated databases. Do not treat the example/browser workspace as your native work database.
+
+For an optional Hyprland binding, configure your own executable path in the suggested `open-work --quick-interrupt` command shown in Settings. The running app uses a single-instance guard. The binding and focus behavior still require native qualification; the in-app Interrupt button is always available.

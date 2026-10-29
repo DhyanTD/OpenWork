@@ -1,0 +1,12 @@
+{
+  "day_view_ms": 27.65917,
+  "includes": "transaction, forecast, day snapshot and serialization",
+  "median_capture_ms": 204.652995,
+  "mode": "release",
+  "p95_capture_ms": 232.339906,
+  "report_ms": 143.011179,
+  "samples": 20,
+  "segments": 100000,
+  "sqlite": "3.51.3",
+  "tasks": 10000
+}

@@ -1,0 +1,87 @@
+# Implementation and acceptance evidence
+
+Status: **working initial implementation, not a fully qualified first release**. Recorded 30 October 2026 on Dhyan's CachyOS/Hyprland machine. The implementation plan remains the release contract; an implemented behavior is not automatically a passed acceptance scenario.
+
+## Delivered behavior
+
+- Separate native Tauri 2 application and SQLite database; no login needed for local tracking.
+- Projects/tasks, original and revised commitments, remaining-effort checkpoints and optional low/high scenarios.
+- Atomic timer switches, nested interruptions, explicit recovery, manual entries, overlap splitting/correction and restart/suspend gap review.
+- Calendar-aware day/week plan, fixed reservations, baseline outlines, preview/apply/undo, pointer and keyboard move/resize and numeric split/edit controls.
+- Immutable audit and impact records, daily report editing/snapshots, CSV/JSON/Markdown exports, checked SQLite backups and restore.
+- Optional isolated OZT process adapter, task import, reviewed date portions, aggregate rounding, durable handoff markers and conservative uncertainty/reconciliation states.
+
+## Automated checks
+
+| Command | Observed result |
+| --- | --- |
+| `pnpm verify` | Formatting, TypeScript/Vite production assets, 2 frontend unit tests, Rust tests and warning-free core Clippy passed. The final Rust run has 22 core scenarios, 3 fake-OZT integration scenarios and 1 generated-contract check. |
+| `pnpm test:e2e` | One multi-step browser workday replay passed against the actual Rust engine and fresh SQLite database (6.6 s including startup). Covers onboarding, start/interrupt/resume/stop/reload, preview/apply/cancel, keyboard move and pointer resize, report snapshot retention, private-context exclusion, project filtering, CSV and backup. |
+| `node scripts/tool.mjs cargo test --release --no-default-features volume_budget -- --ignored --nocapture` | Passed on 10,000 open tasks and 100,000 historical segments; 20 captures, p95 232.34 ms, median 204.65 ms. Day snapshot 27.66 ms; report 143.01 ms. Raw result: `performance.json`. |
+| `pnpm desktop:build` | Native release binary and x86_64 AppImage build successfully. Final checksum is in `release.json`. |
+
+The volume test includes transaction, full forecast, day snapshot and JSON serialization. It does **not** measure WebKit rendering/input latency or establish a universal hardware guarantee. The benchmark intentionally leaves all 10,000 tasks open. Internal immutable history uses shared references; journal writes do not rebuild a full identity map on every capture. Snapshots bound the displayed audit/impact tail while full records remain persisted.
+
+Target: Intel Core i7-14700HX, 28 logical CPUs; Linux 7.2.11-1-cachyos x86_64; Node 24.22.0, pnpm 12.14.0, Rust 1.99.1; GTK 3.24.52, WebKitGTK 4.1 2.54.1; bundled SQLite 3.51.3. Rust/SQLite work runs on blocking workers. Native OZT process I/O releases the database mutex; a fake 1.5-second external operation was tested concurrently with a local capture under 250 ms.
+
+## Native package evidence
+
+The AppImage was launched directly without a development server requirement, with `XDG_DATA_HOME` pointing at a generated `.dev-data/native-smoke/` directory. The main process and WebKit child processes remained running; it created schema version 1 and passed database integrity checking. No real workspace records were written. The test process was stopped afterwards. This establishes a startup smoke check, not native UI acceptance of the full workflow.
+
+Bundling initially timed out downloading official Tauri tools. Retrying the same official downloads over IPv4 succeeded; cached tools are local to `.build-cache/` and excluded from Git. No TLS protections were bypassed. Production assets contain no development bridge.
+
+## Plan acceptance coverage
+
+**Verified** means the specified calculations/invariants have focused automated evidence. **Partial** identifies the missing part of the original scenario. **Pending** requires a native/environment/live exercise. These are not waived requirements.
+
+| IDs | State and evidence / remaining check |
+| --- | --- |
+| A01 | Partial: standalone browser replay and native startup pass without OZT/account; packaged full workflow under blocked networking pending. |
+| A02–A04 | Verified: durable receipts/stale request tests, atomic switches and nested exclusive resume chain. |
+| A05 | Partial: explicit recovery and reference totals pass; resume-note-specific native flow needs review. |
+| A06 | Partial: rejected transaction rollback and restart persistence pass; process-kill fault injection around commit pending. |
+| A07 | Partial: restart enters gap review and CSV excludes open gaps; physical suspend/overnight native exercise pending. |
+| A08–A09 | Verified: overlap corrections/splits retain originals; backdated checkpoint credit is not duplicated. |
+| A10 | Verified in core: zero remaining stays unfinished with no invented finish; native review messaging needs qualification. |
+| A11 | Verified: 11:55 finish and 55 working minutes of shift for the reference support/recovery scenario. |
+| A12 | Partial: deadline/shift calculations implemented; exact separate slack reference case not yet recorded as a focused test. |
+| A13 | Verified: weekend capacity skips non-working time; working and elapsed deltas are separate fields. |
+| A14 | Partial: fixed meeting and default break/calendar calculations pass; explicit holiday matrix still pending. |
+| A15 | Partial: empty workdays/zero remaining have explicit unknown/conflict results; full impossible-pin/horizon matrix pending. |
+| A16–A17 | Partial: browser preview/cancel and core buffer-versus-effort tests pass; cross-day native gesture exercise pending. |
+| A18 | Verified: stale workspace versions are rejected before applying a revision. |
+| A19 | Partial: signed incremental impacts and immutable correction history exist; complete estimate-overrun/correction/undo ledger matrix pending. |
+| A20 | Partial: browser keyboard move, pointer resize and numeric split controls implemented; native gesture/focus equivalence pending. |
+| A21 | Verified: exact two-date portions preserve the source interval. |
+| A22 | Partial: ambiguous DST local input rejected and heartbeat clock/gap review implemented; physical/manual clock-jump exercise pending. |
+| A23 | Partial: rejected SQL transaction leaves state/audit unchanged; disk-full and locked-database fault injection pending. |
+| A24 | Partial: exclusive report totals and provisional/approximate labels tested; full nested partial-day matrix pending. |
+| A25 | Verified: revised commitment retains the original deadline and baseline blocks. |
+| A26 | Partial: edited report snapshot retention passes browser replay; correction-after-snapshot cross-check pending. |
+| A27–A28 | Verified: three 20-second records round once to one minute; 23:50–00:20 exports as 10/20 minutes. |
+| A29 | Partial: duplicate source coverage is rejected and corrections flag allocations for review; full success/new-work/correction matrix pending. |
+| A30–A33 | Partial: bounded parsing/version checks/profile identity checks/marker reconciliation implemented; exhaustive malformed-output/device-login/lost-stdout fixture matrix pending. |
+| A34 | Partial: exit-zero pending and submitted-with-remote-ID outcomes pass isolated fixtures; mixed-batch fixture pending. |
+| A35 | Partial: uncertain state blocks replay and unsafe pending queues block bulk sync; exhaustive timeout/5xx/stale-submission cases pending. |
+| A36 | Partial: restore pauses allocations for reconciliation; remote-success-after-backup lifecycle exercise pending. |
+| A37 | Partial: fixed argument arrays, bounded output and redacted errors implemented; adversarial process fixture matrix pending. |
+| A38 | Partial: retirement and explicit absence reconciliation implemented; replacement-profile lifecycle test pending. |
+| A39 | Pending: user-authorized live separate device login and reviewed sandbox submission. No real Zoho time logs created. |
+| A40 | Partial: packaged launch smoke passes; fresh offline full workflow with no Node on runtime PATH pending. |
+| A41 | Pending native qualification: second-instance quick-interrupt command exists; Hyprland shortcut, focus and multi-monitor scaling need exercise. |
+| A42 | Partial: consistent backup/restore and tamper/schema rejection pass; full active-recording/incompatible-manifest matrix pending. |
+| A43 | Partial: engine volume budgets pass on recorded hardware; end-to-end native input/render latency still unmeasured. |
+| A44 | Partial: multi-step browser workday and core correction/midnight scenarios pass separately; one complete realistic native replay pending. |
+
+## Remaining release work
+
+1. Add the fault-injection, ledger and process-output fixtures identified above; close acceptance gaps without relaxing expected results.
+2. Complete the native Hyprland/offline/suspend/multi-monitor replay and compare actual totals, commitments and signed impacts.
+3. Perform the separate user-driven OZT device login and one reviewed low-risk remote batch. Until then, label OZT integration experimental and fixture-tested.
+4. Introduce a new numbered migration only when schema version 2 is needed; the current fresh schema is version 1 and rejects incompatible future versions.
+
+There is no automatic scheduled backup policy yet; use Settings to create explicit snapshots. The current audit/impact view is limited to the latest 200 entries and task search to 100 matches; JSON export retains complete history. The first implementation provides local history, not tamper-proof evidence. No direct Zoho connector, colleague account system or additional platform qualification is included.
+
+## OZT preservation
+
+Read-only recheck after implementation: source HEAD remains `cd57dbe55d1e7931ec66d6afcdb117116014cf29`. Its working tree still contains the same pre-existing `AGENTS.md` type change and `AGENTS.md.bak.20261029-233456` untracked file. No OZT executable or normal profile was used by tests; fixtures use private temporary directories. OZT code and its normal configuration/timer/queue were not modified.

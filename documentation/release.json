@@ -1,0 +1,12 @@
+{
+  "product": "Open Work",
+  "version": "0.1.0",
+  "qualification": "initial implementation; see acceptance.md for pending release checks",
+  "platform": "CachyOS/Hyprland x86_64",
+  "artifact": "src-tauri/target/release/bundle/appimage/Open Work_0.1.0_amd64.AppImage",
+  "bytes": 117549560,
+  "sha256": "80d1f28d5e3337f82af0208b272a9547dcccfe62bc8af0f41d35a6b3b88ca559",
+  "application_source_commit": "fe41632e3b8155d9f5b618f08e890984a49df415",
+  "recorded_at": "2026-10-29T19:57:11.084882+00:00",
+  "live_zoho_verified": false
+}

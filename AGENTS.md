@@ -1,0 +1,12 @@
+# Open Work
+
+Read `IMPLEMENTATION-PLAN.md`, `GLOSSARY.md` and `documentation/acceptance.md` before changing behavior. This is an initial implementation, not a fully qualified release. Keep acceptance gaps explicit.
+
+- Work in this repository only. Do not modify the separate OpenZohoConnect repository or its normal data/profile/timer/queue. Automated integration tests must use fixtures and private temporary directories.
+- Rust owns scheduling, accounting, validation, persistence and process execution. React uses generated DTOs in `src/contracts.ts`; regenerate with `pnpm core:test`, not manual edits.
+- Preserve original commitments, superseded actual records, signed impacts, audit history and saved report snapshots. Plans never create actual work. Resolve overlaps and unexplained timer gaps explicitly.
+- SQLite schema/migrations are owned by the implementation agent under the approved plan. The shipped schema is version 1; introduce a numbered migration and upgrade tests for later changes. Preserve unsupported databases.
+- External submission is separate from local capture. Never infer remote success from exit zero or replay an uncertain POST. OZT is optional and uses a separate immutable-portal profile.
+- Keep secrets and real client fixtures out of source, logs and reports. The renderer must not gain arbitrary SQL, shell or filesystem access. The loopback bridge is development-only.
+- Use `pnpm verify`, and run relevant workflow/fixture checks for behavior changes. The volume budget is an explicit release-mode ignored test; do not change its fixture to make it pass. Record actual native/live checks separately from browser/fixture evidence.
+- Make coherent commits as requested by the user. Do not push or create a remote unless asked.

@@ -45,5 +45,8 @@ else if (mode === "browser" || mode === "browser-test") {
       "--strictPort",
     ]);
   }
-} else code = await run("pnpm", ["exec", "tauri", ...args]);
+} else {
+  if (args[0] === "build") env.XDG_CACHE_HOME ??= resolve(root, ".build-cache");
+  code = await run("pnpm", ["exec", "tauri", ...args]);
+}
 process.exit(code);
