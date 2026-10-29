@@ -1,4 +1,167 @@
 use chrono::{TimeZone, Utc};
+#[test]
+fn bundled_sqlite_contains_wal_reset_fix() {
+    assert!(
+        rusqlite::version_number() >= 3_051_003,
+        "SQLite {} is too old",
+        rusqlite::version()
+    );
+}
+fn connection(s: &mut Store) -> String {
+    apply(
+        s,
+        Action::AddConnection {
+            executable: "/example/ozt".into(),
+            broker: "https://example.com".into(),
+            portal: "7".into(),
+            project: "9".into(),
+            account: "Test".into(),
+        },
+        time(9, 0),
+    );
+    s.state.connections.last().unwrap().id.clone()
+}
+fn allocate(s: &mut Store, connection_id: &str, ids: Vec<String>, date: &str, at: i64) {
+    apply(
+        s,
+        Action::PrepareExport {
+            connection_id: connection_id.into(),
+            segment_ids: ids,
+            target: "31".into(),
+            general: false,
+            date: date.into(),
+            billing: "Non Billable".into(),
+            notes: String::new(),
+        },
+        at,
+    );
+}
+#[test]
+fn aggregate_rounding_and_source_coverage() {
+    let (_d, mut s, _) = setup();
+    let c = connection(&mut s);
+    for i in 0..3 {
+        apply(
+            &mut s,
+            Action::Manual {
+                activity: Activity {
+                    task_id: None,
+                    project_id: None,
+                    title: "Support".into(),
+                    category: "support".into(),
+                    notes: String::new(),
+                },
+                start: time(9, 0) + i * 20_000,
+                end: time(9, 0) + (i + 1) * 20_000,
+                approximate: false,
+                replace_overlaps: false,
+                reason: "Test fixture".into(),
+            },
+            time(10, 0),
+        );
+    }
+    let ids = s.state.segments.iter().map(|s| s.id.clone()).collect();
+    allocate(&mut s, &c, ids, "2026-10-30", time(10, 0));
+    assert_eq!(s.state.allocations[0].minutes, 1);
+    assert_eq!(s.state.allocations[0].portions.len(), 3);
+    let again = Action::PrepareExport {
+        connection_id: c,
+        segment_ids: vec![s.state.segments[0].id.clone()],
+        target: "31".into(),
+        general: false,
+        date: "2026-10-30".into(),
+        billing: "Non Billable".into(),
+        notes: String::new(),
+    };
+    assert!(s
+        .execute_at(&id(), s.state.meta.version, again, time(10, 0))
+        .is_err());
+}
+#[test]
+fn midnight_export_preserves_two_date_portions() {
+    let (_d, mut s, t) = setup();
+    let c = connection(&mut s);
+    let end = Utc
+        .with_ymd_and_hms(2026, 10, 31, 0, 20, 0)
+        .unwrap()
+        .timestamp_millis();
+    apply(
+        &mut s,
+        Action::Manual {
+            activity: activity(&t),
+            start: time(23, 50),
+            end,
+            approximate: false,
+            replace_overlaps: false,
+            reason: "Evening support".into(),
+        },
+        end + 60_000,
+    );
+    let ids = vec![s.state.segments.last().unwrap().id.clone()];
+    allocate(&mut s, &c, ids.clone(), "2026-10-30", end + 60_000);
+    allocate(&mut s, &c, ids, "2026-10-31", end + 60_000);
+    assert_eq!(
+        s.state
+            .allocations
+            .iter()
+            .map(|a| a.minutes)
+            .collect::<Vec<_>>(),
+        vec![10, 20]
+    );
+}
+#[test]
+fn extra_reservation_does_not_inflate_effort() {
+    let (_d, s, t) = setup();
+    let block = Block {
+        id: id(),
+        task_id: t,
+        start: time(9, 0),
+        end: time(12, 0),
+        pinned: false,
+        manual: true,
+    };
+    let p = planner::preview(&s.state, time(9, 0), &[block], "Resize").unwrap();
+    assert!(p.conflicts.is_empty());
+    assert_eq!(p.warnings.len(), 1);
+    assert_eq!(p.forecasts[0].finish, Some(time(11, 0)));
+}
+#[test]
+fn accepted_manual_placement_changes_live_forecast() {
+    let (_d, mut s, t) = setup();
+    let block = Block {
+        id: id(),
+        task_id: t,
+        start: time(10, 0),
+        end: time(12, 0),
+        pinned: false,
+        manual: true,
+    };
+    apply(
+        &mut s,
+        Action::ApplyPlan {
+            blocks: vec![block],
+            anchor: time(9, 0),
+            reason: "Move after review".into(),
+        },
+        time(9, 0),
+    );
+    assert_eq!(
+        planner::current(&s.state, time(9, 0), "Current")
+            .unwrap()
+            .forecasts[0]
+            .finish,
+        Some(time(12, 0))
+    );
+}
+#[test]
+fn optional_estimate_scenarios_use_same_planner() {
+    let (_d, mut s, _) = setup();
+    s.state.tasks[0].low_seconds = Some(3600);
+    s.state.tasks[0].high_seconds = Some(10800);
+    let p = planner::preview(&s.state, time(9, 0), &[], "Bounds").unwrap();
+    assert_eq!(p.forecasts[0].low_finish, Some(time(10, 0)));
+    assert_eq!(p.forecasts[0].high_finish, Some(time(12, 0)));
+}
 use open_work::{actions, model::*, planner, reports, store::Store};
 fn time(hour: u32, minute: u32) -> i64 {
     Utc.with_ymd_and_hms(2026, 10, 30, hour, minute, 0)
@@ -369,4 +532,67 @@ fn daily_report_counts_exclusive_time() {
     apply(&mut s, Action::Stop, time(9, 30));
     let report = reports::report(&s.state, "2026-10-30", time(10, 0)).unwrap();
     assert_eq!(report.totals.iter().map(|t| t.seconds).sum::<i64>(), 1800);
+}
+
+#[test]
+fn fixed_meeting_and_commitment_revisions_preserve_baseline() {
+    let (_d, mut s, t) = setup();
+    apply(
+        &mut s,
+        Action::ApplyPlan {
+            blocks: vec![],
+            anchor: time(9, 0),
+            reason: "First commitment".into(),
+        },
+        time(9, 0),
+    );
+    let baseline = s.state.meta.baseline_blocks.clone();
+    apply(
+        &mut s,
+        Action::SaveEvent {
+            id: None,
+            title: "Client meeting".into(),
+            start: time(10, 0),
+            end: time(10, 30),
+            archived: false,
+            reason: "Client reserved this time".into(),
+        },
+        time(9, 0),
+    );
+    let forecast = planner::current(&s.state, time(9, 0), "After meeting").unwrap();
+    assert_eq!(forecast.forecasts[0].finish, Some(time(11, 30)));
+    assert_eq!(forecast.forecasts[0].shift_seconds, 1800);
+    assert!(forecast
+        .blocks
+        .iter()
+        .all(|b| b.end <= time(10, 0) || b.start >= time(10, 30)));
+    apply(
+        &mut s,
+        Action::EditTask {
+            id: t,
+            title: "Task A".into(),
+            estimate_seconds: 7200,
+            low_seconds: None,
+            high_seconds: None,
+            deadline: Some(time(12, 0)),
+            status: "open".into(),
+            reason: "Manager approved new commitment".into(),
+        },
+        time(9, 0),
+    );
+    assert_eq!(s.state.tasks[0].original_deadline, Some(time(11, 0)));
+    assert_eq!(s.state.tasks[0].deadline, Some(time(12, 0)));
+    assert_eq!(s.state.meta.baseline_blocks, baseline);
+}
+
+#[test]
+fn unsupported_database_schema_is_preserved() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("open-work.sqlite");
+    let conn = rusqlite::Connection::open(&path).unwrap();
+    conn.execute_batch("CREATE TABLE schema_versions(version INTEGER PRIMARY KEY); INSERT INTO schema_versions VALUES(99);").unwrap();
+    drop(conn);
+    let before = std::fs::read(&path).unwrap();
+    assert!(Store::open(dir.path()).is_err());
+    assert_eq!(std::fs::read(path).unwrap(), before);
 }

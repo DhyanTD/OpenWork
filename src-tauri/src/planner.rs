@@ -79,14 +79,22 @@ pub fn working_seconds(calendar: &Calendar, a: i64, b: i64) -> i64 {
     if a > b {
         return -working_seconds(calendar, b, a);
     }
-    let days = ((b - a) / 86_400_000 + 3).min(3700);
+    let Ok(tz) = zone(calendar) else {
+        return 0;
+    };
+    // Count local dates rather than padding by three days for every tiny shift.
+    // Calendar dates also handle 23/25-hour DST days correctly.
+    let days = (date_at(b - 1, tz) - date_at(a, tz))
+        .num_days()
+        .saturating_add(1)
+        .min(3700);
     windows(calendar, a, days)
         .unwrap_or_default()
         .iter()
         .map(|(s, e)| (e.min(&b) - s).max(0) / 1000)
         .sum()
 }
-pub fn remaining(task: &Task, segments: &[Segment], at: i64) -> i64 {
+pub fn remaining(task: &Task, segments: &[std::sync::Arc<Segment>], at: i64) -> i64 {
     let spent = segments
         .iter()
         .filter(|s| {
@@ -123,22 +131,52 @@ fn subtract(windows: Vec<(i64, i64)>, occupied: &[(i64, i64)]) -> Vec<(i64, i64)
     }
     free
 }
-pub fn preview(
+fn schedule(
     state: &Workspace,
     anchor: i64,
     placements: &[Block],
     reason: &str,
 ) -> AppResult<Preview> {
     let mut conflicts = vec![];
+    let mut warnings = vec![];
     if !state.meta.calendar.accepted {
         conflicts.push("Review your working hours before applying a schedule".into());
     }
     if state.meta.calendar.workdays.is_empty() {
         conflicts.push("No working days configured".into());
     }
-    let mut occupied = vec![];
+    let mut occupied: Vec<(i64, i64)> = state
+        .events
+        .iter()
+        .filter(|e| !e.archived && e.end > anchor)
+        .map(|e| (e.start.max(anchor), e.end))
+        .collect();
     let mut blocks = vec![];
+    let busy_end = state
+        .segments
+        .iter()
+        .find(|s| {
+            s.end.is_none()
+                && !s.superseded
+                && s.activity.category != "focus"
+                && s.activity.category != "recovery"
+        })
+        .and_then(|s| {
+            state
+                .interruptions
+                .iter()
+                .find(|i| Some(&i.id) == s.interruption_id.as_ref())
+                .map(|i| s.start + i.estimated_seconds * 1000)
+        })
+        .unwrap_or(anchor)
+        .max(anchor);
     for block in placements.iter().filter(|b| b.end > anchor) {
+        let mut shifted = block.clone();
+        if !block.pinned && block.start < busy_end && block.end > anchor {
+            shifted.start = busy_end;
+            shifted.end = busy_end + (block.end - block.start);
+        }
+        let block = &shifted;
         if block.end <= block.start || !state.tasks.iter().any(|t| t.id == block.task_id) {
             return Err(AppError::new("validation", "Invalid planned block"));
         }
@@ -163,7 +201,10 @@ pub fn preview(
         .iter()
         .find(|s| s.end.is_none() && !s.superseded)
     {
-        if active.activity.category != "focus" && active.activity.category != "break" {
+        if active.activity.category != "focus"
+            && active.activity.category != "break"
+            && active.activity.category != "recovery"
+        {
             let seconds = state
                 .interruptions
                 .iter()
@@ -180,24 +221,58 @@ pub fn preview(
     let mut tasks: Vec<_> = state.tasks.iter().filter(|t| t.status != "done").collect();
     tasks.sort_by_key(|t| (t.order, t.id.clone()));
     let mut forecasts = vec![];
+    let mut reservations: std::collections::HashMap<String, Vec<Block>> =
+        std::collections::HashMap::new();
+    for block in &blocks {
+        reservations
+            .entry(block.task_id.clone())
+            .or_default()
+            .push(block.clone());
+    }
+    let task_map: std::collections::HashMap<_, _> =
+        state.tasks.iter().map(|t| (t.id.as_str(), t)).collect();
+    let mut spent: std::collections::HashMap<&str, i64> = std::collections::HashMap::new();
+    let evaluation = if state.meta.recovery_required {
+        state.meta.heartbeat
+    } else {
+        anchor
+    };
+    for segment in state.segments.iter().filter(|s| {
+        !s.superseded
+            && s.status == "confirmed"
+            && s.activity.category != "recovery"
+            && s.activity.category != "break"
+    }) {
+        if let Some(task) = segment
+            .activity
+            .task_id
+            .as_deref()
+            .and_then(|id| task_map.get(id))
+        {
+            *spent.entry(task.id.as_str()).or_default() +=
+                (segment.end.unwrap_or(evaluation).min(evaluation)
+                    - segment.start.max(task.estimate_at))
+                .max(0)
+                    / 1000;
+        }
+    }
+    let baseline_map: std::collections::HashMap<_, _> = state
+        .meta
+        .baseline
+        .iter()
+        .map(|f| (f.task_id.as_str(), f.finish))
+        .collect();
     for task in tasks {
-        let left = remaining(
-            task,
-            &state.segments,
-            if state.meta.recovery_required {
-                state.meta.heartbeat
-            } else {
-                anchor
-            },
-        );
-        let reserved: i64 = blocks
-            .iter()
-            .filter(|b| b.task_id == task.id)
-            .map(|b| (b.end - b.start) / 1000)
-            .sum();
+        let left =
+            (task.estimate_seconds - spent.get(task.id.as_str()).copied().unwrap_or(0)).max(0);
+        let mut task_blocks: Vec<Block> = reservations
+            .get(task.id.as_str())
+            .cloned()
+            .unwrap_or_default();
+        let reserved: i64 = task_blocks.iter().map(|b| (b.end - b.start) / 1000).sum();
         let mut need = (left - reserved).max(0) * 1000;
         if reserved > left {
-            conflicts.push(format!(
+            warnings.push(format!(
                 "{} has more reserved time than its remaining estimate",
                 task.title
             ));
@@ -206,13 +281,16 @@ pub fn preview(
         for (s, e) in free {
             let used = (e - s).min(need);
             if used > 0 {
-                blocks.push(Block {
+                let new_block = Block {
                     id: format!("{}-{s}", task.id),
                     task_id: task.id.clone(),
                     start: s,
                     end: s + used,
                     pinned: false,
-                });
+                    manual: false,
+                };
+                task_blocks.push(new_block.clone());
+                blocks.push(new_block);
                 need -= used;
             }
             if s + used < e {
@@ -223,11 +301,17 @@ pub fn preview(
         let finish = if need > 0 || left == 0 {
             None
         } else {
-            blocks
-                .iter()
-                .filter(|b| b.task_id == task.id)
-                .map(|b| b.end)
-                .max()
+            let mut effort = left * 1000;
+            let mut finish = None;
+            task_blocks.sort_by_key(|b| b.start);
+            for block in task_blocks {
+                let used = (block.end - block.start).min(effort);
+                if used > 0 {
+                    finish = Some(block.start + used);
+                    effort -= used;
+                }
+            }
+            finish
         };
         if need > 0 {
             conflicts.push(format!(
@@ -235,16 +319,13 @@ pub fn preview(
                 task.title
             ));
         }
-        let baseline = state
-            .meta
-            .baseline
-            .iter()
-            .find(|f| f.task_id == task.id)
-            .and_then(|f| f.finish);
+        let baseline = baseline_map.get(task.id.as_str()).copied().flatten();
         forecasts.push(Forecast {
             task_id: task.id.clone(),
             finish,
             remaining_seconds: left,
+            low_finish: None,
+            high_finish: None,
             late_seconds: finish
                 .zip(task.deadline)
                 .map(|(f, d)| ((f - d) / 1000).max(0))
@@ -272,6 +353,61 @@ pub fn preview(
         blocks,
         forecasts,
         conflicts,
+        warnings,
         reason: reason.into(),
     })
+}
+
+pub fn current(state: &Workspace, at: i64, reason: &str) -> AppResult<Preview> {
+    let placements: Vec<_> = state
+        .meta
+        .plan
+        .iter()
+        .filter(|b| b.pinned || b.manual)
+        .cloned()
+        .collect();
+    preview(state, at, &placements, reason)
+}
+pub fn preview(
+    state: &Workspace,
+    anchor: i64,
+    placements: &[Block],
+    reason: &str,
+) -> AppResult<Preview> {
+    let mut result = schedule(state, anchor, placements, reason)?;
+    for high in [false, true] {
+        if !state.tasks.iter().any(|t| {
+            if high {
+                t.high_seconds.is_some()
+            } else {
+                t.low_seconds.is_some()
+            }
+        }) {
+            continue;
+        }
+        let mut scenario = state.clone();
+        for task in &mut scenario.tasks {
+            task.estimate_seconds = if high {
+                task.high_seconds
+            } else {
+                task.low_seconds
+            }
+            .unwrap_or(task.estimate_seconds);
+        }
+        let bound = schedule(&scenario, anchor, placements, reason)?;
+        let finishes: std::collections::HashMap<_, _> = bound
+            .forecasts
+            .iter()
+            .map(|f| (f.task_id.as_str(), f.finish))
+            .collect();
+        for forecast in &mut result.forecasts {
+            let value = finishes.get(forecast.task_id.as_str()).copied().flatten();
+            if high {
+                forecast.high_finish = value;
+            } else {
+                forecast.low_finish = value;
+            }
+        }
+    }
+    Ok(result)
 }

@@ -8,9 +8,28 @@ async fn dispatch(
     store: tauri::State<'_, Arc<Mutex<Store>>>,
 ) -> Result<Reply, String> {
     let store = store.inner().clone();
-    Ok(
-        tauri::async_runtime::spawn_blocking(move || match store.lock() {
-            Ok(mut store) => store.handle(request),
+    Ok(tauri::async_runtime::spawn_blocking(move || match request {
+        Request::Ozt {
+            connection_id,
+            operation,
+            allocation_ids,
+        } => match crate::integration::operate(
+            &mut crate::integration::Shared(store),
+            &connection_id,
+            &operation,
+            &allocation_ids,
+        ) {
+            Ok(output) => Reply {
+                output: Some(output),
+                ..Reply::default()
+            },
+            Err(error) => Reply {
+                error: Some(error),
+                ..Reply::default()
+            },
+        },
+        other => match store.lock() {
+            Ok(mut store) => store.handle(other),
             Err(_) => Reply {
                 error: Some(AppError::new(
                     "persistence",
@@ -18,13 +37,13 @@ async fn dispatch(
                 )),
                 ..Reply::default()
             },
-        })
-        .await
-        .unwrap_or_else(|_| Reply {
-            error: Some(AppError::new("persistence", "The database worker stopped")),
-            ..Reply::default()
-        }),
-    )
+        },
+    })
+    .await
+    .unwrap_or_else(|_| Reply {
+        error: Some(AppError::new("persistence", "The database worker stopped")),
+        ..Reply::default()
+    }))
 }
 pub fn run() {
     tauri::Builder::default()

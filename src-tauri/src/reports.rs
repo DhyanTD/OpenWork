@@ -22,9 +22,6 @@ pub fn report(state: &Workspace, date: &str, at: i64) -> AppResult<Report> {
             })
             .min(cutoff);
         let seconds = ((finish - s.start.max(start)) / 1000).max(0);
-        if seconds == 0 {
-            continue;
-        }
         let category = if s.end.is_none() {
             "running (provisional)".into()
         } else {
@@ -42,7 +39,11 @@ pub fn report(state: &Workspace, date: &str, at: i64) -> AppResult<Report> {
             "- {} · {} · {} min{}",
             time,
             s.activity.title,
-            seconds / 60,
+            if seconds < 60 {
+                "<1".into()
+            } else {
+                (seconds / 60).to_string()
+            },
             if s.status == "approximate" {
                 " (approximate)"
             } else {
@@ -69,7 +70,7 @@ pub fn report(state: &Workspace, date: &str, at: i64) -> AppResult<Report> {
     text.push_str("\n## Work and interruptions\n");
     text.push_str(&entries.join("\n"));
     text.push_str("\n\n## Current task outlook\nForecasts use the current estimates and calendar, not a historical reconstruction.\n\n| Task | Remaining | Original deadline | Agreed deadline | Forecast | Shift (working) |\n| --- | --- | --- | --- | --- | --- |\n");
-    let preview = planner::preview(state, at, &[], "Daily report")?;
+    let preview = planner::current(state, at, "Daily report")?;
     let fmt = |v: Option<i64>| {
         v.map(|v| {
             Utc.timestamp_millis_opt(v)
@@ -86,7 +87,7 @@ pub fn report(state: &Workspace, date: &str, at: i64) -> AppResult<Report> {
         text.push_str(&format!(
             "| {} | {} min | {} | {} | {} | {} min |\n",
             task.title.replace('|', "/"),
-            planner::remaining(task, &state.segments, at) / 60,
+            f.map(|f| f.remaining_seconds / 60).unwrap_or(0),
             fmt(task.original_deadline),
             fmt(task.deadline),
             fmt(f.and_then(|f| f.finish)),

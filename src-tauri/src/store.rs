@@ -24,6 +24,7 @@ pub struct Store {
     pub state: Workspace,
     pub directory: PathBuf,
     last_tick: std::time::Instant,
+    forecast_cache: Option<(u64, i64, Preview)>,
 }
 fn configure(conn: &SqlConnection) -> AppResult<()> {
     conn.busy_timeout(std::time::Duration::from_secs(5))?;
@@ -36,6 +37,7 @@ impl Store {
     pub fn open(directory: &Path) -> AppResult<Self> {
         private_directory(directory)?;
         let conn = SqlConnection::open(directory.join("open-work.sqlite"))?;
+        check_schema(&conn)?;
         configure(&conn)?;
         conn.execute_batch(include_str!("../migrations/001-initial.sql"))?;
         let mut store = Self {
@@ -43,15 +45,18 @@ impl Store {
             state: Workspace::default(),
             directory: directory.into(),
             last_tick: std::time::Instant::now(),
+            forecast_cache: None,
         };
         store.load()?;
         if actions::active(&store.state).is_some() {
+            let previous = store.state.clone();
             store.state.meta.recovery_required = true;
-            store.persist(&Workspace::default(), None)?;
+            store.persist(&previous, None)?;
         }
         Ok(store)
     }
     fn load(&mut self) -> AppResult<()> {
+        self.forecast_cache = None;
         self.state = Workspace::default();
         let mut query = self
             .conn
@@ -69,6 +74,7 @@ impl Store {
                 "report" => self.state.reports.push(serde_json::from_str(&data)?),
                 "connection" => self.state.connections.push(serde_json::from_str(&data)?),
                 "allocation" => self.state.allocations.push(serde_json::from_str(&data)?),
+                "event" => self.state.events.push(serde_json::from_str(&data)?),
                 _ => return Err(AppError::new("persistence", "Unsupported stored entity")),
             }
         }
@@ -117,6 +123,7 @@ impl Store {
         save!(reports, "report", |_| None, |_| None);
         save!(connections, "connection", |_| None, |_| None);
         save!(allocations, "allocation", |_| None, |_| None);
+        save!(events, "event", |_| None, |_| None);
         tx.execute("INSERT INTO metadata(id,data) VALUES(1,?1) ON CONFLICT(id) DO UPDATE SET data=excluded.data",[serde_json::to_string(&self.state.meta)?])?;
         if let Some((id, hash, response)) = receipt {
             tx.execute(
@@ -158,8 +165,11 @@ impl Store {
             ));
         }
         let old = self.state.clone();
-        let outcome = actions::apply(&mut self.state, action, at)
-            .and_then(|()| self.persist(&old, Some((operation, &request_hash, "{}"))));
+        let outcome = actions::apply(&mut self.state, action, at).and_then(|forecast| {
+            self.persist(&old, Some((operation, &request_hash, "{}")))?;
+            self.forecast_cache = forecast.map(|f| (self.state.meta.version, at, f));
+            Ok(())
+        });
         if outcome.is_err() {
             self.state = old;
         }
@@ -173,6 +183,9 @@ impl Store {
             .retain(|s| !s.superseded && s.start < end && s.end.unwrap_or(at) > start);
         state.audit = state.audit.into_iter().rev().take(200).collect();
         state.audit.reverse();
+        state.impacts = state.impacts.into_iter().rev().take(200).collect();
+        state.impacts.reverse();
+        state.meta.checkpoint.clear();
         let active = actions::active(&self.state).cloned();
         let tz = planner::zone(&state.meta.calendar)?;
         let day = planner::date_at(start, tz);
@@ -186,7 +199,14 @@ impl Store {
             view_start,
             view_end,
             active,
-            forecast: planner::preview(&self.state, at, &[], "Current forecast")?,
+            forecast: match &self.forecast_cache {
+                Some((version, instant, forecast))
+                    if *version == self.state.meta.version && *instant == at =>
+                {
+                    forecast.clone()
+                }
+                _ => planner::current(&self.state, at, "Current forecast")?,
+            },
             sqlite_version: rusqlite::version().into(),
             data_path: self.directory.to_string_lossy().into(),
         })
@@ -213,7 +233,7 @@ impl Store {
     pub fn backup(&self) -> AppResult<String> {
         let dir = self.directory.join("backups");
         private_directory(&dir)?;
-        let path = dir.join(format!("open-work-{}.sqlite", now()));
+        let path = dir.join(format!("open-work-{}-{}.sqlite", now(), id()));
         self.conn.backup(rusqlite::MAIN_DB, &path, None)?;
         let bytes = std::fs::read(&path)?;
         let checksum = format!("{:x}", Sha256::digest(&bytes));
@@ -242,6 +262,7 @@ impl Store {
         }
         let source_conn =
             SqlConnection::open_with_flags(source, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+        check_schema(&source_conn)?;
         let integrity: String =
             source_conn.query_row("PRAGMA integrity_check", [], |r| r.get(0))?;
         if integrity != "ok" {
@@ -271,6 +292,7 @@ impl Store {
             state: Workspace::default(),
             directory: PathBuf::new(),
             last_tick: std::time::Instant::now(),
+            forecast_cache: None,
         })
     }
     pub fn handle(&mut self, request: Request) -> Reply {
@@ -287,12 +309,31 @@ impl Store {
         let today = planner::date_at(at, planner::zone(&self.state.meta.calendar)?).to_string();
         let mut reply = Reply::default();
         match request {
+            Request::ExportReport { date, text } => {
+                planner::day_bounds(&date, &self.state.meta.calendar)?;
+                if text.len() > 1_000_000 {
+                    return Err(AppError::new(
+                        "validation",
+                        "Report exceeds the export limit",
+                    ));
+                }
+                let directory = self.directory.join("exports");
+                private_directory(&directory)?;
+                let path = directory.join(format!("open-work-report-{date}-{}.md", id()));
+                std::fs::write(&path, text)?;
+                reply.artifact = Some(path.to_string_lossy().into());
+            }
+            Request::ExportPreview { date, segment_ids } => {
+                reply.allocation_preview =
+                    Some(actions::export_preview(&self.state, &segment_ids, &date)?)
+            }
             Request::Snapshot { date } => reply.snapshot = Some(self.snapshot(&date, at)?),
             Request::Execute {
                 operation,
                 expected,
                 action,
             } => {
+                self.heartbeat(at)?;
                 self.execute_at(&operation, expected, action, at)?;
                 reply.snapshot = Some(self.snapshot(&today, at)?);
             }
@@ -363,12 +404,53 @@ fn persist_rows<T: Serialize + PartialEq>(
     task: impl Fn(&T) -> Option<&str>,
     project: impl Fn(&T) -> Option<&str>,
 ) -> AppResult<()> {
-    let previous: HashMap<&str, &T> = old.iter().map(|x| (id(x), x)).collect();
-    for row in new {
-        if previous.get(id(row)).is_some_and(|x| *x == row) {
+    let mut previous: Option<HashMap<&str, &T>> = None;
+    let mut statement=tx.prepare_cached("INSERT INTO entities(id,kind,task_id,project_id,data) VALUES(?1,?2,?3,?4,?5) ON CONFLICT(id) DO UPDATE SET task_id=excluded.task_id,project_id=excluded.project_id,data=excluded.data")?;
+    for (index, row) in new.iter().enumerate() {
+        // Domain collections retain stable insertion order. The common append/edit
+        // path can compare directly, without hashing the entire immutable journal.
+        let unchanged = if let Some(prior) = old.get(index).filter(|x| id(x) == id(row)) {
+            prior == row
+        } else if index >= old.len() {
+            false
+        } else {
+            previous
+                .get_or_insert_with(|| old.iter().map(|x| (id(x), x)).collect())
+                .get(id(row))
+                .is_some_and(|x| *x == row)
+        };
+        if unchanged {
             continue;
         }
-        tx.execute("INSERT INTO entities(id,kind,task_id,project_id,data) VALUES(?1,?2,?3,?4,?5) ON CONFLICT(id) DO UPDATE SET task_id=excluded.task_id,project_id=excluded.project_id,data=excluded.data",params![id(row),kind,task(row),project(row),serde_json::to_string(row)?])?;
+        statement.execute(params![
+            id(row),
+            kind,
+            task(row),
+            project(row),
+            serde_json::to_string(row)?
+        ])?;
+    }
+    Ok(())
+}
+
+fn check_schema(conn: &SqlConnection) -> AppResult<()> {
+    let exists: i64 = conn.query_row(
+        "SELECT count(*) FROM sqlite_master WHERE type='table' AND name='schema_versions'",
+        [],
+        |r| r.get(0),
+    )?;
+    if exists > 0 {
+        let version: i64 = conn.query_row(
+            "SELECT coalesce(max(version),0) FROM schema_versions",
+            [],
+            |r| r.get(0),
+        )?;
+        if version != 1 {
+            return Err(AppError::new(
+                "schema_version",
+                "This database belongs to an unsupported schema version. It has been preserved.",
+            ));
+        }
     }
     Ok(())
 }

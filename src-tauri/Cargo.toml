@@ -23,7 +23,7 @@ default = ["desktop"]
 desktop = ["dep:tauri", "dep:tauri-plugin-single-instance"]
 
 [dependencies]
-serde = { version = "1", features = ["derive"] }
+serde = { version = "1", features = ["derive", "rc"] }
 serde_json = "1"
 rusqlite = { version = "0.39", features = ["bundled", "backup"] }
 chrono = { version = "0.4", features = ["serde"] }

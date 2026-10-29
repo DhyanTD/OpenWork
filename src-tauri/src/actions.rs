@@ -1,11 +1,13 @@
 use crate::{model::*, planner};
 use chrono::{Duration, TimeZone};
+use std::sync::Arc;
 
 pub fn active(state: &Workspace) -> Option<&Segment> {
     state
         .segments
         .iter()
         .find(|s| s.end.is_none() && !s.superseded)
+        .map(AsRef::as_ref)
 }
 pub fn validate_activity(state: &Workspace, a: &mut Activity) -> AppResult<()> {
     text(&a.title, "Activity title")?;
@@ -30,6 +32,7 @@ pub fn close(state: &mut Workspace, at: i64) {
         .iter_mut()
         .find(|s| s.end.is_none() && !s.superseded)
     {
+        let segment = Arc::make_mut(segment);
         segment.end = Some(at.max(segment.start));
     }
 }
@@ -41,7 +44,7 @@ fn start(
 ) -> AppResult<()> {
     validate_activity(state, &mut activity)?;
     close(state, at);
-    state.segments.push(Segment {
+    state.segments.push(Arc::new(Segment {
         id: id(),
         activity,
         start: at,
@@ -52,7 +55,7 @@ fn start(
         source: "timer".into(),
         supersedes: None,
         superseded: false,
-    });
+    }));
     state.meta.heartbeat = at;
     Ok(())
 }
@@ -93,6 +96,7 @@ fn split_overlaps(state: &mut Workspace, start: i64, end: i64, at: i64) {
         if start >= old_end || end <= s.start {
             continue;
         }
+        let s = Arc::make_mut(s);
         s.superseded = true;
         for (a, b) in [(s.start, start.min(old_end)), (end.max(s.start), old_end)] {
             if b > a {
@@ -102,7 +106,7 @@ fn split_overlaps(state: &mut Workspace, start: i64, end: i64, at: i64) {
                 part.end = Some(b);
                 part.supersedes = Some(s.id.clone());
                 part.superseded = false;
-                additions.push(part);
+                additions.push(Arc::new(part));
             }
         }
     }
@@ -118,15 +122,23 @@ fn label(action: &Action) -> (String, String) {
         | Action::Manual { reason, .. }
         | Action::CorrectSegment { reason, .. }
         | Action::ApplyPlan { reason, .. }
+        | Action::SaveEvent { reason, .. }
+        | Action::EditInterruption { reason, .. }
         | Action::Reconcile { reason, .. }
         | Action::Interrupt { reason, .. } => reason.clone(),
         _ => kind.replace('_', " "),
     };
     (kind, reason)
 }
-pub fn apply(state: &mut Workspace, action: Action, at: i64) -> AppResult<()> {
+pub fn apply(state: &mut Workspace, action: Action, at: i64) -> AppResult<Option<Preview>> {
     let (kind, reason) = label(&action);
-    let before = serde_json::to_string(&state.meta.plan)?;
+    let before = match &action {
+        Action::SaveCalendar { .. } => serde_json::to_string(&state.meta.calendar)?,
+        Action::SaveEvent { .. } => serde_json::to_string(&state.events)?,
+        Action::EditInterruption { .. } => serde_json::to_string(&state.interruptions)?,
+        _ => serde_json::to_string(&state.meta.plan)?,
+    };
+    let action_detail = serde_json::to_string(&action)?;
     if state.meta.recovery_required
         && !matches!(
             action,
@@ -139,6 +151,117 @@ pub fn apply(state: &mut Workspace, action: Action, at: i64) -> AppResult<()> {
         ));
     }
     match action {
+        Action::EditInterruption {
+            id,
+            reason,
+            requester,
+            estimated_seconds,
+        } => {
+            text(&reason, "Interruption reason")?;
+            if estimated_seconds <= 0 {
+                return Err(AppError::new(
+                    "validation",
+                    "Use a positive interruption estimate",
+                ));
+            }
+            let incident = state
+                .interruptions
+                .iter_mut()
+                .find(|i| i.id == id)
+                .ok_or_else(|| AppError::new("validation", "Interruption not found"))?;
+            incident.reason = reason;
+            incident.requester = requester;
+            incident.estimated_seconds = estimated_seconds;
+        }
+        Action::ImportTask {
+            project_id,
+            title,
+            estimate_seconds,
+            mut external,
+        } => {
+            text(&title, "Imported title")?;
+            if !state.projects.iter().any(|p| p.id == project_id)
+                || !state
+                    .connections
+                    .iter()
+                    .any(|c| c.id == external.connection_id && !c.retired)
+                || estimate_seconds <= 0
+                || external.task_id.is_empty()
+                || !external.task_id.chars().all(|c| c.is_ascii_digit())
+            {
+                return Err(AppError::new(
+                    "validation",
+                    "Choose a project, connection, exact remote ID and positive estimate",
+                ));
+            }
+            if state.tasks.iter().any(|t| {
+                t.external.as_ref().is_some_and(|e| {
+                    e.connection_id == external.connection_id && e.task_id == external.task_id
+                })
+            }) {
+                return Err(AppError::new(
+                    "validation",
+                    "This remote task is already imported",
+                ));
+            }
+            external.fetched_at = at;
+            state.tasks.push(Task {
+                id: id(),
+                project_id,
+                title,
+                original_seconds: estimate_seconds,
+                estimate_seconds,
+                estimate_at: at,
+                low_seconds: None,
+                high_seconds: None,
+                original_deadline: None,
+                deadline: None,
+                priority: "normal".into(),
+                status: "open".into(),
+                order: state.tasks.len() as i64,
+                version: 0,
+                external: Some(external),
+            });
+        }
+        Action::SaveEvent {
+            id: event_id,
+            title,
+            start,
+            end,
+            archived,
+            reason,
+        } => {
+            text(&title, "Event title")?;
+            text(&reason, "Schedule reason")?;
+            if end <= start {
+                return Err(AppError::new(
+                    "validation",
+                    "Event end must follow its start",
+                ));
+            }
+            if let Some(id) = event_id {
+                let event = state
+                    .events
+                    .iter_mut()
+                    .find(|e| e.id == id)
+                    .ok_or_else(|| AppError::new("validation", "Fixed event not found"))?;
+                *event = CalendarEvent {
+                    id,
+                    title,
+                    start,
+                    end,
+                    archived,
+                };
+            } else {
+                state.events.push(CalendarEvent {
+                    id: id(),
+                    title,
+                    start,
+                    end,
+                    archived,
+                });
+            }
+        }
         Action::CreateProject { name, color } => {
             text(&name, "Project name")?;
             if color.len() != 7
@@ -186,6 +309,7 @@ pub fn apply(state: &mut Workspace, action: Action, at: i64) -> AppResult<()> {
                 status: "open".into(),
                 order: state.tasks.len() as i64,
                 version: 0,
+                external: None,
             });
         }
         Action::EditTask {
@@ -232,7 +356,7 @@ pub fn apply(state: &mut Workspace, action: Action, at: i64) -> AppResult<()> {
                 task.low_seconds = low_seconds;
                 task.high_seconds = high_seconds;
             }
-            state.audit.push(Audit {
+            state.audit.push(Arc::new(Audit {
                 id: crate::model::id(),
                 sequence: state.audit.len() as u64 + 1,
                 at,
@@ -240,10 +364,13 @@ pub fn apply(state: &mut Workspace, action: Action, at: i64) -> AppResult<()> {
                 reason,
                 before: old,
                 after: serde_json::to_string(task)?,
-            });
+            }));
         }
         Action::Start { activity } => {
             state.meta.resume_stack.clear();
+            for incident in state.interruptions.iter_mut().filter(|i| i.end.is_none()) {
+                incident.end = Some(at);
+            }
             start(state, activity, at, None)?;
         }
         Action::Interrupt {
@@ -366,9 +493,22 @@ pub fn apply(state: &mut Workspace, action: Action, at: i64) -> AppResult<()> {
             validate_activity(state, &mut activity)?;
             if replace_overlaps {
                 split_overlaps(state, from, end, at);
+                for allocation in &mut state.allocations {
+                    if allocation
+                        .segment_ids
+                        .iter()
+                        .any(|id| state.segments.iter().any(|s| s.id == *id && s.superseded))
+                    {
+                        allocation.state = "review_required".into();
+                        allocation.error = Some(
+                            "Source work was superseded. Reconcile before replacing exported work."
+                                .into(),
+                        );
+                    }
+                }
             }
             validate_interval(state, from, end, at, None)?;
-            state.segments.push(Segment {
+            state.segments.push(Arc::new(Segment {
                 id: id(),
                 activity,
                 start: from,
@@ -384,7 +524,7 @@ pub fn apply(state: &mut Workspace, action: Action, at: i64) -> AppResult<()> {
                 source: "manual".into(),
                 supersedes: None,
                 superseded: false,
-            });
+            }));
         }
         Action::CorrectSegment {
             id: old_id,
@@ -402,6 +542,7 @@ pub fn apply(state: &mut Workspace, action: Action, at: i64) -> AppResult<()> {
                 .iter_mut()
                 .find(|s| s.id == old_id && !s.superseded && s.end.is_some())
                 .ok_or_else(|| AppError::new("validation", "Closed segment not found"))?;
+            let old = Arc::make_mut(old);
             old.superseded = true;
             let mut segment = old.clone();
             segment.id = id();
@@ -416,7 +557,7 @@ pub fn apply(state: &mut Workspace, action: Action, at: i64) -> AppResult<()> {
                 "confirmed"
             }
             .into();
-            state.segments.push(segment);
+            state.segments.push(Arc::new(segment));
             for allocation in state
                 .allocations
                 .iter_mut()
@@ -465,6 +606,7 @@ pub fn apply(state: &mut Workspace, action: Action, at: i64) -> AppResult<()> {
             }
             state.meta.plan = proposed.blocks;
             if state.meta.baseline.is_empty() {
+                state.meta.baseline_blocks = state.meta.plan.clone();
                 state.meta.baseline = proposed.forecasts;
                 state.meta.baseline_calendar = Some(state.meta.calendar.clone());
             }
@@ -479,7 +621,7 @@ pub fn apply(state: &mut Workspace, action: Action, at: i64) -> AppResult<()> {
         }
         Action::SaveReport { mut report } => {
             report.id = id();
-            state.reports.push(report);
+            state.reports.push(Arc::new(report));
         }
         Action::Demo => {
             if !state.tasks.is_empty() || !state.segments.is_empty() {
@@ -547,52 +689,43 @@ pub fn apply(state: &mut Workspace, action: Action, at: i64) -> AppResult<()> {
                 return Err(AppError::new("validation", "Connection not found"));
             }
             text(&target, "Export target")?;
+            if notes.len() > 9500 {
+                return Err(AppError::new(
+                    "validation",
+                    "Shareable notes must be under 9,500 characters",
+                ));
+            }
+            if !general && !target.chars().all(|c| c.is_ascii_digit()) {
+                return Err(AppError::new(
+                    "validation",
+                    "Use the exact numeric Zoho task ID",
+                ));
+            }
             planner::day_bounds(&date, &state.meta.calendar)?;
             if !["Billable", "Non Billable"].contains(&billing.as_str()) {
                 return Err(AppError::new("validation", "Choose billing status"));
             }
-            let mut seconds = 0;
-            let unique: std::collections::HashSet<_> = segment_ids.iter().collect();
-            if unique.len() != segment_ids.len() {
-                return Err(AppError::new("validation", "Duplicate source segments"));
-            }
-            for segment_id in &segment_ids {
+            let prepared = export_preview(state, &segment_ids, &date)?;
+            let seconds = prepared.seconds;
+            let portions = prepared.portions;
+            for portion in &portions {
                 if state
                     .allocations
                     .iter()
-                    .any(|a| a.segment_ids.contains(segment_id))
+                    .filter(|a| a.state != "confirmed_unsubmitted")
+                    .any(|a| {
+                        a.portions.iter().any(|p| {
+                            p.segment_id == portion.segment_id
+                                && p.start < portion.end
+                                && p.end > portion.start
+                        }) || (a.portions.is_empty() && a.segment_ids.contains(&portion.segment_id))
+                    })
                 {
                     return Err(AppError::new(
                         "validation",
-                        "This work already has an export allocation",
+                        "This source portion already has an export allocation",
                     ));
                 }
-                let s = state
-                    .segments
-                    .iter()
-                    .find(|s| {
-                        &s.id == segment_id
-                            && !s.superseded
-                            && s.status == "confirmed"
-                            && s.end.is_some()
-                    })
-                    .ok_or_else(|| {
-                        AppError::new("validation", "Export requires reviewed, closed work")
-                    })?;
-                let (day_start, day_end) = planner::day_bounds(
-                    &date,
-                    &Calendar {
-                        timezone: s.timezone.clone(),
-                        ..state.meta.calendar.clone()
-                    },
-                )?;
-                if s.start < day_start || s.end.unwrap_or(0) > day_end {
-                    return Err(AppError::new(
-                        "validation",
-                        "Split midnight-crossing work before exporting",
-                    ));
-                }
-                seconds += (s.end.unwrap_or(0) - s.start) / 1000;
             }
             if seconds < 30 {
                 return Err(AppError::new(
@@ -604,6 +737,7 @@ pub fn apply(state: &mut Workspace, action: Action, at: i64) -> AppResult<()> {
                 id: id(),
                 connection_id,
                 segment_ids,
+                portions,
                 target,
                 general,
                 date,
@@ -623,6 +757,7 @@ pub fn apply(state: &mut Workspace, action: Action, at: i64) -> AppResult<()> {
         Action::Reconcile {
             id,
             zoho_id,
+            confirmed_absent,
             reason,
         } => {
             text(&reason, "Reconciliation evidence")?;
@@ -634,6 +769,8 @@ pub fn apply(state: &mut Workspace, action: Action, at: i64) -> AppResult<()> {
             a.zoho_id = zoho_id;
             a.state = if a.zoho_id.is_some() {
                 "user_reconciled"
+            } else if confirmed_absent {
+                "confirmed_unsubmitted"
             } else {
                 "review_required"
             }
@@ -642,30 +779,37 @@ pub fn apply(state: &mut Workspace, action: Action, at: i64) -> AppResult<()> {
         }
     }
     state.meta.version += 1;
-    checkpoint(state, at, &reason);
-    state.audit.push(Audit {
+    let forecast = checkpoint(state, at, &reason);
+    state.audit.push(Arc::new(Audit {
         id: id(),
         sequence: state.audit.len() as u64 + 1,
         at,
-        kind,
+        kind: kind.clone(),
         reason,
         before,
-        after: serde_json::to_string(&state.meta.plan)?,
-    });
-    Ok(())
+        after: match kind.as_str() {
+            "edit_interruption" => serde_json::to_string(&state.interruptions)?,
+            "save_calendar" => serde_json::to_string(&state.meta.calendar)?,
+            "save_event" => serde_json::to_string(&state.events)?,
+            "apply_plan" | "undo_plan" | "demo" => serde_json::to_string(&state.meta.plan)?,
+            _ => action_detail,
+        },
+    }));
+    Ok(forecast)
 }
-fn checkpoint(state: &mut Workspace, at: i64, reason: &str) {
-    if let Ok(next) = planner::preview(state, at, &[], reason) {
+fn checkpoint(state: &mut Workspace, at: i64, reason: &str) -> Option<Preview> {
+    if let Ok(next) = planner::current(state, at, reason) {
+        let previous: std::collections::HashMap<_, _> = state
+            .meta
+            .checkpoint
+            .iter()
+            .map(|f| (f.task_id.as_str(), f))
+            .collect();
         for forecast in &next.forecasts {
-            if let Some(old) = state
-                .meta
-                .checkpoint
-                .iter()
-                .find(|f| f.task_id == forecast.task_id)
-            {
+            if let Some(old) = previous.get(forecast.task_id.as_str()) {
                 if let Some((before, after)) = old.finish.zip(forecast.finish) {
-                    if before != after {
-                        state.impacts.push(Impact {
+                    if before / 1000 != after / 1000 {
+                        state.impacts.push(Arc::new(Impact {
                             id: id(),
                             task_id: forecast.task_id.clone(),
                             before,
@@ -682,13 +826,15 @@ fn checkpoint(state: &mut Workspace, at: i64, reason: &str) {
                             wall_seconds: (after - before) / 1000,
                             reason: reason.into(),
                             at,
-                        });
+                        }));
                     }
                 }
             }
         }
-        state.meta.checkpoint = next.forecasts;
+        state.meta.checkpoint = next.forecasts.clone();
+        return Some(next);
     }
+    None
 }
 fn demo(state: &mut Workspace, at: i64) -> AppResult<()> {
     state.meta.calendar.accepted = true;
@@ -730,13 +876,60 @@ fn demo(state: &mut Workspace, at: i64) -> AppResult<()> {
             status: "open".into(),
             order: index as i64,
             version: 0,
+            external: None,
         });
     }
     state.projects = vec![project, client];
     let proposed = planner::preview(state, day, &[], "Example plan")?;
     state.meta.plan = proposed.blocks;
+    state.meta.baseline_blocks = state.meta.plan.clone();
     state.meta.baseline = proposed.forecasts;
     state.meta.baseline_calendar = Some(state.meta.calendar.clone());
     let _ = tz.timestamp_millis_opt(at);
     Ok(())
+}
+
+pub fn export_preview(
+    state: &Workspace,
+    ids: &[String],
+    date: &str,
+) -> AppResult<AllocationPreview> {
+    let mut portions = vec![];
+    let mut seconds = 0;
+    let unique: std::collections::HashSet<_> = ids.iter().collect();
+    if unique.len() != ids.len() {
+        return Err(AppError::new("validation", "Duplicate source segments"));
+    }
+    for id in ids {
+        let s = state
+            .segments
+            .iter()
+            .find(|s| &s.id == id && !s.superseded && s.status == "confirmed" && s.end.is_some())
+            .ok_or_else(|| AppError::new("validation", "Export requires reviewed, closed work"))?;
+        let (start, end) = planner::day_bounds(
+            date,
+            &Calendar {
+                timezone: s.timezone.clone(),
+                ..state.meta.calendar.clone()
+            },
+        )?;
+        let portion = Portion {
+            segment_id: id.clone(),
+            start: s.start.max(start),
+            end: s.end.unwrap_or(0).min(end),
+        };
+        if portion.end <= portion.start {
+            return Err(AppError::new(
+                "validation",
+                "Selected work does not fall on the export date",
+            ));
+        }
+        seconds += (portion.end - portion.start) / 1000;
+        portions.push(portion);
+    }
+    Ok(AllocationPreview {
+        portions,
+        seconds,
+        minutes: (seconds + 30) / 60,
+    })
 }

@@ -8,9 +8,29 @@ use std::{
     io::{BufRead, BufReader, Read},
     path::{Path, PathBuf},
     process::{Command, Stdio},
+    sync::{Arc, Mutex},
     time::{Duration, Instant},
 };
 
+// Network/process I/O never holds the native database mutex.
+pub trait Access {
+    fn access<T>(&mut self, f: impl FnOnce(&mut Store) -> AppResult<T>) -> AppResult<T>;
+}
+impl Access for Store {
+    fn access<T>(&mut self, f: impl FnOnce(&mut Store) -> AppResult<T>) -> AppResult<T> {
+        f(self)
+    }
+}
+pub struct Shared(pub Arc<Mutex<Store>>);
+impl Access for Shared {
+    fn access<T>(&mut self, f: impl FnOnce(&mut Store) -> AppResult<T>) -> AppResult<T> {
+        let mut store = self
+            .0
+            .lock()
+            .map_err(|_| AppError::new("persistence", "Database worker unavailable"))?;
+        f(&mut store)
+    }
+}
 struct ProfileLock(PathBuf);
 impl Drop for ProfileLock {
     fn drop(&mut self) {
@@ -31,20 +51,20 @@ fn lock(profile: &Path) -> AppResult<ProfileLock> {
         })?;
     Ok(ProfileLock(path))
 }
-fn command(connection: &Connection, profile: &Path, args: &[&str]) -> Command {
-    let mut cmd = Command::new(&connection.executable);
+fn command(c: &Connection, p: &Path, args: &[&str]) -> Command {
+    let mut cmd = Command::new(&c.executable);
     cmd.args(["--json", "--no-input"])
         .args(args)
         .env_remove("OZT_CREDENTIAL_KEY")
-        .env("OZT_DATA_DIR", profile)
-        .env("OZT_BROKER_URL", &connection.broker)
+        .env("OZT_DATA_DIR", p)
+        .env("OZT_BROKER_URL", &c.broker)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     cmd
 }
-fn run(connection: &Connection, profile: &Path, args: &[&str]) -> AppResult<String> {
-    let mut child = command(connection, profile, args)
+fn run(c: &Connection, p: &Path, args: &[&str]) -> AppResult<String> {
+    let mut child = command(c, p, args)
         .spawn()
         .map_err(|e| AppError::new("integration_unavailable", format!("Cannot launch OZT: {e}")))?;
     let stdout = child.stdout.take().unwrap();
@@ -98,28 +118,32 @@ fn run(connection: &Connection, profile: &Path, args: &[&str]) -> AppResult<Stri
     }
     Ok(output)
 }
-fn initialize(connection: &Connection, profile: &Path) -> AppResult<()> {
-    let output = run(
-        connection,
-        profile,
-        &[
-            "init",
-            "--portal",
-            &connection.portal,
-            "--project",
-            &connection.project,
-            "--timezone",
-            "Asia/Kolkata",
-        ],
-    )?;
-    let _: Value = serde_json::from_str(&output)?;
-    verify(connection, profile)
+fn initialize(c: &Connection, p: &Path) -> AppResult<()> {
+    let version = run(c, p, &["--version"])?;
+    if !version.trim().starts_with("0.1.") {
+        return Err(AppError::new(
+            "integration_version",
+            "This OZT release has not been validated. Expected the 0.1 command contract.",
+        ));
+    }
+    let help = run(c, p, &["time", "add", "--help"])?;
+    if !help.contains("--duration") || !help.contains("--general") {
+        return Err(AppError::new(
+            "integration_version",
+            "Required OZT time-add capabilities are missing",
+        ));
+    }
+    let _: Value = serde_json::from_str(&run(
+        c,
+        p,
+        &["init", "--portal", &c.portal, "--project", &c.project],
+    )?)?;
+    verify(c, p)
 }
-fn verify(connection: &Connection, profile: &Path) -> AppResult<()> {
-    let output = run(connection, profile, &["config", "get"])?;
-    let config: Value = serde_json::from_str(&output)?;
-    if config["portalId"].as_str() != Some(&connection.portal)
-        || config["projectId"].as_str() != Some(&connection.project)
+fn verify(c: &Connection, p: &Path) -> AppResult<()> {
+    let config: Value = serde_json::from_str(&run(c, p, &["config", "get"])?)?;
+    if config["portalId"].as_str() != Some(&c.portal)
+        || config["projectId"].as_str() != Some(&c.project)
     {
         return Err(AppError::new(
             "integration_identity",
@@ -128,27 +152,41 @@ fn verify(connection: &Connection, profile: &Path) -> AppResult<()> {
     }
     Ok(())
 }
-fn commit(store: &mut Store, old: Workspace, reason: &str) -> AppResult<()> {
-    store.state.meta.version += 1;
-    store.state.audit.push(Audit {
-        id: id(),
-        sequence: store.state.audit.len() as u64 + 1,
-        at: now(),
-        kind: "integration".into(),
-        reason: reason.into(),
-        before: String::new(),
-        after: String::new(),
-    });
-    if let Err(e) = store.persist(&old, None) {
-        store.state = old;
-        return Err(e);
-    }
-    Ok(())
+fn update<A: Access, T>(
+    access: &mut A,
+    reason: &str,
+    f: impl FnOnce(&mut Workspace) -> AppResult<T>,
+) -> AppResult<T> {
+    access.access(|store| {
+        let old = store.state.clone();
+        let result = match f(&mut store.state) {
+            Ok(result) => result,
+            Err(e) => {
+                store.state = old;
+                return Err(e);
+            }
+        };
+        store.state.meta.version += 1;
+        store.state.audit.push(Arc::new(Audit {
+            id: id(),
+            sequence: store.state.audit.len() as u64 + 1,
+            at: now(),
+            kind: "integration".into(),
+            reason: reason.into(),
+            before: String::new(),
+            after: String::new(),
+        }));
+        if let Err(e) = store.persist(&old, None) {
+            store.state = old;
+            return Err(e);
+        }
+        Ok(result)
+    })
 }
-fn login(connection: &Connection, profile: &Path, guard: ProfileLock) -> AppResult<String> {
-    let mut child = command(connection, profile, &["auth", "login"]).spawn()?;
+fn login(c: &Connection, p: &Path, guard: ProfileLock) -> AppResult<String> {
+    let mut child = command(c, p, &["auth", "login"]).spawn()?;
     let stdout = child.stdout.take().unwrap();
-    let profile = profile.to_owned();
+    let profile = p.to_owned();
     std::thread::spawn(move || {
         let _guard = guard;
         let mut reader = BufReader::new(stdout);
@@ -177,17 +215,13 @@ struct Queued {
     #[serde(rename = "zohoId")]
     zoho_id: Option<String>,
 }
-fn queue(connection: &Connection, profile: &Path) -> AppResult<Vec<Queued>> {
-    Ok(serde_json::from_str(&run(
-        connection,
-        profile,
-        &["time", "list"],
-    )?)?)
+fn queue(c: &Connection, p: &Path) -> AppResult<Vec<Queued>> {
+    Ok(serde_json::from_str(&run(c, p, &["time", "list"])?)?)
 }
-fn submit(
-    store: &mut Store,
-    connection: &Connection,
-    profile: &Path,
+fn submit<A: Access>(
+    access: &mut A,
+    c: &Connection,
+    p: &Path,
     ids: &[String],
 ) -> AppResult<String> {
     if ids.is_empty() || ids.len() > 50 {
@@ -197,22 +231,21 @@ fn submit(
         ));
     }
     for allocation_id in ids {
-        let index = store
-            .state
-            .allocations
-            .iter()
-            .position(|a| {
-                a.id == *allocation_id && a.connection_id == connection.id && a.state == "ready"
-            })
-            .ok_or_else(|| {
-                AppError::new(
-                    "review_required",
-                    "Only new, reviewed allocations can be handed off",
-                )
-            })?;
-        let allocation = store.state.allocations[index].clone();
+        let allocation = access.access(|s| {
+            s.state
+                .allocations
+                .iter()
+                .find(|a| a.id == *allocation_id && a.connection_id == c.id && a.state == "ready")
+                .cloned()
+                .ok_or_else(|| {
+                    AppError::new(
+                        "review_required",
+                        "Only new, reviewed allocations can be handed off",
+                    )
+                })
+        })?;
         let marker = format!("[WIT:{}:r1]", allocation.id);
-        let matches: Vec<_> = queue(connection, profile)?
+        let matches: Vec<_> = queue(c, p)?
             .into_iter()
             .filter(|q| q.notes.contains(&marker))
             .collect();
@@ -223,15 +256,26 @@ fn submit(
             ));
         }
         if let Some(record) = matches.first() {
-            let old = store.state.clone();
-            store.state.allocations[index].local_id = Some(record.id.clone());
-            store.state.allocations[index].state = "queued".into();
-            commit(store, old, "Reconciled local handoff")?;
+            update(access, "Reconciled local handoff", |s| {
+                let a = s
+                    .allocations
+                    .iter_mut()
+                    .find(|a| a.id == allocation.id)
+                    .unwrap();
+                a.local_id = Some(record.id.clone());
+                a.state = "queued".into();
+                Ok(())
+            })?;
             continue;
         }
-        let old = store.state.clone();
-        store.state.allocations[index].state = "handing_off".into();
-        commit(store, old, "Starting local OZT handoff")?;
+        update(access, "Starting local OZT handoff", |s| {
+            s.allocations
+                .iter_mut()
+                .find(|a| a.id == allocation.id)
+                .unwrap()
+                .state = "handing_off".into();
+            Ok(())
+        })?;
         let notes = format!("--notes={} {}", allocation.notes, marker);
         let minutes = allocation.minutes.to_string();
         let general = format!("--general={}", allocation.target);
@@ -241,8 +285,8 @@ fn submit(
             allocation.target.as_str()
         };
         let result = run(
-            connection,
-            profile,
+            c,
+            p,
             &[
                 "time",
                 "add",
@@ -256,8 +300,7 @@ fn submit(
                 &notes,
             ],
         );
-        let records = queue(connection, profile);
-        let matched = records.ok().and_then(|r| {
+        let matched = queue(c, p).ok().and_then(|r| {
             let mut found = r.into_iter().filter(|q| q.notes.contains(&marker));
             let first = found.next();
             if found.next().is_some() {
@@ -266,67 +309,76 @@ fn submit(
                 first
             }
         });
-        let old = store.state.clone();
-        if let Some(record) = matched {
-            store.state.allocations[index].local_id = Some(record.id);
-            store.state.allocations[index].state = "queued".into();
-        } else {
-            store.state.allocations[index].state = "uncertain".into();
-            store.state.allocations[index].error =
-                Some("Handoff outcome requires local queue reconciliation".into());
-        }
-        commit(store, old, "Completed OZT handoff check")?;
-        if result.is_err() || store.state.allocations[index].state != "queued" {
+        let queued = update(access, "Completed OZT handoff check", |s| {
+            let a = s
+                .allocations
+                .iter_mut()
+                .find(|a| a.id == allocation.id)
+                .unwrap();
+            if let Some(record) = matched {
+                a.local_id = Some(record.id);
+                a.state = "queued".into();
+                Ok(true)
+            } else {
+                a.state = "uncertain".into();
+                a.error = Some("Handoff outcome requires local queue reconciliation".into());
+                Ok(false)
+            }
+        })?;
+        if result.is_err() || !queued {
             return Err(AppError::new(
                 "submission_uncertain",
                 "Local handoff needs review. It will not be repeated automatically.",
             ));
         }
     }
-    let pending = queue(connection, profile)?;
-    for record in pending.iter().filter(|q| q.state == "pending") {
-        if !store.state.allocations.iter().any(|a| {
-            ids.contains(&a.id) && a.local_id.as_deref() == Some(&record.id) && a.state == "queued"
-        }) {
-            return Err(AppError::new("review_required","This profile has a pending record outside the reviewed batch. Bulk sync is paused."));
-        }
-    }
-    let old = store.state.clone();
-    for a in store
-        .state
-        .allocations
-        .iter_mut()
-        .filter(|a| ids.contains(&a.id))
+    let pending = queue(c, p)?;
+    let allowed = access.access(|s| {
+        Ok(s.state
+            .allocations
+            .iter()
+            .filter(|a| ids.contains(&a.id) && a.state == "queued")
+            .filter_map(|a| a.local_id.clone())
+            .collect::<Vec<_>>())
+    })?;
+    if pending
+        .iter()
+        .any(|q| q.state == "pending" && !allowed.contains(&q.id))
     {
-        a.state = "submitting".into();
+        return Err(AppError::new(
+            "review_required",
+            "This profile has a pending record outside the reviewed batch. Bulk sync is paused.",
+        ));
     }
-    commit(store, old, "Starting reviewed remote sync")?;
-    let sync = run(connection, profile, &["time", "sync"]);
-    let result = queue(connection, profile);
-    let old = store.state.clone();
-    for a in store
-        .state
-        .allocations
-        .iter_mut()
-        .filter(|a| ids.contains(&a.id))
-    {
-        let remote = result
-            .as_ref()
-            .ok()
-            .and_then(|rows| rows.iter().find(|q| Some(&q.id) == a.local_id.as_ref()));
-        if let Some(remote) = remote
-            .filter(|q| q.state == "submitted" && q.zoho_id.as_ref().is_some_and(|s| !s.is_empty()))
-        {
-            a.state = "submitted".into();
-            a.zoho_id = remote.zoho_id.clone();
-            a.error = None;
-        } else {
-            a.state = "uncertain".into();
-            a.error =
-                Some("Remote outcome needs manual reconciliation. Bulk retry is blocked.".into());
+    update(access, "Starting reviewed remote sync", |s| {
+        for a in s.allocations.iter_mut().filter(|a| ids.contains(&a.id)) {
+            a.state = "submitting".into();
         }
-    }
-    commit(store, old, "Checked each remote submission result")?;
+        Ok(())
+    })?;
+    let sync = run(c, p, &["time", "sync"]);
+    let result = queue(c, p);
+    update(access, "Checked each remote submission result", |s| {
+        for a in s.allocations.iter_mut().filter(|a| ids.contains(&a.id)) {
+            let remote = result
+                .as_ref()
+                .ok()
+                .and_then(|rows| rows.iter().find(|q| Some(&q.id) == a.local_id.as_ref()));
+            if let Some(remote) = remote.filter(|q| {
+                q.state == "submitted" && q.zoho_id.as_ref().is_some_and(|s| !s.is_empty())
+            }) {
+                a.state = "submitted".into();
+                a.zoho_id = remote.zoho_id.clone();
+                a.error = None;
+            } else {
+                a.state = "uncertain".into();
+                a.error = Some(
+                    "Remote outcome needs manual reconciliation. Bulk retry is blocked.".into(),
+                );
+            }
+        }
+        Ok(())
+    })?;
     if sync.is_err() {
         return Err(AppError::new(
             "submission_uncertain",
@@ -335,25 +387,25 @@ fn submit(
     }
     Ok("Submission finished. Each allocation has its own confirmed or uncertain result.".into())
 }
-pub fn operate(
-    store: &mut Store,
+pub fn operate<A: Access>(
+    access: &mut A,
     connection_id: &str,
     operation: &str,
     ids: &[String],
 ) -> AppResult<String> {
-    let connection = store
-        .state
-        .connections
-        .iter()
-        .find(|c| c.id == connection_id && !c.retired)
-        .cloned()
-        .ok_or_else(|| {
-            AppError::new("integration_unavailable", "Choose an active OZT connection")
-        })?;
-    let profile = store
-        .directory
-        .join("integrations/ozt")
-        .join(&connection.id);
+    let (c, dir) = access.access(|s| {
+        let c = s
+            .state
+            .connections
+            .iter()
+            .find(|c| c.id == connection_id && !c.retired)
+            .cloned()
+            .ok_or_else(|| {
+                AppError::new("integration_unavailable", "Choose an active OZT connection")
+            })?;
+        Ok((c, s.directory.clone()))
+    })?;
+    let profile = dir.join("integrations/ozt").join(&c.id);
     private_directory(&profile)?;
     if operation == "login_status" {
         return Ok(std::fs::read_to_string(profile.join("device-status.json"))
@@ -361,17 +413,17 @@ pub fn operate(
     }
     let guard = lock(&profile)?;
     if !profile.join("config.json").exists() {
-        initialize(&connection, &profile)?;
+        initialize(&c, &profile)?;
     } else {
-        verify(&connection, &profile)?;
+        verify(&c, &profile)?;
     }
     match operation {
-        "status" => run(&connection, &profile, &["auth", "status"]),
-        "login" => login(&connection, &profile, guard),
-        "tasks" => run(&connection, &profile, &["task", "list"]),
-        "queue" => run(&connection, &profile, &["time", "list"]),
-        "sync" => submit(store, &connection, &profile, ids),
-        "logout" => run(&connection, &profile, &["auth", "logout"]),
+        "status" => run(&c, &profile, &["auth", "status"]),
+        "login" => login(&c, &profile, guard),
+        "tasks" => run(&c, &profile, &["task", "list"]),
+        "queue" => run(&c, &profile, &["time", "list"]),
+        "sync" => submit(access, &c, &profile, ids),
+        "logout" => run(&c, &profile, &["auth", "logout"]),
         _ => Err(AppError::new("validation", "Unsupported OZT operation")),
     }
 }

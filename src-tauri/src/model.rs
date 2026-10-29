@@ -1,14 +1,14 @@
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, TS)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, TS)]
 pub struct Project {
     pub id: String,
     pub name: String,
     pub color: String,
     pub archived: bool,
 }
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, TS)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, TS)]
 pub struct Task {
     pub id: String,
     pub project_id: String,
@@ -24,8 +24,25 @@ pub struct Task {
     pub status: String,
     pub order: i64,
     pub version: u64,
+    pub external: Option<ExternalTask>,
 }
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, TS)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, TS)]
+pub struct ExternalTask {
+    pub connection_id: String,
+    pub task_id: String,
+    pub due_date: Option<String>,
+    pub status: Option<String>,
+    pub fetched_at: i64,
+}
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, TS)]
+pub struct CalendarEvent {
+    pub id: String,
+    pub title: String,
+    pub start: i64,
+    pub end: i64,
+    pub archived: bool,
+}
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, TS)]
 pub struct Activity {
     pub task_id: Option<String>,
     pub project_id: Option<String>,
@@ -33,7 +50,7 @@ pub struct Activity {
     pub category: String,
     pub notes: String,
 }
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, TS)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, TS)]
 pub struct Segment {
     pub id: String,
     pub activity: Activity,
@@ -46,7 +63,7 @@ pub struct Segment {
     pub supersedes: Option<String>,
     pub superseded: bool,
 }
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, TS)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, TS)]
 pub struct Interruption {
     pub id: String,
     pub title: String,
@@ -58,7 +75,7 @@ pub struct Interruption {
     pub start: i64,
     pub end: Option<i64>,
 }
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, TS)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, TS)]
 pub struct Calendar {
     pub timezone: String,
     pub accepted: bool,
@@ -85,23 +102,27 @@ impl Default for Calendar {
         }
     }
 }
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, TS)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, TS)]
 pub struct Block {
     pub id: String,
     pub task_id: String,
     pub start: i64,
     pub end: i64,
     pub pinned: bool,
+    #[serde(default)]
+    pub manual: bool,
 }
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, TS)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, TS)]
 pub struct Forecast {
     pub task_id: String,
     pub finish: Option<i64>,
     pub remaining_seconds: i64,
     pub late_seconds: i64,
     pub shift_seconds: i64,
+    pub low_finish: Option<i64>,
+    pub high_finish: Option<i64>,
 }
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, TS)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, TS)]
 pub struct Impact {
     pub id: String,
     pub task_id: String,
@@ -112,7 +133,7 @@ pub struct Impact {
     pub reason: String,
     pub at: i64,
 }
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, TS)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, TS)]
 pub struct Audit {
     pub id: String,
     pub sequence: u64,
@@ -122,7 +143,7 @@ pub struct Audit {
     pub before: String,
     pub after: String,
 }
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, TS)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, TS)]
 pub struct Report {
     pub id: String,
     pub date: String,
@@ -132,12 +153,12 @@ pub struct Report {
     pub totals: Vec<Total>,
     pub version: u64,
 }
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, TS)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, TS)]
 pub struct Total {
     pub category: String,
     pub seconds: i64,
 }
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, TS)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, TS)]
 pub struct Connection {
     pub id: String,
     pub executable: String,
@@ -147,11 +168,13 @@ pub struct Connection {
     pub account: String,
     pub retired: bool,
 }
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, TS)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, TS)]
 pub struct Allocation {
     pub id: String,
     pub connection_id: String,
     pub segment_ids: Vec<String>,
+    #[serde(default)]
+    pub portions: Vec<Portion>,
     pub target: String,
     pub general: bool,
     pub date: String,
@@ -165,7 +188,19 @@ pub struct Allocation {
     pub error: Option<String>,
     pub payload_hash: String,
 }
-#[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq, TS)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, TS)]
+pub struct Portion {
+    pub segment_id: String,
+    pub start: i64,
+    pub end: i64,
+}
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+pub struct AllocationPreview {
+    pub portions: Vec<Portion>,
+    pub seconds: i64,
+    pub minutes: i64,
+}
+#[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq, Eq, TS)]
 pub struct Meta {
     pub version: u64,
     pub calendar: Calendar,
@@ -174,21 +209,25 @@ pub struct Meta {
     pub recovery_required: bool,
     pub plan: Vec<Block>,
     pub baseline: Vec<Forecast>,
+    #[serde(default)]
+    pub baseline_blocks: Vec<Block>,
     pub baseline_calendar: Option<Calendar>,
     pub checkpoint: Vec<Forecast>,
 }
-#[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq, TS)]
+#[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq, Eq, TS)]
 pub struct Workspace {
     pub meta: Meta,
     pub projects: Vec<Project>,
     pub tasks: Vec<Task>,
-    pub segments: Vec<Segment>,
+    pub segments: Vec<std::sync::Arc<Segment>>,
     pub interruptions: Vec<Interruption>,
-    pub impacts: Vec<Impact>,
-    pub audit: Vec<Audit>,
-    pub reports: Vec<Report>,
+    pub impacts: Vec<std::sync::Arc<Impact>>,
+    pub audit: Vec<std::sync::Arc<Audit>>,
+    pub reports: Vec<std::sync::Arc<Report>>,
     pub connections: Vec<Connection>,
     pub allocations: Vec<Allocation>,
+    #[serde(default)]
+    pub events: Vec<CalendarEvent>,
 }
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 pub struct Preview {
@@ -197,6 +236,7 @@ pub struct Preview {
     pub blocks: Vec<Block>,
     pub forecasts: Vec<Forecast>,
     pub conflicts: Vec<String>,
+    pub warnings: Vec<String>,
     pub reason: String,
 }
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
@@ -242,6 +282,26 @@ impl From<std::io::Error> for AppError {
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Action {
+    EditInterruption {
+        id: String,
+        reason: String,
+        requester: String,
+        estimated_seconds: i64,
+    },
+    ImportTask {
+        project_id: String,
+        title: String,
+        estimate_seconds: i64,
+        external: ExternalTask,
+    },
+    SaveEvent {
+        id: Option<String>,
+        title: String,
+        start: i64,
+        end: i64,
+        archived: bool,
+        reason: String,
+    },
     CreateProject {
         name: String,
         color: String,
@@ -335,12 +395,22 @@ pub enum Action {
     Reconcile {
         id: String,
         zoho_id: Option<String>,
+        #[serde(default)]
+        confirmed_absent: bool,
         reason: String,
     },
 }
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Request {
+    ExportReport {
+        date: String,
+        text: String,
+    },
+    ExportPreview {
+        date: String,
+        segment_ids: Vec<String>,
+    },
     Snapshot {
         date: String,
     },
@@ -377,6 +447,7 @@ pub enum Request {
 }
 #[derive(Debug, Clone, Serialize, Deserialize, Default, TS)]
 pub struct Reply {
+    pub allocation_preview: Option<AllocationPreview>,
     pub snapshot: Option<Snapshot>,
     pub preview: Option<Preview>,
     pub report: Option<Report>,
@@ -409,6 +480,8 @@ mod bindings {
         let declarations = vec![
             Project::decl(),
             Task::decl(),
+            ExternalTask::decl(),
+            CalendarEvent::decl(),
             Activity::decl(),
             Segment::decl(),
             Interruption::decl(),
@@ -421,6 +494,8 @@ mod bindings {
             Total::decl(),
             Connection::decl(),
             Allocation::decl(),
+            Portion::decl(),
+            AllocationPreview::decl(),
             Meta::decl(),
             Workspace::decl(),
             Preview::decl(),
