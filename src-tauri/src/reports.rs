@@ -121,11 +121,9 @@ pub fn csv_cell(value: &str) -> String {
 pub fn csv(state: &Workspace, date: &str, at: i64) -> AppResult<String> {
     let (start, end) = planner::day_bounds(date, &state.meta.calendar)?;
     let mut out = String::from("id,title,category,start_utc,end_utc,seconds,status\n");
-    for s in state
-        .segments
-        .iter()
-        .filter(|s| !s.superseded && s.start < end && s.end.unwrap_or(at) > start)
-    {
+    for s in state.segments.iter().filter(|s| {
+        !s.superseded && s.end.is_some() && s.start < end && s.end.unwrap_or(at) > start
+    }) {
         let finish = s.end.unwrap_or(at).min(end);
         let from = s.start.max(start);
         out.push_str(&format!(

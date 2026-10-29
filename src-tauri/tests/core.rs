@@ -596,3 +596,21 @@ fn unsupported_database_schema_is_preserved() {
     assert!(Store::open(dir.path()).is_err());
     assert_eq!(std::fs::read(path).unwrap(), before);
 }
+
+#[test]
+fn csv_does_not_export_an_open_or_unreviewed_timer_gap() {
+    let (_d, mut s, t) = setup();
+    apply(
+        &mut s,
+        Action::Start {
+            activity: activity(&t),
+        },
+        time(9, 0),
+    );
+    s.state.meta.recovery_required = true;
+    s.state.meta.heartbeat = time(9, 30);
+    let csv = open_work::reports::csv(&s.state, "2026-10-30", time(18, 0)).unwrap();
+    assert_eq!(csv.lines().count(), 1);
+    let report = open_work::reports::report(&s.state, "2026-10-30", time(18, 0)).unwrap();
+    assert_eq!(report.totals[0].seconds, 1800);
+}
