@@ -1,0 +1,988 @@
+import {
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+  type FormEvent,
+} from "react";
+import { X, Plus, ArrowUpRight, Check, Download } from "lucide-react";
+import type {
+  Action,
+  Activity,
+  Calendar,
+  CalendarEvent,
+  Segment,
+  Snapshot,
+  Task,
+} from "./contracts";
+import { instant, localInput, duration, call } from "./api";
+export type Act = (action: Action) => Promise<void>;
+export function Dialog({
+  title,
+  children,
+  close,
+  wide = false,
+}: {
+  title: string;
+  children: ReactNode;
+  close: () => void;
+  wide?: boolean;
+}) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    ref.current?.showModal();
+  }, []);
+  return (
+    <dialog
+      ref={ref}
+      className={wide ? "modal wide" : "modal"}
+      onCancel={close}
+    >
+      <header>
+        <h2>{title}</h2>
+        <button
+          className="icon-button"
+          aria-label="Close dialog"
+          onClick={close}
+        >
+          <X size={19} />
+        </button>
+      </header>
+      {children}
+    </dialog>
+  );
+}
+export function Form({
+  children,
+  submit,
+  label = "Save",
+  footer,
+}: {
+  children: ReactNode;
+  submit: () => Promise<void>;
+  label?: string;
+  footer?: ReactNode;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  async function save(e: FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setError("");
+    try {
+      await submit();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not save");
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <form
+      onSubmit={(e) => {
+        void save(e);
+      }}
+    >
+      {children}
+      {error && (
+        <p role="alert" className="form-error">
+          {error}
+        </p>
+      )}
+      <footer>
+        {footer}
+        <button className="button primary" disabled={busy} type="submit">
+          {busy ? "Saving…" : label}
+          <ArrowUpRight size={16} />
+        </button>
+      </footer>
+    </form>
+  );
+}
+export function TaskForm({
+  snapshot,
+  task,
+  act,
+  close,
+}: {
+  snapshot: Snapshot;
+  task?: Task;
+  act: Act;
+  close: () => void;
+}) {
+  const forecast = snapshot.forecast.forecasts.find(
+    (f) => f.task_id === task?.id,
+  );
+  const [title, setTitle] = useState(task?.title ?? "");
+  const [project, setProject] = useState(
+    task?.project_id ?? snapshot.state.projects[0]?.id ?? "",
+  );
+  const [minutes, setMinutes] = useState(
+    String(
+      Math.ceil(
+        (forecast?.remaining_seconds ?? task?.estimate_seconds ?? 3600) / 60,
+      ),
+    ),
+  );
+  const [low, setLow] = useState(
+    task?.low_seconds == null ? "" : String(task.low_seconds / 60),
+  );
+  const [high, setHigh] = useState(
+    task?.high_seconds == null ? "" : String(task.high_seconds / 60),
+  );
+  const [deadline, setDeadline] = useState(
+    task?.deadline
+      ? localInput(task.deadline, snapshot.state.meta.calendar.timezone)
+      : "",
+  );
+  const [priority, setPriority] = useState(task?.priority ?? "normal");
+  const [status, setStatus] = useState(task?.status ?? "open");
+  const [reason, setReason] = useState("");
+  return (
+    <Dialog
+      title={task ? "Edit task & remaining work" : "Add a task"}
+      close={close}
+    >
+      <Form
+        label={task ? "Save revision" : "Create task"}
+        submit={async () => {
+          const at = deadline ? await instant(deadline) : null;
+          await act(
+            task
+              ? {
+                  kind: "edit_task",
+                  id: task.id,
+                  title,
+                  estimate_seconds: Number(minutes) * 60,
+                  low_seconds: low ? Number(low) * 60 : null,
+                  high_seconds: high ? Number(high) * 60 : null,
+                  deadline: at,
+                  status,
+                  reason,
+                }
+              : {
+                  kind: "create_task",
+                  project_id: project,
+                  title,
+                  estimate_seconds: Number(minutes) * 60,
+                  deadline: at,
+                  priority,
+                },
+          );
+          close();
+        }}
+      >
+        <label>
+          Task name
+          <input
+            autoFocus
+            required
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+            placeholder="What needs to get done?"
+          />
+        </label>
+        <div className="form-row">
+          <label>
+            Project
+            <select
+              value={project}
+              onChange={(e) => setProject(e.target.value)}
+              disabled={!!task}
+            >
+              {snapshot.state.projects.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            Remaining effort · minutes
+            <input
+              type="number"
+              min={task ? 0 : 1}
+              max={525600}
+              required
+              value={minutes}
+              onChange={(e) => setMinutes(e.target.value)}
+            />
+          </label>
+        </div>
+        <label>
+          Agreed deadline · {snapshot.state.meta.calendar.timezone}
+          <input
+            type="datetime-local"
+            value={deadline}
+            onChange={(e) => setDeadline(e.target.value)}
+          />
+        </label>
+        <p className="hint">
+          The forecast can move. Your original commitment stays in the history.
+        </p>
+        {task ? (
+          <>
+            <div className="form-row">
+              <label>
+                Low remaining · minutes
+                <input
+                  type="number"
+                  min="0"
+                  value={low}
+                  onChange={(e) => setLow(e.target.value)}
+                  placeholder="Optional"
+                />
+              </label>
+              <label>
+                High remaining · minutes
+                <input
+                  type="number"
+                  min="0"
+                  value={high}
+                  onChange={(e) => setHigh(e.target.value)}
+                  placeholder="Optional"
+                />
+              </label>
+            </div>
+            <p className="hint">
+              Scenarios are estimates, not probabilities. Original deadline:{" "}
+              {task.original_deadline
+                ? new Intl.DateTimeFormat("en", {
+                    timeZone: snapshot.state.meta.calendar.timezone,
+                    dateStyle: "medium",
+                    timeStyle: "short",
+                  }).format(task.original_deadline)
+                : "Not set"}
+              . Current forecast:{" "}
+              {forecast?.finish
+                ? new Intl.DateTimeFormat("en", {
+                    timeZone: snapshot.state.meta.calendar.timezone,
+                    dateStyle: "medium",
+                    timeStyle: "short",
+                  }).format(forecast.finish)
+                : "Needs review"}
+              .
+            </p>
+            <label>
+              Status
+              <select
+                value={status}
+                onChange={(e) => setStatus(e.target.value)}
+              >
+                <option value="open">Open</option>
+                <option value="done">Completed</option>
+              </select>
+            </label>
+            <label>
+              Reason for this change
+              <input
+                required
+                value={reason}
+                onChange={(e) => setReason(e.target.value)}
+                placeholder="Scope changed, estimate refined…"
+              />
+            </label>
+          </>
+        ) : (
+          <label>
+            Priority
+            <select
+              value={priority}
+              onChange={(e) => setPriority(e.target.value)}
+            >
+              <option value="normal">Normal</option>
+              <option value="high">High</option>
+              <option value="low">Low</option>
+            </select>
+          </label>
+        )}
+      </Form>
+    </Dialog>
+  );
+}
+export function ProjectForm({ act, close }: { act: Act; close: () => void }) {
+  const [name, setName] = useState("");
+  const [color, setColor] = useState("#3e8069");
+  return (
+    <Dialog title="Create a project" close={close}>
+      <Form
+        submit={async () => {
+          await act({ kind: "create_project", name, color });
+          close();
+        }}
+      >
+        <label>
+          Project name
+          <input
+            autoFocus
+            required
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            placeholder="Platform, client work, internal…"
+          />
+        </label>
+        <label>
+          Project color
+          <input
+            type="color"
+            value={color}
+            onChange={(e) => setColor(e.target.value)}
+          />
+        </label>
+      </Form>
+    </Dialog>
+  );
+}
+export function InterruptForm({
+  snapshot,
+  act,
+  close,
+}: {
+  snapshot: Snapshot;
+  act: Act;
+  close: () => void;
+}) {
+  const [title, setTitle] = useState("");
+  const [category, setCategory] = useState("support");
+  const [minutes, setMinutes] = useState("15");
+  const [reason, setReason] = useState("");
+  const [requester, setRequester] = useState("");
+  const [task, setTask] = useState("");
+  return (
+    <Dialog title="Something came up" close={close}>
+      <Form
+        label="Start interruption"
+        submit={async () => {
+          await act({
+            kind: "interrupt",
+            title,
+            category,
+            reason,
+            requester,
+            estimated_seconds: Number(minutes) * 60,
+            task_id: task || null,
+          });
+          close();
+        }}
+      >
+        <p className="hint">
+          {snapshot.active
+            ? `We’ll pause “${snapshot.active.activity.title}” and keep its place.`
+            : "Start recording now. You can add context later."}
+        </p>
+        <label>
+          What needs your attention?
+          <input
+            autoFocus
+            required
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+            placeholder="Help with a failing deployment…"
+          />
+        </label>
+        <div className="form-row">
+          <label>
+            Kind
+            <CategorySelect value={category} change={setCategory} />
+          </label>
+          <label>
+            Expected minutes
+            <input
+              type="number"
+              min="1"
+              required
+              value={minutes}
+              onChange={(e) => setMinutes(e.target.value)}
+            />
+          </label>
+        </div>
+        <details>
+          <summary>Add context</summary>
+          <label>
+            Work on this task instead
+            <select value={task} onChange={(e) => setTask(e.target.value)}>
+              <option value="">General activity</option>
+              {snapshot.state.tasks
+                .filter((t) => t.status !== "done")
+                .map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.title}
+                  </option>
+                ))}
+            </select>
+          </label>
+          <label>
+            Reason
+            <input value={reason} onChange={(e) => setReason(e.target.value)} />
+          </label>
+          <label>
+            Requester · private, optional
+            <input
+              value={requester}
+              onChange={(e) => setRequester(e.target.value)}
+            />
+          </label>
+        </details>
+      </Form>
+    </Dialog>
+  );
+}
+export function CategorySelect({
+  value,
+  change,
+}: {
+  value: string;
+  change: (value: string) => void;
+}) {
+  return (
+    <select value={value} onChange={(e) => change(e.target.value)}>
+      {[
+        ["focus", "Task work"],
+        ["support", "Junior / teammate support"],
+        ["hotfix", "Client hotfix"],
+        ["meeting", "Meeting"],
+        ["recovery", "Regaining context"],
+        ["break", "Break"],
+      ].map(([key, label]) => (
+        <option key={key} value={key}>
+          {label}
+        </option>
+      ))}
+    </select>
+  );
+}
+export function ManualForm({
+  snapshot,
+  segment,
+  act,
+  close,
+}: {
+  snapshot: Snapshot;
+  segment?: Segment;
+  act: Act;
+  close: () => void;
+}) {
+  const tz = snapshot.state.meta.calendar.timezone;
+  const [title, setTitle] = useState(segment?.activity.title ?? "");
+  const [category, setCategory] = useState(
+    segment?.activity.category ?? "focus",
+  );
+  const [task, setTask] = useState(segment?.activity.task_id ?? "");
+  const [start, setStart] = useState(
+    localInput(segment?.start ?? Date.now() - 1800000, tz),
+  );
+  const [end, setEnd] = useState(localInput(segment?.end ?? Date.now(), tz));
+  const [reason, setReason] = useState("");
+  const [approx, setApprox] = useState(segment?.status === "approximate");
+  const [replace, setReplace] = useState(false);
+  return (
+    <Dialog
+      title={segment ? "Correct recorded work" : "Add work you already did"}
+      close={close}
+    >
+      <Form
+        label="Save record"
+        submit={async () => {
+          const activity: Activity = {
+            title,
+            category,
+            task_id: task || null,
+            project_id: null,
+            notes: segment?.activity.notes ?? "",
+          };
+          const from = await instant(start);
+          const to = await instant(end);
+          await act(
+            segment
+              ? {
+                  kind: "correct_segment",
+                  id: segment.id,
+                  activity,
+                  start: from,
+                  end: to,
+                  approximate: approx,
+                  reason,
+                }
+              : {
+                  kind: "manual",
+                  activity,
+                  start: from,
+                  end: to,
+                  approximate: approx,
+                  replace_overlaps: replace,
+                  reason,
+                },
+          );
+          close();
+        }}
+      >
+        <label>
+          Activity
+          <input
+            autoFocus
+            required
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+          />
+        </label>
+        <div className="form-row">
+          <label>
+            From · {tz}
+            <input
+              type="datetime-local"
+              required
+              value={start}
+              onChange={(e) => setStart(e.target.value)}
+            />
+          </label>
+          <label>
+            To
+            <input
+              type="datetime-local"
+              required
+              value={end}
+              onChange={(e) => setEnd(e.target.value)}
+            />
+          </label>
+        </div>
+        <label>
+          Kind
+          <CategorySelect value={category} change={setCategory} />
+        </label>
+        <label>
+          Task
+          <select value={task} onChange={(e) => setTask(e.target.value)}>
+            <option value="">General activity</option>
+            {snapshot.state.tasks.map((t) => (
+              <option key={t.id} value={t.id}>
+                {t.title}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
+          Reason
+          <input
+            required
+            value={reason}
+            onChange={(e) => setReason(e.target.value)}
+            placeholder="Forgot to start the timer…"
+          />
+        </label>
+        <label className="checkbox">
+          <input
+            type="checkbox"
+            checked={approx}
+            onChange={(e) => setApprox(e.target.checked)}
+          />
+          Times are approximate
+        </label>
+        {!segment && (
+          <label className="checkbox">
+            <input
+              type="checkbox"
+              checked={replace}
+              onChange={(e) => setReplace(e.target.checked)}
+            />
+            Split and supersede overlapping closed records
+          </label>
+        )}
+        <p className="hint">
+          The original records remain in your history. Submitted time needs
+          separate reconciliation.
+        </p>
+      </Form>
+    </Dialog>
+  );
+}
+function timeInput(minutes: number): string {
+  return `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
+}
+function minutesInput(value: string): number {
+  const [h, m] = value.split(":").map(Number);
+  return h * 60 + m;
+}
+export function CalendarForm({
+  value,
+  act,
+  close,
+}: {
+  value: Calendar;
+  act: Act;
+  close?: () => void;
+}) {
+  const [calendar, setCalendar] = useState(value);
+  const [holidays, setHolidays] = useState(value.holidays.join(", "));
+  const fields = [
+    ["start_minute", "Start work"],
+    ["end_minute", "Finish work"],
+    ["break_start", "Break starts"],
+    ["break_end", "Break ends"],
+  ] as const;
+  return (
+    <Form
+      label="Save working hours"
+      submit={async () => {
+        await act({
+          kind: "save_calendar",
+          calendar: {
+            ...calendar,
+            holidays: holidays
+              .split(",")
+              .map((s) => s.trim())
+              .filter(Boolean),
+            accepted: true,
+          },
+        });
+        close?.();
+      }}
+    >
+      <p className="hint">
+        These are planning windows, not a requirement to track every minute.
+        Review them before applying your first plan.
+      </p>
+      <label>
+        Timezone
+        <input
+          required
+          value={calendar.timezone}
+          onChange={(e) =>
+            setCalendar({ ...calendar, timezone: e.target.value })
+          }
+          list="timezones"
+        />
+        <datalist id="timezones">
+          {["Asia/Kolkata", "UTC", "Europe/London", "America/New_York"].map(
+            (t) => (
+              <option key={t}>{t}</option>
+            ),
+          )}
+        </datalist>
+      </label>
+      <div className="weekday-picker">
+        {["M", "T", "W", "T", "F", "S", "S"].map((name, i) => (
+          <button
+            aria-label={
+              [
+                "Monday",
+                "Tuesday",
+                "Wednesday",
+                "Thursday",
+                "Friday",
+                "Saturday",
+                "Sunday",
+              ][i]
+            }
+            type="button"
+            aria-pressed={calendar.workdays.includes(i + 1)}
+            key={i}
+            onClick={() =>
+              setCalendar({
+                ...calendar,
+                workdays: calendar.workdays.includes(i + 1)
+                  ? calendar.workdays.filter((d) => d !== i + 1)
+                  : [...calendar.workdays, i + 1],
+              })
+            }
+          >
+            {name}
+          </button>
+        ))}
+      </div>
+      <div className="form-row wrap">
+        {fields.map(([key, name]) => (
+          <label key={key}>
+            {name}
+            <input
+              type="time"
+              required
+              value={timeInput(calendar[key])}
+              onChange={(e) =>
+                setCalendar({
+                  ...calendar,
+                  [key]: minutesInput(e.target.value),
+                })
+              }
+            />
+          </label>
+        ))}
+      </div>
+      <label>
+        Holidays · comma-separated dates
+        <input
+          value={holidays}
+          onChange={(e) => setHolidays(e.target.value)}
+          placeholder="2026-12-25, 2027-01-01"
+        />
+      </label>
+    </Form>
+  );
+}
+export function Welcome({
+  snapshot,
+  act,
+  close,
+}: {
+  snapshot: Snapshot;
+  act: Act;
+  close: () => void;
+}) {
+  return (
+    <Dialog title="Welcome to Open Work" close={close}>
+      <p>Plan the day. Keep a record of the work that happens along the way.</p>
+      <CalendarForm
+        value={{
+          ...snapshot.state.meta.calendar,
+          timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+        }}
+        act={act}
+        close={close}
+      />
+    </Dialog>
+  );
+}
+export function SettingsPanel({
+  snapshot,
+  act,
+  notify,
+}: {
+  snapshot: Snapshot;
+  act: Act;
+  notify: (message: string) => void;
+}) {
+  const [restore, setRestore] = useState("");
+  const [confirmed, setConfirmed] = useState(false);
+  return (
+    <div className="settings-grid">
+      <section className="panel padded">
+        <h2>Your work calendar</h2>
+        <CalendarForm value={snapshot.state.meta.calendar} act={act} />
+      </section>
+      <section className="panel padded">
+        <h2>Local data & recovery</h2>
+        <p>
+          Everything is saved on this device. No account or connection is
+          needed.
+        </p>
+        <code className="path">{snapshot.data_path}</code>
+        <p className="hint">
+          SQLite {snapshot.sqlite_version}. Work notes and backups are not
+          encrypted. OZT credentials are excluded from backups.
+        </p>
+        <button
+          className="button"
+          onClick={() => {
+            void call({ kind: "backup" })
+              .then((r) => notify(`Backup saved: ${r.artifact}`))
+              .catch((e: Error) => notify(e.message));
+          }}
+        >
+          <Download size={16} />
+          Create a consistent backup
+        </button>
+        <h3>Restore a backup</h3>
+        <label>
+          Backup .sqlite path
+          <input
+            value={restore}
+            onChange={(e) => setRestore(e.target.value)}
+            placeholder="/path/to/open-work-….sqlite"
+          />
+        </label>
+        <p className="hint">
+          Keep the matching manifest.json beside it. Current data is backed up
+          first; restored submissions require review.
+        </p>
+        <label className="checkbox">
+          <input
+            type="checkbox"
+            checked={confirmed}
+            onChange={(e) => setConfirmed(e.target.checked)}
+          />
+          Replace this workspace with the validated backup
+        </label>
+        <button
+          className="button"
+          disabled={!confirmed || !restore}
+          onClick={() => {
+            void call({ kind: "restore", path: restore })
+              .then(() => {
+                notify(
+                  "Backup restored. Review any timer gap and external submissions.",
+                );
+                window.location.reload();
+              })
+              .catch((e: Error) => notify(e.message));
+          }}
+        >
+          Validate & restore
+        </button>
+      </section>
+      <section className="panel padded">
+        <h2>Quick capture on Hyprland</h2>
+        <p>
+          Add your preferred binding to open quick interruption capture in the
+          running app.
+        </p>
+        <code className="path">
+          bind = SUPER SHIFT, I, exec, /path/to/open-work --quick-interrupt
+        </code>
+        <p className="hint">
+          Open Work does not change your compositor settings. The in-app
+          Interrupt button is always available.
+        </p>
+      </section>
+    </div>
+  );
+}
+export function Empty({
+  title,
+  text,
+  action,
+}: {
+  title: string;
+  text: string;
+  action?: ReactNode;
+}) {
+  return (
+    <div className="empty">
+      <span className="empty-mark">
+        <Plus size={24} />
+      </span>
+      <h3>{title}</h3>
+      <p>{text}</p>
+      {action}
+    </div>
+  );
+}
+export function Metric({
+  label,
+  value,
+  note,
+  icon,
+}: {
+  label: string;
+  value: string;
+  note: string;
+  icon: ReactNode;
+}) {
+  return (
+    <section className="metric">
+      <div>
+        <span>{label}</span>
+        <span className="metric-icon">{icon}</span>
+      </div>
+      <strong>{value}</strong>
+      <small>{note}</small>
+    </section>
+  );
+}
+export function Badge({ children }: { children: ReactNode }) {
+  return (
+    <span className="badge">
+      <Check size={12} />
+      {children}
+    </span>
+  );
+}
+export function Effort({ seconds }: { seconds: number }) {
+  return <span className="mono">{duration(seconds)}</span>;
+}
+export function EventForm({
+  snapshot,
+  event,
+  act,
+  close,
+}: {
+  snapshot: Snapshot;
+  event?: CalendarEvent;
+  act: Act;
+  close: () => void;
+}) {
+  const zone = snapshot.state.meta.calendar.timezone;
+  const [title, setTitle] = useState(event?.title ?? "");
+  const [start, setStart] = useState(
+    localInput(event?.start ?? Date.now() + 3600000, zone),
+  );
+  const [end, setEnd] = useState(
+    localInput(event?.end ?? Date.now() + 5400000, zone),
+  );
+  const [reason, setReason] = useState("");
+  const [archived, setArchived] = useState(event?.archived ?? false);
+  return (
+    <Dialog
+      title={event ? "Edit fixed event" : "Reserve a fixed event"}
+      close={close}
+    >
+      <Form
+        label="Save event"
+        submit={async () => {
+          await act({
+            kind: "save_event",
+            id: event?.id ?? null,
+            title,
+            start: await instant(start),
+            end: await instant(end),
+            archived,
+            reason,
+          });
+          close();
+        }}
+      >
+        <label>
+          Event title
+          <input
+            required
+            autoFocus
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+            placeholder="Client meeting, appointment…"
+          />
+        </label>
+        <div className="form-row">
+          <label>
+            Start · {zone}
+            <input
+              type="datetime-local"
+              required
+              value={start}
+              onChange={(e) => setStart(e.target.value)}
+            />
+          </label>
+          <label>
+            End
+            <input
+              type="datetime-local"
+              required
+              value={end}
+              onChange={(e) => setEnd(e.target.value)}
+            />
+          </label>
+        </div>
+        <label>
+          Reason
+          <input
+            required
+            value={reason}
+            onChange={(e) => setReason(e.target.value)}
+            placeholder="Confirmed with the client…"
+          />
+        </label>
+        {event && (
+          <label className="checkbox">
+            <input
+              type="checkbox"
+              checked={archived}
+              onChange={(e) => setArchived(e.target.checked)}
+            />
+            Cancel this reservation, keeping its history
+          </label>
+        )}
+        <p className="hint">
+          Fixed events occupy planning capacity. They do not create actual hours
+          or a timesheet entry.
+        </p>
+      </Form>
+    </Dialog>
+  );
+}

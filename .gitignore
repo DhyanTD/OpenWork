@@ -10,3 +10,5 @@ playwright-report/
 *.log
 *.tsbuildinfo
 scripts/rustup-init.sh
+
+.build-cache/

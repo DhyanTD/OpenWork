@@ -1,0 +1,484 @@
+import { useRef, useState, type PointerEvent } from "react";
+import {
+  ArrowUpRight,
+  GripHorizontal,
+  LockKeyhole,
+  Move,
+  Split,
+} from "lucide-react";
+import type {
+  Block,
+  Preview,
+  Snapshot,
+  Task,
+  CalendarEvent,
+} from "./contracts";
+import { call, clock, duration, instant, localInput } from "./api";
+import { Dialog, Form } from "./components";
+type Props = {
+  snapshot: Snapshot;
+  propose: (preview: Preview) => void;
+  notify: (message: string) => void;
+  task: (task: Task) => void;
+  compact?: boolean;
+  editEvent?: (event: CalendarEvent) => void;
+};
+export default function Timeline({
+  snapshot,
+  propose,
+  notify,
+  task,
+  compact = false,
+  editEvent,
+}: Props) {
+  const { state, view_start: from, view_end: to } = snapshot;
+  const [editor, setEditor] = useState<Block | null>(null);
+  const [ghost, setGhost] = useState<{
+    id: string;
+    delta: number;
+    mode: string;
+  } | null>(null);
+  const drag = useRef<{
+    id: string;
+    y: number;
+    mode: string;
+    delta: number;
+  } | null>(null);
+  const scale = compact ? 35 : 70;
+  const height = ((to - from) / 3600000) * scale;
+  const blocks = (
+    state.meta.plan.length ? state.meta.plan : snapshot.forecast.blocks
+  ).filter((b) => b.start < to && b.end > from);
+  const position = (start: number, end: number) => ({
+    top: Math.max(0, ((start - from) / 3600000) * scale),
+    height: Math.max(
+      compact ? 16 : 31,
+      ((Math.min(end, to) - Math.max(start, from)) / 3600000) * scale,
+    ),
+  });
+  async function preview(changed: Block, split = false) {
+    const preserve = state.meta.plan.filter(
+      (b) => b.id !== changed.id && (b.pinned || b.manual),
+    );
+    changed = { ...changed, manual: true };
+    const changedBlocks = split
+      ? [
+          {
+            ...changed,
+            id: crypto.randomUUID(),
+            end: changed.start + (changed.end - changed.start) / 2,
+          },
+          {
+            ...changed,
+            id: crypto.randomUUID(),
+            start: changed.start + (changed.end - changed.start) / 2,
+          },
+        ]
+      : [changed];
+    const reply = await call({
+      kind: "preview",
+      anchor: snapshot.now,
+      blocks: [...preserve, ...changedBlocks],
+      reason: split ? "Split planned work" : "Moved or resized planned work",
+    });
+    if (reply.preview) propose(reply.preview);
+  }
+  function begin(
+    e: PointerEvent<HTMLDivElement | HTMLButtonElement>,
+    block: Block,
+    mode: string,
+  ) {
+    if (block.pinned || block.start < snapshot.now) return;
+    e.stopPropagation();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    drag.current = { id: block.id, y: e.clientY, mode, delta: 0 };
+  }
+  function move(e: PointerEvent<HTMLDivElement>) {
+    if (!drag.current) return;
+    const delta =
+      Math.round(((e.clientY - drag.current.y) / scale) * 12) * 300000;
+    drag.current.delta = delta;
+    setGhost({ id: drag.current.id, delta, mode: drag.current.mode });
+  }
+  function finish(e: PointerEvent<HTMLDivElement>, block: Block) {
+    e.stopPropagation();
+    const gesture = drag.current;
+    drag.current = null;
+    setGhost(null);
+    if (!gesture || !gesture.delta) return;
+    const next = {
+      ...block,
+      start: block.start + (gesture.mode === "move" ? gesture.delta : 0),
+      end: block.end + gesture.delta,
+    };
+    void preview(next).catch((e: Error) => notify(e.message));
+  }
+  const rows = Array.from(
+    { length: Math.ceil((to - from) / 3600000) + 1 },
+    (_, i) => from + i * 3600000,
+  );
+  return (
+    <>
+      <div className={`timeline ${compact ? "compact" : ""}`}>
+        <div className="timeline-labels">
+          <span>TIME</span>
+          <span>
+            PLANNED <small>↕ move · resize · dotted original</small>
+          </span>
+          <span>
+            ACTUAL <small>your record</small>
+          </span>
+        </div>
+        <div className="time-canvas" style={{ height }}>
+          <div className="time-axis">
+            {rows.map((at) => (
+              <span key={at} style={{ top: ((at - from) / 3600000) * scale }}>
+                {clock(at, state.meta.calendar.timezone)}
+              </span>
+            ))}
+          </div>
+          <div className="time-lane planned">
+            {rows.map((at) => (
+              <div
+                className="hour-line"
+                key={at}
+                style={{ top: ((at - from) / 3600000) * scale }}
+              />
+            ))}
+            {state.meta.baseline_blocks
+              .filter((b) => b.start < to && b.end > from)
+              .map((block) => (
+                <div
+                  key={`baseline-${block.id}`}
+                  className="baseline-block"
+                  style={position(block.start, block.end)}
+                  title={`Original plan: ${state.tasks.find((t) => t.id === block.task_id)?.title ?? "Task"}`}
+                />
+              ))}
+            {blocks.map((block) => {
+              const item = state.tasks.find((t) => t.id === block.task_id);
+              const project = state.projects.find(
+                (p) => p.id === item?.project_id,
+              );
+              const delta = ghost?.id === block.id ? ghost.delta : 0;
+              const start =
+                block.start + (ghost?.mode === "resize" ? 0 : delta);
+              const end = block.end + delta;
+              return (
+                <div
+                  key={block.id}
+                  role="button"
+                  tabIndex={0}
+                  aria-label={`${item?.title}, planned ${clock(block.start, state.meta.calendar.timezone)}. Enter to edit; arrow keys move five minutes.`}
+                  className={`plan-block ${block.pinned ? "pinned" : ""} ${ghost?.id === block.id ? "dragging" : ""}`}
+                  style={{
+                    ...position(start, end),
+                    borderLeftColor: project?.color ?? "#3e8069",
+                  }}
+                  onPointerDown={(e) => begin(e, block, "move")}
+                  onPointerMove={move}
+                  onPointerUp={(e) => finish(e, block)}
+                  onPointerCancel={() => {
+                    drag.current = null;
+                    setGhost(null);
+                  }}
+                  onDoubleClick={() => setEditor(block)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") setEditor(block);
+                    if (
+                      ["ArrowUp", "ArrowDown"].includes(e.key) &&
+                      !block.pinned
+                    ) {
+                      e.preventDefault();
+                      const shift = (e.key === "ArrowUp" ? -1 : 1) * 300000;
+                      void preview({
+                        ...block,
+                        start: block.start + (e.shiftKey ? 0 : shift),
+                        end: block.end + shift,
+                      }).catch((e: Error) => notify(e.message));
+                    }
+                  }}
+                >
+                  <span className="block-project">
+                    {project?.name}
+                    {block.pinned ? (
+                      <LockKeyhole size={11} />
+                    ) : (
+                      <Move size={11} />
+                    )}
+                  </span>
+                  <strong>{item?.title ?? "Task"}</strong>
+                  <span className="block-time">
+                    {clock(start, state.meta.calendar.timezone)}–
+                    {clock(end, state.meta.calendar.timezone)} ·{" "}
+                    {duration((end - start) / 1000)}
+                  </span>
+                  {!block.pinned && (
+                    <button
+                      className="resize-handle"
+                      aria-label={`Resize ${item?.title}`}
+                      onPointerDown={(e) => begin(e, block, "resize")}
+                    >
+                      <GripHorizontal size={16} />
+                    </button>
+                  )}
+                </div>
+              );
+            })}
+            {state.events
+              .filter((e) => !e.archived && e.start < to && e.end > from)
+              .map((event) => (
+                <button
+                  key={event.id}
+                  className="actual-block fixed-event"
+                  style={position(event.start, event.end)}
+                  onClick={() => editEvent?.(event)}
+                >
+                  <span className="block-project">
+                    Fixed event <LockKeyhole size={11} />
+                  </span>
+                  <strong>{event.title}</strong>
+                  <span className="block-time">
+                    {clock(event.start, state.meta.calendar.timezone)}–
+                    {clock(event.end, state.meta.calendar.timezone)}
+                  </span>
+                </button>
+              ))}
+            {blocks.length === 0 && state.events.length === 0 && (
+              <div className="lane-empty">
+                Your plan has room.
+                <br />
+                <small>Add a task, then review the schedule.</small>
+              </div>
+            )}
+          </div>
+          <div className="time-lane actual">
+            {rows.map((at) => (
+              <div
+                className="hour-line"
+                key={at}
+                style={{ top: ((at - from) / 3600000) * scale }}
+              />
+            ))}
+            {state.segments
+              .filter((s) => s.start < to && (s.end ?? snapshot.now) > from)
+              .map((segment) => (
+                <button
+                  key={segment.id}
+                  className={`actual-block ${segment.activity.category}`}
+                  style={position(
+                    segment.start,
+                    segment.end ??
+                      (state.meta.recovery_required
+                        ? state.meta.heartbeat
+                        : Date.now()),
+                  )}
+                  onClick={() => {
+                    const t = state.tasks.find(
+                      (t) => t.id === segment.activity.task_id,
+                    );
+                    if (t) task(t);
+                  }}
+                >
+                  <span className="block-project">
+                    {segment.activity.category}
+                    {!segment.end && " · running"}
+                  </span>
+                  <strong>{segment.activity.title}</strong>
+                  <span className="block-time">
+                    {clock(segment.start, state.meta.calendar.timezone)} ·{" "}
+                    {duration(
+                      ((segment.end ?? snapshot.now) - segment.start) / 1000,
+                    )}
+                  </span>
+                </button>
+              ))}
+            {state.segments.length === 0 && (
+              <div className="lane-empty actual-empty">
+                No work recorded yet.
+                <br />
+                <small>Start a task to see your day unfold.</small>
+              </div>
+            )}
+          </div>
+          {Date.now() > from && Date.now() < to && (
+            <div
+              className="now-line"
+              style={{ top: ((Date.now() - from) / 3600000) * scale }}
+            >
+              <span>{clock(Date.now(), state.meta.calendar.timezone)}</span>
+            </div>
+          )}
+        </div>
+      </div>
+      {editor && (
+        <BlockEditor
+          block={editor}
+          snapshot={snapshot}
+          close={() => setEditor(null)}
+          submit={async (block, split) => {
+            await preview(block, split);
+            setEditor(null);
+          }}
+        />
+      )}
+    </>
+  );
+}
+function BlockEditor({
+  block,
+  snapshot,
+  close,
+  submit,
+}: {
+  block: Block;
+  snapshot: Snapshot;
+  close: () => void;
+  submit: (block: Block, split: boolean) => Promise<void>;
+}) {
+  const timezone = snapshot.state.meta.calendar.timezone;
+  const [start, setStart] = useState(localInput(block.start, timezone));
+  const [end, setEnd] = useState(localInput(block.end, timezone));
+  const [pinned, setPinned] = useState(block.pinned);
+  const [split, setSplit] = useState(false);
+  return (
+    <Dialog title="Adjust planned time" close={close}>
+      <Form
+        label="Review change"
+        submit={async () =>
+          submit(
+            {
+              ...block,
+              start: await instant(start),
+              end: await instant(end),
+              pinned,
+              manual: true,
+            },
+            split,
+          )
+        }
+      >
+        <p className="hint">
+          This edits future reservations. Recorded work and deadlines stay in
+          their own history.
+        </p>
+        <label>
+          Start · {timezone}
+          <input
+            type="datetime-local"
+            required
+            value={start}
+            onChange={(e) => setStart(e.target.value)}
+          />
+        </label>
+        <label>
+          End
+          <input
+            type="datetime-local"
+            required
+            value={end}
+            onChange={(e) => setEnd(e.target.value)}
+          />
+        </label>
+        <label className="checkbox">
+          <input
+            type="checkbox"
+            checked={pinned}
+            onChange={(e) => setPinned(e.target.checked)}
+          />
+          Pin this reservation
+        </label>
+        <label className="checkbox">
+          <input
+            type="checkbox"
+            checked={split}
+            onChange={(e) => setSplit(e.target.checked)}
+          />
+          <Split size={14} />
+          Split into two blocks
+        </label>
+      </Form>
+    </Dialog>
+  );
+}
+export function ScheduleReview({
+  preview,
+  snapshot,
+  close,
+  apply,
+}: {
+  preview: Preview;
+  snapshot: Snapshot;
+  close: () => void;
+  apply: () => Promise<void>;
+}) {
+  return (
+    <Dialog title="Review your revised plan" close={close} wide>
+      <Form label="Apply schedule" submit={apply}>
+        <p>
+          Changes affect planned work only. Your original commitments stay
+          visible.
+        </p>
+        {preview.conflicts.length > 0 && (
+          <div className="form-error">
+            {preview.conflicts.map((c, i) => (
+              <p key={i}>{c}</p>
+            ))}
+          </div>
+        )}
+        <>
+          {preview.warnings.map((w, i) => (
+            <p className="hint" key={i}>
+              {w}. Extra reservation is a buffer, not additional task effort.
+            </p>
+          ))}
+        </>
+        <table className="data-table">
+          <thead>
+            <tr>
+              <th>Task</th>
+              <th>Remaining</th>
+              <th>Forecast</th>
+              <th>Deadline</th>
+            </tr>
+          </thead>
+          <tbody>
+            {preview.forecasts.map((f) => (
+              <tr key={f.task_id}>
+                <td>
+                  {snapshot.state.tasks.find((t) => t.id === f.task_id)?.title}
+                </td>
+                <td>{duration(f.remaining_seconds)}</td>
+                <td>
+                  {f.finish
+                    ? new Intl.DateTimeFormat("en", {
+                        timeZone: snapshot.state.meta.calendar.timezone,
+                        month: "short",
+                        day: "numeric",
+                        hour: "2-digit",
+                        minute: "2-digit",
+                      }).format(f.finish)
+                    : "Needs review"}
+                </td>
+                <td>
+                  {f.late_seconds > 0 ? (
+                    <span className="warning-text">
+                      {duration(f.late_seconds)} past agreement
+                    </span>
+                  ) : (
+                    "Within agreement"
+                  )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        <p className="hint">
+          <ArrowUpRight size={14} />
+          {preview.blocks.length} blocks · {preview.reason}. Check conflicts
+          before applying.
+        </p>
+      </Form>
+    </Dialog>
+  );
+}

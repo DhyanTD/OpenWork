@@ -1,0 +1,899 @@
+import { useEffect, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import {
+  Copy,
+  Download,
+  FileText,
+  Plug,
+  Plus,
+  ShieldCheck,
+  ArrowUpRight,
+  History,
+  CheckCircle2,
+} from "lucide-react";
+import type {
+  Action,
+  Snapshot,
+  Report,
+  Segment,
+  Connection,
+  Interruption,
+} from "./contracts";
+import { call, clock, duration } from "./api";
+import { type Act, Dialog, Empty, Form } from "./components";
+export function ReportsPage({
+  snapshot,
+  date,
+  act,
+  notify,
+}: {
+  snapshot: Snapshot;
+  date: string;
+  act: Act;
+  notify: (message: string) => void;
+}) {
+  const report = useQuery({
+    queryKey: ["report", date, snapshot.state.meta.version],
+    queryFn: async () => (await call({ kind: "report", date })).report,
+  });
+  const [draft, setDraft] = useState("");
+  const [selected, setSelected] = useState<Report | null>(null);
+  useEffect(() => {
+    if (report.data) {
+      setDraft(report.data.text);
+      setSelected(null);
+    }
+  }, [report.data]);
+  return (
+    <div className="report-grid">
+      <section className="panel padded report-editor">
+        <div className="section-heading">
+          <div>
+            <span className="eyebrow">READY WHEN YOU ARE</span>
+            <h2>Your daily update</h2>
+          </div>
+          <FileText size={24} />
+        </div>
+        <p className="hint">
+          Review the wording before sharing. Private requester details and notes
+          are excluded. Nothing is sent automatically.
+        </p>
+        <textarea
+          aria-label="Manager report"
+          value={draft}
+          onChange={(e) => setDraft(e.target.value)}
+          rows={27}
+        />
+        <div className="actions">
+          <button
+            className="button primary"
+            onClick={() => {
+              void navigator.clipboard
+                .writeText(draft)
+                .then(() => notify("Report copied"))
+                .catch(() =>
+                  notify("Clipboard unavailable. Select and copy the text."),
+                );
+            }}
+          >
+            <Copy size={15} />
+            Copy report
+          </button>
+          <button
+            className="button"
+            onClick={() => {
+              const source = selected ?? report.data;
+              if (source)
+                void act({
+                  kind: "save_report",
+                  report: { ...source, text: draft },
+                }).then(() => notify("Report snapshot saved"));
+            }}
+          >
+            Save snapshot
+          </button>
+          <button
+            className="button"
+            onClick={() => {
+              void call({ kind: "export_report", date, text: draft })
+                .then((r) => notify(`Saved report: ${r.artifact}`))
+                .catch((e: Error) => notify(e.message));
+            }}
+          >
+            <Download size={15} />
+            Export report
+          </button>
+        </div>
+      </section>
+      <aside>
+        <section className="panel padded">
+          <span className="eyebrow">THE DAY IN NUMBERS</span>
+          <h2>Recorded time</h2>
+          {report.data?.totals.map((t) => (
+            <div className="stat-row" key={t.category}>
+              <span>{t.category}</span>
+              <strong>{duration(t.seconds)}</strong>
+            </div>
+          ))}
+          {!report.data?.totals.length && (
+            <p className="hint">Your actual work will appear here.</p>
+          )}
+        </section>
+        <section className="panel padded">
+          <h2>Saved reports</h2>
+          {snapshot.state.reports.length ? (
+            [...snapshot.state.reports].reverse().map((r) => (
+              <button
+                className="history-link"
+                key={r.id}
+                onClick={() => {
+                  setSelected(r);
+                  setDraft(r.text);
+                }}
+              >
+                <FileText size={16} />
+                <span>
+                  {r.date}
+                  <small>Workspace revision {r.version}</small>
+                </span>
+                <ArrowUpRight size={14} />
+              </button>
+            ))
+          ) : (
+            <p className="hint">
+              Save a snapshot to keep an exact copy of what you shared.
+            </p>
+          )}
+        </section>
+      </aside>
+    </div>
+  );
+}
+export function ActivityPage({
+  snapshot,
+  act,
+  correct,
+}: {
+  snapshot: Snapshot;
+  correct: (segment: Segment) => void;
+  act: Act;
+}) {
+  const [incident, setIncident] = useState<Interruption | null>(null);
+  return (
+    <div className="activity-grid">
+      <section className="panel padded">
+        <div className="section-heading">
+          <h2>Recorded work</h2>
+          <History size={20} />
+        </div>
+        {snapshot.state.segments.length ? (
+          [...snapshot.state.segments].reverse().map((s) => (
+            <button
+              className="activity-row"
+              key={s.id}
+              onClick={() => {
+                if (s.end) correct(s);
+              }}
+            >
+              <span className={`activity-dot ${s.activity.category}`} />
+              <span>
+                <strong>{s.activity.title}</strong>
+                <small>
+                  {s.activity.category} · {s.status}
+                  {s.source === "manual" && " · added manually"}
+                </small>
+              </span>
+              <span className="mono">
+                {clock(s.start, s.timezone)}
+                <small>
+                  {s.end ? duration((s.end - s.start) / 1000) : "Running"}
+                </small>
+              </span>
+            </button>
+          ))
+        ) : (
+          <Empty
+            title="An honest record starts here"
+            text="Task work and the interruptions between it will appear as you track them."
+          />
+        )}
+      </section>
+      <section className="panel padded">
+        <h2>Interruption context</h2>
+        <p className="hint">
+          Revise the reason, private requester or estimate without changing
+          recorded time.
+        </p>
+        {snapshot.state.interruptions.map((i) => (
+          <button
+            className="history-link"
+            key={i.id}
+            onClick={() => setIncident(i)}
+          >
+            <span>
+              <strong>{i.title}</strong>
+              <small>
+                {i.reason} · estimate {duration(i.estimated_seconds)}
+              </small>
+            </span>
+          </button>
+        ))}
+        <h2>Change history</h2>
+        <p className="hint">
+          Corrections preserve the earlier records. This history is locally
+          auditable; it is not tamper-proof evidence.
+        </p>
+        {[...snapshot.state.audit].reverse().map((a) => (
+          <details className="audit-row" key={a.id}>
+            <summary>
+              <span className="audit-number">{a.sequence}</span>
+              <span>
+                {a.reason || a.kind.replaceAll("_", " ")}
+                <small>{new Date(a.at).toLocaleString()}</small>
+              </span>
+            </summary>
+            <pre>
+              {JSON.stringify(
+                { kind: a.kind, before: a.before, after: a.after },
+                null,
+                2,
+              )}
+            </pre>
+          </details>
+        ))}
+      </section>
+      {incident && (
+        <InterruptionEditor
+          incident={incident}
+          act={act}
+          close={() => setIncident(null)}
+        />
+      )}
+    </div>
+  );
+}
+function InterruptionEditor({
+  incident,
+  act,
+  close,
+}: {
+  incident: Interruption;
+  act: Act;
+  close: () => void;
+}) {
+  const [reason, setReason] = useState(incident.reason);
+  const [requester, setRequester] = useState(incident.requester);
+  const [minutes, setMinutes] = useState(incident.estimated_seconds / 60);
+  return (
+    <Dialog title="Revise interruption context" close={close}>
+      <Form
+        submit={async () => {
+          await act({
+            kind: "edit_interruption",
+            id: incident.id,
+            reason,
+            requester,
+            estimated_seconds: Math.round(minutes * 60),
+          });
+          close();
+        }}
+      >
+        <p>{incident.title}</p>
+        <label>
+          Reason
+          <textarea
+            required
+            value={reason}
+            onChange={(e) => setReason(e.target.value)}
+          />
+        </label>
+        <label>
+          Private requester
+          <input
+            value={requester}
+            onChange={(e) => setRequester(e.target.value)}
+          />
+        </label>
+        <label>
+          Estimated minutes
+          <input
+            type="number"
+            min="1"
+            required
+            value={minutes}
+            onChange={(e) => setMinutes(Number(e.target.value))}
+          />
+        </label>
+      </Form>
+    </Dialog>
+  );
+}
+export function IntegrationsPage({
+  snapshot,
+  date,
+  act,
+  notify,
+  refresh,
+}: {
+  snapshot: Snapshot;
+  date: string;
+  act: Act;
+  notify: (message: string) => void;
+  refresh: () => void;
+}) {
+  const [connect, setConnect] = useState(false);
+  const [output, setOutput] = useState("");
+  const [prepare, setPrepare] = useState<Connection | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [taskConnection, setTaskConnection] = useState<Connection | null>(null);
+  async function operate(
+    connection: Connection,
+    operation: string,
+    allocation_ids: string[] = [],
+  ) {
+    setBusy(true);
+    try {
+      const reply = await call({
+        kind: "ozt",
+        connection_id: connection.id,
+        operation,
+        allocation_ids,
+      });
+      setOutput(reply.output ?? "Done");
+      setTaskConnection(operation === "tasks" ? connection : null);
+      refresh();
+    } catch (e) {
+      notify(e instanceof Error ? e.message : "OZT operation failed");
+      refresh();
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <div className="integration-layout">
+      <section className="panel padded integration-intro">
+        <span className="integration-logo">
+          <Plug size={29} />
+        </span>
+        <div>
+          <span className="eyebrow">OPTIONAL CONNECTION</span>
+          <h2>Bring your time to Zoho</h2>
+          <p>
+            Keep your local work record here. Use your existing OZT installation
+            to submit reviewed time when you’re ready.
+          </p>
+          <div className="privacy-note">
+            <ShieldCheck size={16} />
+            Separate profile. Separate login. Your usual TUI stays untouched.
+          </div>
+        </div>
+        <button className="button primary" onClick={() => setConnect(true)}>
+          <Plus size={16} />
+          Connect OZT
+        </button>
+      </section>
+      {snapshot.state.connections
+        .filter((c) => !c.retired)
+        .map((c) => (
+          <section className="panel padded" key={c.id}>
+            <div className="section-heading">
+              <div>
+                <span className="eyebrow">
+                  {c.account} · user-confirmed account
+                </span>
+                <h2>OZT · project {c.project}</h2>
+              </div>
+              <span className="badge">Optional</span>
+            </div>
+            <div className="actions">
+              {[
+                ["status", "Check authentication"],
+                ["login", "Device login"],
+                ["login_status", "Show login URL / status"],
+                ["tasks", "Read project tasks"],
+                ["queue", "Inspect local queue"],
+              ].map(([op, label]) => (
+                <button
+                  className="button"
+                  disabled={busy}
+                  key={op}
+                  onClick={() => {
+                    void operate(c, op);
+                  }}
+                >
+                  {label}
+                </button>
+              ))}
+              <button className="button" onClick={() => setPrepare(c)}>
+                Prepare time export
+              </button>
+            </div>
+            <p className="hint">
+              Portal {c.portal}. All pending entries in this isolated profile
+              are considered by OZT sync. Uncertain results pause further
+              submission.
+            </p>
+            {snapshot.state.allocations
+              .filter((a) => a.connection_id === c.id)
+              .map((a) => (
+                <div className="allocation-row" key={a.id}>
+                  <span>
+                    <strong>{a.target}</strong>
+                    <small>
+                      {a.date} · {a.minutes}m · {a.billing}
+                    </small>
+                  </span>
+                  <span className={`status ${a.state}`}>
+                    {a.state.replaceAll("_", " ")}
+                  </span>
+                  {a.zoho_id && <code>{a.zoho_id}</code>}
+                  {a.error && <p className="form-error">{a.error}</p>}
+                  {a.state !== "submitted" &&
+                    a.state !== "user_reconciled" &&
+                    a.state !== "ready" && (
+                      <Reconciliation id={a.id} act={act} />
+                    )}
+                </div>
+              ))}
+            <div className="actions">
+              <button
+                className="button primary"
+                disabled={
+                  busy ||
+                  !snapshot.state.allocations.some(
+                    (a) => a.connection_id === c.id && a.state === "ready",
+                  )
+                }
+                onClick={() => {
+                  const ids = snapshot.state.allocations
+                    .filter(
+                      (a) => a.connection_id === c.id && a.state === "ready",
+                    )
+                    .map((a) => a.id);
+                  if (
+                    window.confirm(
+                      `Submit these ${ids.length} reviewed allocations to Zoho? This creates remote time logs.`,
+                    )
+                  )
+                    void operate(c, "sync", ids);
+                }}
+              >
+                Submit reviewed allocations
+              </button>
+              <button
+                className="text-button"
+                onClick={() => {
+                  if (
+                    window.confirm(
+                      "Retire this profile? Its queue and submission history will be preserved.",
+                    )
+                  )
+                    void act({ kind: "retire_connection", id: c.id });
+                }}
+              >
+                Retire profile
+              </button>
+            </div>
+          </section>
+        ))}
+      {taskConnection && (
+        <RemoteTasks
+          output={output}
+          connection={taskConnection}
+          snapshot={snapshot}
+          act={act}
+          notify={notify}
+        />
+      )}{" "}
+      {output && (
+        <section className="panel padded">
+          <h2>OZT response</h2>
+          <pre className="output">{output}</pre>
+          <p className="hint">
+            For device authorization, copy the verification URL into your
+            browser and enter the displayed code. Credentials remain in OZT’s
+            isolated profile.
+          </p>
+        </section>
+      )}
+      <section className="panel padded">
+        <h2>Prefer a manual handoff?</h2>
+        <p>
+          Export actual work for your own timesheet process. Planned hours and
+          forecast delays are never exported as work.
+        </p>
+        <div className="actions">
+          {["csv", "json"].map((format) => (
+            <button
+              className="button"
+              key={format}
+              onClick={() => {
+                void call({ kind: "export", format, date })
+                  .then((r) => notify(`Export saved: ${r.artifact}`))
+                  .catch((e: Error) => notify(e.message));
+              }}
+            >
+              <Download size={15} />
+              Export {format.toUpperCase()}
+            </button>
+          ))}
+        </div>
+        <p className="hint">
+          JSON includes private work notes. Review the file before sharing it.
+        </p>
+      </section>
+      {connect && <ConnectionForm act={act} close={() => setConnect(false)} />}
+      {prepare && (
+        <ExportForm
+          connection={prepare}
+          snapshot={snapshot}
+          date={date}
+          act={act}
+          close={() => setPrepare(null)}
+        />
+      )}
+    </div>
+  );
+}
+function ConnectionForm({ act, close }: { act: Act; close: () => void }) {
+  const [executable, setExecutable] = useState("");
+  const [broker, setBroker] = useState("");
+  const [portal, setPortal] = useState("");
+  const [project, setProject] = useState("");
+  const [account, setAccount] = useState("");
+  return (
+    <Dialog title="Connect an isolated OZT profile" close={close}>
+      <Form
+        label="Create connection"
+        submit={async () => {
+          await act({
+            kind: "add_connection",
+            executable,
+            broker,
+            portal,
+            project,
+            account,
+          });
+          close();
+        }}
+      >
+        <p className="hint">
+          OZT and Node 22+ must already be installed. Each profile uses its own
+          login and queue. No credentials are copied from your normal TUI.
+        </p>
+        <label>
+          Absolute path to ozt
+          <input
+            required
+            placeholder="/home/you/.local/bin/ozt"
+            value={executable}
+            onChange={(e) => setExecutable(e.target.value)}
+          />
+        </label>
+        <label>
+          Trusted broker URL
+          <input
+            type="url"
+            required
+            placeholder="https://your-ozt-broker.example"
+            value={broker}
+            onChange={(e) => setBroker(e.target.value)}
+          />
+        </label>
+        <div className="form-row">
+          <label>
+            Portal ID
+            <input
+              required
+              value={portal}
+              onChange={(e) => setPortal(e.target.value)}
+            />
+          </label>
+          <label>
+            Project ID
+            <input
+              required
+              value={project}
+              onChange={(e) => setProject(e.target.value)}
+            />
+          </label>
+        </div>
+        <label>
+          Your account label
+          <input
+            required
+            placeholder="Work Zoho account"
+            value={account}
+            onChange={(e) => setAccount(e.target.value)}
+          />
+        </label>
+      </Form>
+    </Dialog>
+  );
+}
+function ExportForm({
+  connection,
+  snapshot,
+  date,
+  act,
+  close,
+}: {
+  connection: Connection;
+  snapshot: Snapshot;
+  date: string;
+  act: Act;
+  close: () => void;
+}) {
+  const [ids, setIds] = useState<string[]>([]);
+  const [target, setTarget] = useState("");
+  const [general, setGeneral] = useState(false);
+  const [billing, setBilling] = useState("Non Billable");
+  const [notes, setNotes] = useState("");
+  const available = snapshot.state.segments.filter(
+    (s) =>
+      s.end &&
+      s.status === "confirmed" &&
+      !snapshot.state.allocations.some(
+        (a) =>
+          a.date === date &&
+          a.state !== "confirmed_unsubmitted" &&
+          a.segment_ids.includes(s.id),
+      ),
+  );
+  const preview = useQuery({
+    queryKey: ["export-preview", date, ids, snapshot.state.meta.version],
+    queryFn: async () =>
+      (await call({ kind: "export_preview", date, segment_ids: ids }))
+        .allocation_preview,
+  });
+  const seconds = preview.data?.seconds ?? 0;
+  return (
+    <Dialog title="Review actual work for export" close={close}>
+      <Form
+        label="Prepare allocation"
+        submit={async () => {
+          await act({
+            kind: "prepare_export",
+            connection_id: connection.id,
+            segment_ids: ids,
+            target,
+            general,
+            date,
+            billing,
+            notes,
+          });
+          close();
+        }}
+      >
+        <p className="hint">
+          {date} · project {connection.project}. Select only work belonging to
+          this remote target.
+        </p>
+        {available.map((s) => (
+          <label className="checkbox segment-choice" key={s.id}>
+            <input
+              type="checkbox"
+              checked={ids.includes(s.id)}
+              onChange={(e) =>
+                setIds(
+                  e.target.checked
+                    ? [...ids, s.id]
+                    : ids.filter((i) => i !== s.id),
+                )
+              }
+            />
+            <span>
+              {s.activity.title}
+              <small>{duration(((s.end ?? s.start) - s.start) / 1000)}</small>
+            </span>
+          </label>
+        ))}
+        {!available.length && (
+          <p>No reviewed, unallocated closed work for this day.</p>
+        )}
+        <label className="checkbox">
+          <input
+            type="checkbox"
+            checked={general}
+            onChange={(e) => setGeneral(e.target.checked)}
+          />
+          Use a general activity instead of a task
+        </label>
+        <label>
+          {general ? "General activity name" : "Exact Zoho task ID"}
+          <input
+            required
+            value={target}
+            onChange={(e) => setTarget(e.target.value)}
+          />
+        </label>
+        <label>
+          Billing
+          <select value={billing} onChange={(e) => setBilling(e.target.value)}>
+            <option>Non Billable</option>
+            <option>Billable</option>
+          </select>
+        </label>
+        <label>
+          Notes to send · shareable
+          <input
+            value={notes}
+            onChange={(e) => setNotes(e.target.value)}
+            maxLength={9500}
+          />
+        </label>
+        <div className="export-total">
+          <CheckCircle2 size={19} />
+          <strong>{Math.floor((seconds + 30) / 60)} minutes to export</strong>
+          <span>{Math.round(seconds)} actual seconds, rounded once</span>
+        </div>
+        <p className="hint">
+          This prepares local data. A separate submission action creates Zoho
+          time logs.
+        </p>
+      </Form>
+    </Dialog>
+  );
+}
+function Reconciliation({
+  id,
+  act,
+}: {
+  id: string;
+  act: (action: Action) => Promise<void>;
+}) {
+  const [remote, setRemote] = useState("");
+  const [reason, setReason] = useState("");
+  const [absent, setAbsent] = useState(false);
+  return (
+    <details>
+      <summary>Record a manual reconciliation</summary>
+      <Form
+        label="Save evidence"
+        submit={async () => {
+          await act({
+            kind: "reconcile",
+            id,
+            zoho_id: remote || null,
+            confirmed_absent: absent,
+            reason,
+          });
+        }}
+      >
+        <label>
+          Observed Zoho log ID
+          <input value={remote} onChange={(e) => setRemote(e.target.value)} />
+        </label>
+        <label className="checkbox">
+          <input
+            type="checkbox"
+            checked={absent}
+            onChange={(e) => setAbsent(e.target.checked)}
+          />
+          I checked Zoho and confirmed this work was not submitted
+        </label>
+        <label>
+          Evidence / reason
+          <input
+            required
+            value={reason}
+            onChange={(e) => setReason(e.target.value)}
+          />
+        </label>
+      </Form>
+    </details>
+  );
+}
+
+interface RemoteTask {
+  id: string;
+  name: string;
+  due_date?: string;
+  status?: { name: string };
+}
+function RemoteTasks({
+  output,
+  connection,
+  snapshot,
+  act,
+  notify,
+}: {
+  output: string;
+  connection: Connection;
+  snapshot: Snapshot;
+  act: Act;
+  notify: (s: string) => void;
+}) {
+  const [project, setProject] = useState(snapshot.state.projects[0]?.id ?? "");
+  const [minutes, setMinutes] = useState("60");
+  let tasks: RemoteTask[] = [];
+  try {
+    const parsed: RemoteTask[] | { tasks: RemoteTask[] } = JSON.parse(output);
+    const rows = Array.isArray(parsed) ? parsed : parsed.tasks;
+    tasks = rows
+      .filter((t) => typeof t.id === "string" && typeof t.name === "string")
+      .slice(0, 100);
+  } catch {
+    return (
+      <p className="form-error">
+        The task response could not be imported safely. Original output is shown
+        below.
+      </p>
+    );
+  }
+  return (
+    <section className="panel padded">
+      <h2>Import project tasks</h2>
+      <p className="hint">
+        Import preserves a remote ID mapping. Estimates and deadlines remain
+        your local decisions. Showing up to 100 task results.
+      </p>
+      <div className="form-row">
+        <label>
+          Local project
+          <select value={project} onChange={(e) => setProject(e.target.value)}>
+            {snapshot.state.projects.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
+          Initial remaining estimate · minutes
+          <input
+            type="number"
+            min="1"
+            value={minutes}
+            onChange={(e) => setMinutes(e.target.value)}
+          />
+        </label>
+      </div>
+      {tasks.map((t) => (
+        <div className="allocation-row" key={t.id}>
+          <span>
+            <strong>{t.name}</strong>
+            <small>
+              {t.id} · {t.status?.name ?? "Status unavailable"} · imported due
+              date: {t.due_date ?? "not set"}
+            </small>
+          </span>
+          <button
+            className="button small"
+            disabled={
+              !project ||
+              snapshot.state.tasks.some(
+                (local) =>
+                  local.external?.connection_id === connection.id &&
+                  local.external.task_id === t.id,
+              )
+            }
+            onClick={() => {
+              void act({
+                kind: "import_task",
+                project_id: project,
+                title: t.name,
+                estimate_seconds: Number(minutes) * 60,
+                external: {
+                  connection_id: connection.id,
+                  task_id: t.id,
+                  due_date: t.due_date ?? null,
+                  status: t.status?.name ?? null,
+                  fetched_at: Date.now(),
+                },
+              })
+                .then(() =>
+                  notify(
+                    "Task imported. Your local commitment has not changed.",
+                  ),
+                )
+                .catch((e: Error) => notify(e.message));
+            }}
+          >
+            Import task
+          </button>
+        </div>
+      ))}
+    </section>
+  );
+}

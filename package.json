@@ -1,0 +1,40 @@
+{
+  "name": "open-work",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@12.14.0",
+  "scripts": {
+    "dev": "node scripts/tool.mjs tauri dev",
+    "web:dev": "vite --host 127.0.0.1 --port 1420 --strictPort",
+    "dev:browser": "node scripts/tool.mjs browser",
+    "build": "tsc -b && vite build",
+    "desktop:build": "node scripts/tool.mjs tauri build --bundles appimage",
+    "core:test": "node scripts/tool.mjs cargo test --no-default-features",
+    "core:check": "node scripts/tool.mjs cargo clippy --no-default-features --all-targets -- -D warnings",
+    "format": "prettier --write src tests scripts vite.config.ts vitest.config.ts playwright.config.ts package.json && node scripts/tool.mjs cargo fmt",
+    "format:check": "prettier --check src tests scripts vite.config.ts vitest.config.ts playwright.config.ts package.json && node scripts/tool.mjs cargo fmt -- --check",
+    "test": "vitest run",
+    "test:e2e": "playwright test",
+    "verify": "pnpm format:check && pnpm build && pnpm test && pnpm core:test && pnpm core:check"
+  },
+  "dependencies": {
+    "@tauri-apps/api": "^2.10.0",
+    "@tanstack/react-query": "^5.90.0",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0",
+    "lucide-react": "^0.468.0"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.12.4",
+    "@types/node": "^24.0.0",
+    "@types/react": "^19.2.0",
+    "@types/react-dom": "^19.2.0",
+    "@vitejs/plugin-react": "^5.0.0",
+    "vite": "^7.2.0",
+    "typescript": "~5.9.3",
+    "vitest": "^4.0.0",
+    "prettier": "^3.6.0",
+    "@playwright/test": "^1.56.0"
+  }
+}
