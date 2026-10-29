@@ -1,0 +1,11 @@
+# Local tracking engine
+
+Rust owns all state transitions. The native Tauri command and development-only stdio entry point call the same `Store`; neither React nor the browser development server executes SQL or schedules work independently.
+
+SQLite stores typed records by aggregate in an `entities` table, indexed by kind and task, with deferred task/project foreign keys. Metadata stores calendar, accepted plan, baseline and resume stack. This implements the approved domain records without one SQL table per Rust DTO. A transaction persists changed records, audit history and the operation receipt together; rejected writes restore the previous in-memory state. WAL and FULL synchronous commits are enabled. The bundled SQLite version is shown in Settings.
+
+Closed intervals use half-open boundaries. Work corrections supersede records and re-evaluate credited task work after the latest estimate checkpoint. The native app uses one mutex-protected SQLite connection on blocking workers. It never shares a live database with browser development, which uses `.dev-data/`.
+
+Current verification: 13 core scenario tests and generated-contract validation pass. These cover the 55-minute interruption/recovery example, nested interruption resume, receipts/stale versions, overlap correction, estimate checkpoints, weekend capacity, DST ambiguity, restart gap review, backup integrity and CSV formula escaping. This is not yet acceptance of every item in the implementation plan. OZT has not been run against a real account.
+
+Work database and exported notes are not encrypted. Backup snapshots use SQLite's backup API with a matching checksum manifest; OZT profile files are excluded. Restored submission allocations require reconciliation.

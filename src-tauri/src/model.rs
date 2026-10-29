@@ -1,0 +1,444 @@
+use serde::{Deserialize, Serialize};
+use ts_rs::TS;
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, TS)]
+pub struct Project {
+    pub id: String,
+    pub name: String,
+    pub color: String,
+    pub archived: bool,
+}
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, TS)]
+pub struct Task {
+    pub id: String,
+    pub project_id: String,
+    pub title: String,
+    pub original_seconds: i64,
+    pub estimate_seconds: i64,
+    pub estimate_at: i64,
+    pub low_seconds: Option<i64>,
+    pub high_seconds: Option<i64>,
+    pub original_deadline: Option<i64>,
+    pub deadline: Option<i64>,
+    pub priority: String,
+    pub status: String,
+    pub order: i64,
+    pub version: u64,
+}
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, TS)]
+pub struct Activity {
+    pub task_id: Option<String>,
+    pub project_id: Option<String>,
+    pub title: String,
+    pub category: String,
+    pub notes: String,
+}
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, TS)]
+pub struct Segment {
+    pub id: String,
+    pub activity: Activity,
+    pub start: i64,
+    pub end: Option<i64>,
+    pub timezone: String,
+    pub interruption_id: Option<String>,
+    pub status: String,
+    pub source: String,
+    pub supersedes: Option<String>,
+    pub superseded: bool,
+}
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, TS)]
+pub struct Interruption {
+    pub id: String,
+    pub title: String,
+    pub reason: String,
+    pub requester: String,
+    pub displaced_task_id: Option<String>,
+    pub parent_id: Option<String>,
+    pub estimated_seconds: i64,
+    pub start: i64,
+    pub end: Option<i64>,
+}
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, TS)]
+pub struct Calendar {
+    pub timezone: String,
+    pub accepted: bool,
+    pub workdays: Vec<u32>,
+    pub start_minute: u32,
+    pub end_minute: u32,
+    pub break_start: u32,
+    pub break_end: u32,
+    pub holidays: Vec<String>,
+    pub version: u64,
+}
+impl Default for Calendar {
+    fn default() -> Self {
+        Self {
+            timezone: "Asia/Kolkata".into(),
+            accepted: false,
+            workdays: vec![1, 2, 3, 4, 5],
+            start_minute: 540,
+            end_minute: 1080,
+            break_start: 780,
+            break_end: 840,
+            holidays: vec![],
+            version: 0,
+        }
+    }
+}
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, TS)]
+pub struct Block {
+    pub id: String,
+    pub task_id: String,
+    pub start: i64,
+    pub end: i64,
+    pub pinned: bool,
+}
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, TS)]
+pub struct Forecast {
+    pub task_id: String,
+    pub finish: Option<i64>,
+    pub remaining_seconds: i64,
+    pub late_seconds: i64,
+    pub shift_seconds: i64,
+}
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, TS)]
+pub struct Impact {
+    pub id: String,
+    pub task_id: String,
+    pub before: i64,
+    pub after: i64,
+    pub work_seconds: i64,
+    pub wall_seconds: i64,
+    pub reason: String,
+    pub at: i64,
+}
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, TS)]
+pub struct Audit {
+    pub id: String,
+    pub sequence: u64,
+    pub at: i64,
+    pub kind: String,
+    pub reason: String,
+    pub before: String,
+    pub after: String,
+}
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, TS)]
+pub struct Report {
+    pub id: String,
+    pub date: String,
+    pub timezone: String,
+    pub cutoff: i64,
+    pub text: String,
+    pub totals: Vec<Total>,
+    pub version: u64,
+}
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, TS)]
+pub struct Total {
+    pub category: String,
+    pub seconds: i64,
+}
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, TS)]
+pub struct Connection {
+    pub id: String,
+    pub executable: String,
+    pub broker: String,
+    pub portal: String,
+    pub project: String,
+    pub account: String,
+    pub retired: bool,
+}
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, TS)]
+pub struct Allocation {
+    pub id: String,
+    pub connection_id: String,
+    pub segment_ids: Vec<String>,
+    pub target: String,
+    pub general: bool,
+    pub date: String,
+    pub billing: String,
+    pub notes: String,
+    pub seconds: i64,
+    pub minutes: i64,
+    pub state: String,
+    pub local_id: Option<String>,
+    pub zoho_id: Option<String>,
+    pub error: Option<String>,
+    pub payload_hash: String,
+}
+#[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq, TS)]
+pub struct Meta {
+    pub version: u64,
+    pub calendar: Calendar,
+    pub resume_stack: Vec<Activity>,
+    pub heartbeat: i64,
+    pub recovery_required: bool,
+    pub plan: Vec<Block>,
+    pub baseline: Vec<Forecast>,
+    pub baseline_calendar: Option<Calendar>,
+    pub checkpoint: Vec<Forecast>,
+}
+#[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq, TS)]
+pub struct Workspace {
+    pub meta: Meta,
+    pub projects: Vec<Project>,
+    pub tasks: Vec<Task>,
+    pub segments: Vec<Segment>,
+    pub interruptions: Vec<Interruption>,
+    pub impacts: Vec<Impact>,
+    pub audit: Vec<Audit>,
+    pub reports: Vec<Report>,
+    pub connections: Vec<Connection>,
+    pub allocations: Vec<Allocation>,
+}
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+pub struct Preview {
+    pub version: u64,
+    pub anchor: i64,
+    pub blocks: Vec<Block>,
+    pub forecasts: Vec<Forecast>,
+    pub conflicts: Vec<String>,
+    pub reason: String,
+}
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+pub struct Snapshot {
+    pub state: Workspace,
+    pub now: i64,
+    pub view_start: i64,
+    pub view_end: i64,
+    pub active: Option<Segment>,
+    pub forecast: Preview,
+    pub sqlite_version: String,
+    pub data_path: String,
+}
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+pub struct AppError {
+    pub code: String,
+    pub message: String,
+}
+impl AppError {
+    pub fn new(code: &str, message: impl Into<String>) -> Self {
+        Self {
+            code: code.into(),
+            message: message.into(),
+        }
+    }
+}
+pub type AppResult<T> = Result<T, AppError>;
+impl From<rusqlite::Error> for AppError {
+    fn from(e: rusqlite::Error) -> Self {
+        Self::new("persistence", e.to_string())
+    }
+}
+impl From<serde_json::Error> for AppError {
+    fn from(e: serde_json::Error) -> Self {
+        Self::new("validation", e.to_string())
+    }
+}
+impl From<std::io::Error> for AppError {
+    fn from(e: std::io::Error) -> Self {
+        Self::new("filesystem", e.to_string())
+    }
+}
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Action {
+    CreateProject {
+        name: String,
+        color: String,
+    },
+    CreateTask {
+        project_id: String,
+        title: String,
+        estimate_seconds: i64,
+        deadline: Option<i64>,
+        priority: String,
+    },
+    EditTask {
+        id: String,
+        title: String,
+        estimate_seconds: i64,
+        low_seconds: Option<i64>,
+        high_seconds: Option<i64>,
+        deadline: Option<i64>,
+        status: String,
+        reason: String,
+    },
+    Start {
+        activity: Activity,
+    },
+    Interrupt {
+        title: String,
+        category: String,
+        reason: String,
+        requester: String,
+        estimated_seconds: i64,
+        task_id: Option<String>,
+    },
+    Finish {
+        resume: bool,
+        recovery: bool,
+    },
+    Stop,
+    ResolveGap {
+        mode: String,
+    },
+    Manual {
+        activity: Activity,
+        start: i64,
+        end: i64,
+        approximate: bool,
+        replace_overlaps: bool,
+        reason: String,
+    },
+    CorrectSegment {
+        id: String,
+        activity: Activity,
+        start: i64,
+        end: i64,
+        approximate: bool,
+        reason: String,
+    },
+    SaveCalendar {
+        calendar: Calendar,
+    },
+    ApplyPlan {
+        blocks: Vec<Block>,
+        anchor: i64,
+        reason: String,
+    },
+    UndoPlan {
+        audit_id: String,
+    },
+    SaveReport {
+        report: Report,
+    },
+    Demo,
+    AddConnection {
+        executable: String,
+        broker: String,
+        portal: String,
+        project: String,
+        account: String,
+    },
+    RetireConnection {
+        id: String,
+    },
+    PrepareExport {
+        connection_id: String,
+        segment_ids: Vec<String>,
+        target: String,
+        general: bool,
+        date: String,
+        billing: String,
+        notes: String,
+    },
+    Reconcile {
+        id: String,
+        zoho_id: Option<String>,
+        reason: String,
+    },
+}
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Request {
+    Snapshot {
+        date: String,
+    },
+    Execute {
+        operation: String,
+        expected: u64,
+        action: Action,
+    },
+    Preview {
+        anchor: i64,
+        blocks: Vec<Block>,
+        reason: String,
+    },
+    Report {
+        date: String,
+    },
+    LocalInstant {
+        value: String,
+    },
+    Heartbeat,
+    Backup,
+    Restore {
+        path: String,
+    },
+    Export {
+        format: String,
+        date: String,
+    },
+    Ozt {
+        connection_id: String,
+        operation: String,
+        allocation_ids: Vec<String>,
+    },
+}
+#[derive(Debug, Clone, Serialize, Deserialize, Default, TS)]
+pub struct Reply {
+    pub snapshot: Option<Snapshot>,
+    pub preview: Option<Preview>,
+    pub report: Option<Report>,
+    pub artifact: Option<String>,
+    pub output: Option<String>,
+    pub error: Option<AppError>,
+}
+pub fn id() -> String {
+    uuid::Uuid::new_v4().to_string()
+}
+pub fn now() -> i64 {
+    chrono::Utc::now().timestamp_millis()
+}
+pub fn text(value: &str, name: &str) -> AppResult<()> {
+    if value.trim().is_empty() || value.len() > 10_000 {
+        Err(AppError::new(
+            "validation",
+            format!("{name} is required and must be under 10,000 characters"),
+        ))
+    } else {
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod bindings {
+    use super::*;
+    #[test]
+    fn generate_contracts() {
+        let declarations = vec![
+            Project::decl(),
+            Task::decl(),
+            Activity::decl(),
+            Segment::decl(),
+            Interruption::decl(),
+            Calendar::decl(),
+            Block::decl(),
+            Forecast::decl(),
+            Impact::decl(),
+            Audit::decl(),
+            Report::decl(),
+            Total::decl(),
+            Connection::decl(),
+            Allocation::decl(),
+            Meta::decl(),
+            Workspace::decl(),
+            Preview::decl(),
+            Snapshot::decl(),
+            AppError::decl(),
+            Action::decl(),
+            Request::decl(),
+            Reply::decl(),
+        ];
+        let output = declarations
+            .into_iter()
+            .map(|s| format!("export {}\n", s.replace("bigint", "number")))
+            .collect::<String>();
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../src/contracts.ts");
+        std::fs::write(
+            path,
+            format!("// Generated from Rust. Run pnpm core:test after changing DTOs.\n{output}"),
+        )
+        .unwrap();
+    }
+}

@@ -1,0 +1,48 @@
+[package]
+name = "open-work"
+version = "0.1.0"
+description = "An offline work and interruption journal"
+edition = "2021"
+default-run = "open-work"
+
+[lib]
+name = "open_work"
+crate-type = ["lib", "cdylib", "staticlib"]
+
+[[bin]]
+name = "open-work"
+path = "src/main.rs"
+required-features = ["desktop"]
+
+[[bin]]
+name = "open-work-core"
+path = "src/stdio.rs"
+
+[features]
+default = ["desktop"]
+desktop = ["dep:tauri", "dep:tauri-plugin-single-instance"]
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+rusqlite = { version = "0.39", features = ["bundled", "backup"] }
+chrono = { version = "0.4", features = ["serde"] }
+chrono-tz = "0.10"
+uuid = { version = "1", features = ["v4", "serde"] }
+sha2 = "0.10"
+ts-rs = { version = "11", features = ["serde-compat", "no-serde-warnings"] }
+tauri = { version = "2", optional = true, features = [] }
+tauri-plugin-single-instance = { version = "2", optional = true }
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dev-dependencies]
+tempfile = "3"
+
+[profile.dev]
+debug = 0
+
+[profile.release]
+lto = "thin"
+strip = true
