@@ -683,6 +683,51 @@ textarea {
 .timeline-labels span {
   min-width: 0;
 }
+.timeline-labels b {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 600;
+}
+.planned-heading,
+.actual-heading {
+  border-left: 3px dashed var(--accent);
+  padding-left: 9px;
+}
+.actual-heading {
+  border-left: 4px solid var(--green);
+}
+.timeline-legend {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  font-size: 11px;
+  color: var(--muted);
+  padding: 0 0 12px 49px;
+}
+.timeline-legend > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.timeline-legend i {
+  width: 16px;
+  height: 10px;
+  border-radius: 2px;
+}
+.legend-planned {
+  background: var(--accent-bg);
+  border: 1px dashed var(--accent);
+}
+.legend-actual {
+  background: var(--green);
+}
+.legend-original {
+  border: 1px dotted var(--muted);
+}
 .timeline-labels small {
   display: block;
   font-size: 11px;
@@ -710,6 +755,12 @@ textarea {
   position: relative;
   min-width: 0;
 }
+.time-lane.actual {
+  background: color-mix(in srgb, var(--green-bg) 28%, transparent);
+  box-shadow:
+    -4px 0 0 var(--bg),
+    -5px 0 0 var(--line);
+}
 .hour-line {
   position: absolute;
   width: 100%;
@@ -736,6 +787,15 @@ textarea {
   min-width: 0;
 }
 .plan-block {
+  border: 1px dashed color-mix(in srgb, var(--accent) 65%, var(--line));
+  border-left: 3px dashed var(--accent);
+  background:
+    repeating-linear-gradient(
+      135deg,
+      transparent 0 7px,
+      color-mix(in srgb, var(--accent) 5%, transparent) 7px 9px
+    ),
+    var(--accent-bg);
   touch-action: none;
   cursor: grab;
   user-select: none;
@@ -749,6 +809,32 @@ textarea {
 }
 .plan-block.selected {
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 45%, transparent);
+}
+.block-title {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+.block-title > svg {
+  flex-shrink: 0;
+}
+.block-title > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.block-part,
+.recording-label {
+  font-style: normal;
+  font-size: 10px;
+  white-space: nowrap;
+  color: var(--accent);
+  margin-left: auto;
+  flex-shrink: 0;
+}
+.recording-label {
+  color: var(--green);
 }
 .plan-block.dragging {
   z-index: 5;
@@ -793,7 +879,11 @@ textarea {
 .actual-block {
   background: var(--green-bg);
   border-left-color: var(--green);
+  border-left-width: 4px;
   cursor: pointer;
+}
+.actual-block.recording {
+  box-shadow: inset 0 0 0 1px var(--green);
 }
 .actual-block.support,
 .actual-block.hotfix {
@@ -813,7 +903,7 @@ textarea {
   position: absolute;
   left: 0;
   right: 0;
-  border: 1px dashed var(--muted);
+  border: 1px dotted var(--muted);
   border-radius: 4px;
   pointer-events: none;
   opacity: 0.65;
@@ -874,6 +964,19 @@ textarea {
 .compact .timeline-labels small,
 .compact .block-project {
   display: none;
+}
+.compact .timeline-labels b {
+  font-size: 9px;
+  gap: 2px;
+}
+.compact .timeline-labels b > svg,
+.compact .block-title > svg,
+.compact .plan-block .block-time {
+  display: none;
+}
+.compact .planned-heading,
+.compact .actual-heading {
+  padding-left: 3px;
 }
 .compact .time-canvas {
   grid-template-columns: 36px 1fr 1fr;
@@ -1653,11 +1756,31 @@ kbd {
 }
 
 .plan-block.short-block {
-  padding: 3px 8px;
+  padding: 2px 6px;
+  gap: 0;
 }
-.plan-block.short-block .block-project,
-.plan-block.short-block .block-time {
+.plan-block.short-block .block-project {
   display: none;
+}
+.plan-block.short-block .block-time {
+  font-size: 10px;
+  line-height: 12px;
+  white-space: nowrap;
+}
+.plan-block.short-block .resize-handle {
+  width: 28px;
+  left: auto;
+  right: 1px;
+  height: 12px;
+}
+.tracking-status,
+.task-timer-action.is-running {
+  color: var(--green);
+}
+.task-running-label {
+  color: var(--green);
+  margin-left: auto;
+  font-size: 10px;
 }
 .plan-block.short-block strong {
   white-space: nowrap;

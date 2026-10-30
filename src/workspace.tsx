@@ -33,6 +33,45 @@ export const navigation = [
 ] as const;
 export type Page = (typeof navigation)[number]["name"];
 
+function trackingTask(snapshot: Snapshot, task: Task) {
+  return snapshot.active?.activity.task_id === task.id;
+}
+
+function TaskTimerButton({
+  snapshot,
+  task,
+  start,
+  stop,
+  busy,
+  iconOnly = false,
+  className = "",
+  labelSuffix = "",
+}: {
+  snapshot: Snapshot;
+  task: Task;
+  start: (task: Task) => void;
+  stop: () => void;
+  busy: boolean;
+  iconOnly?: boolean;
+  className?: string;
+  labelSuffix?: string;
+}) {
+  const running = trackingTask(snapshot, task);
+  const label = `${running ? "Stop" : "Start"} ${task.title}${labelSuffix}`;
+  return (
+    <button
+      className={`${iconOnly ? "icon-button" : "button"} task-timer-action ${running ? "is-running" : ""} ${className}`}
+      aria-label={iconOnly ? label : undefined}
+      title={label}
+      disabled={busy || snapshot.state.meta.recovery_required}
+      onClick={() => (running ? stop() : start(task))}
+    >
+      {running ? <Square size={13} /> : <Play size={13} />}
+      {!iconOnly && (running ? "Stop task" : "Start task")}
+    </button>
+  );
+}
+
 export function Sidebar({
   snapshot,
   page,
@@ -46,6 +85,8 @@ export function Sidebar({
   createProject,
   createTask,
   start,
+  stop,
+  busy,
   demo,
 }: {
   snapshot: Snapshot;
@@ -60,6 +101,8 @@ export function Sidebar({
   createProject: () => void;
   createTask: () => void;
   start: (task: Task) => void;
+  stop: () => void;
+  busy: boolean;
   demo: () => void;
 }) {
   const { state, active } = snapshot;
@@ -167,15 +210,15 @@ export function Sidebar({
                       <span>{t.title}</span>
                     </button>
                     {t.status !== "done" && (
-                      <button
-                        className="tree-task-start icon-button"
-                        aria-label={`Start ${t.title}`}
-                        title={`Start ${t.title}`}
-                        disabled={state.meta.recovery_required}
-                        onClick={() => start(t)}
-                      >
-                        <Play size={12} />
-                      </button>
+                      <TaskTimerButton
+                        snapshot={snapshot}
+                        task={t}
+                        start={start}
+                        stop={stop}
+                        busy={busy}
+                        iconOnly
+                        className="tree-task-start"
+                      />
                     )}
                   </div>
                 ))}
@@ -304,6 +347,8 @@ export function TaskInspector({
   edit,
   correct,
   start,
+  stop,
+  busy,
   report,
   clearSegment,
 }: {
@@ -313,6 +358,8 @@ export function TaskInspector({
   edit: (task: Task) => void;
   correct: (segment: Segment) => void;
   start: (task: Task) => void;
+  stop: () => void;
+  busy: boolean;
   report: () => void;
   clearSegment: () => void;
 }) {
@@ -446,6 +493,18 @@ export function TaskInspector({
             <dd className="capitalize">{task.priority}</dd>
           </div>
           <div>
+            <dt>Timer</dt>
+            <dd
+              className={trackingTask(snapshot, task) ? "tracking-status" : ""}
+            >
+              {trackingTask(snapshot, task)
+                ? state.meta.recovery_required
+                  ? "Needs gap review"
+                  : "Running"
+                : "Not running"}
+            </dd>
+          </div>
+          <div>
             <dt>Original estimate</dt>
             <dd>{duration(task.original_seconds)}</dd>
           </div>
@@ -510,14 +569,13 @@ export function TaskInspector({
             Edit task
           </button>
           {task.status !== "done" && (
-            <button
-              className="button"
-              disabled={state.meta.recovery_required}
-              onClick={() => start(task)}
-            >
-              <Play size={13} />
-              Start task
-            </button>
+            <TaskTimerButton
+              snapshot={snapshot}
+              task={task}
+              start={start}
+              stop={stop}
+              busy={busy}
+            />
           )}
         </div>
         <section className="inspector-section">
@@ -564,6 +622,8 @@ export function TaskTable({
   select,
   edit,
   start,
+  stop,
+  busy,
   create,
 }: {
   snapshot: Snapshot;
@@ -572,6 +632,8 @@ export function TaskTable({
   select: (task: Task) => void;
   edit: (task: Task) => void;
   start: (task: Task) => void;
+  stop: () => void;
+  busy: boolean;
   create: () => void;
 }) {
   return (
@@ -602,10 +664,19 @@ export function TaskTable({
                     >
                       {t.status === "done" ? (
                         <Check size={14} />
+                      ) : trackingTask(snapshot, t) ? (
+                        <CircleDot size={14} className="tracking-status" />
                       ) : (
                         <Circle size={14} />
                       )}
                       <span>{t.title}</span>
+                      {trackingTask(snapshot, t) && (
+                        <small className="task-running-label">
+                          {snapshot.state.meta.recovery_required
+                            ? "Review timer"
+                            : "Running"}
+                        </small>
+                      )}
                     </button>
                   </td>
                   <td>
@@ -635,14 +706,15 @@ export function TaskTable({
                         <MoreHorizontal size={15} />
                       </button>
                       {t.status !== "done" && (
-                        <button
-                          className="icon-button"
-                          aria-label={`Track ${t.title}`}
-                          disabled={snapshot.state.meta.recovery_required}
-                          onClick={() => start(t)}
-                        >
-                          <Play size={14} />
-                        </button>
+                        <TaskTimerButton
+                          snapshot={snapshot}
+                          task={t}
+                          start={start}
+                          stop={stop}
+                          busy={busy}
+                          iconOnly
+                          labelSuffix=" in task list"
+                        />
                       )}
                     </div>
                   </td>

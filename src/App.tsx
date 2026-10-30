@@ -477,6 +477,8 @@ export default function App() {
             createProject={() => setModal({ kind: "project" })}
             createTask={createTask}
             start={start}
+            stop={() => run({ kind: "stop" })}
+            busy={pending > 0}
             demo={() => run({ kind: "demo" })}
           />
         )}
@@ -710,6 +712,8 @@ export default function App() {
                 select={select}
                 edit={(task) => setModal({ kind: "task", task })}
                 start={start}
+                stop={() => run({ kind: "stop" })}
+                busy={pending > 0}
                 create={createTask}
               />
             )}
@@ -791,6 +795,8 @@ export default function App() {
               edit={(task) => setModal({ kind: "task", task })}
               correct={(segment) => setModal({ kind: "manual", segment })}
               start={start}
+              stop={() => run({ kind: "stop" })}
+              busy={pending > 0}
               report={() => setPage("Reports")}
               clearSegment={() => setSelectedSegment(null)}
             />

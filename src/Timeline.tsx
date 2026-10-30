@@ -1,6 +1,9 @@
 import { useRef, useState, type PointerEvent } from "react";
 import {
   ArrowUpRight,
+  CalendarDays,
+  CheckCircle2,
+  CircleDot,
   GripHorizontal,
   LockKeyhole,
   Move,
@@ -52,9 +55,13 @@ export default function Timeline({
   } | null>(null);
   const scale = compact ? 35 : 70;
   const height = ((to - from) / 3600000) * scale;
-  const blocks = (
+  const plannedBlocks = (
     state.meta.plan.length ? state.meta.plan : snapshot.forecast.blocks
-  ).filter((b) => b.start < to && b.end > from);
+  )
+    .slice()
+    .sort((a, b) => a.start - b.start || a.id.localeCompare(b.id));
+  const blocks = plannedBlocks.filter((b) => b.start < to && b.end > from);
+  const taskCount = new Set(blocks.map((b) => b.task_id)).size;
   const position = (start: number, end: number) => ({
     top: Math.max(0, ((start - from) / 3600000) * scale),
     height: Math.max(
@@ -136,13 +143,56 @@ export default function Timeline({
       <div className={`timeline ${compact ? "compact" : ""}`}>
         <div className="timeline-labels">
           <span>TIME</span>
-          <span>
-            PLANNED <small>↕ move · resize · dotted original</small>
+          <span className="planned-heading">
+            <b>
+              <CalendarDays size={14} /> Planned
+            </b>
+            <small>
+              {taskCount} {taskCount === 1 ? "task" : "tasks"} · {blocks.length}{" "}
+              {blocks.length === 1 ? "block" : "blocks"}
+            </small>
+            <small>
+              {state.meta.plan.length
+                ? "Accepted schedule"
+                : "Forecast schedule"}{" "}
+              · draggable
+            </small>
           </span>
-          <span>
-            ACTUAL <small>your record</small>
+          <span className="actual-heading">
+            <b>
+              <CheckCircle2 size={14} /> Actual
+            </b>
+            <small>
+              {actualPositions.length} recorded{" "}
+              {actualPositions.length === 1 ? "session" : "sessions"}
+              {actualPositions.some(({ segment }) => segment.end === null)
+                ? " · recording now"
+                : ""}
+            </small>
+            <small>Time tracked · select to inspect</small>
           </span>
         </div>
+        {!compact && (
+          <div className="timeline-legend">
+            <span>
+              <i className="legend-planned" /> Planned reservation
+            </span>
+            <span>
+              <i className="legend-actual" /> Actual time
+            </span>
+            <span>
+              <i className="legend-original" /> Original plan
+            </span>
+            {blocks.some(
+              (b) =>
+                plannedBlocks.filter((p) => p.task_id === b.task_id).length > 1,
+            ) && (
+              <small>
+                Parts belong to the same task; gaps allow breaks or other work.
+              </small>
+            )}
+          </div>
+        )}
         <div className="time-canvas" style={{ height }}>
           <div className="time-axis">
             {rows.map((at) => (
@@ -174,6 +224,13 @@ export default function Timeline({
               const project = state.projects.find(
                 (p) => p.id === item?.project_id,
               );
+              const parts = plannedBlocks.filter(
+                (b) => b.task_id === block.task_id,
+              );
+              const part =
+                parts.length > 1
+                  ? `Part ${parts.findIndex((b) => b.id === block.id) + 1} of ${parts.length}`
+                  : "";
               const delta = ghost?.id === block.id ? ghost.delta : 0;
               const start =
                 block.start + (ghost?.mode === "resize" ? 0 : delta);
@@ -183,12 +240,11 @@ export default function Timeline({
                   key={block.id}
                   role="button"
                   tabIndex={0}
-                  aria-label={`${item?.title}, planned ${clock(block.start, state.meta.calendar.timezone)}. Enter to edit; arrow keys move five minutes.`}
+                  aria-label={`${item?.title}, planned ${clock(block.start, state.meta.calendar.timezone)}${part ? `, ${part}` : ""}. Enter to edit; arrow keys move five minutes.`}
                   className={`plan-block ${position(start, end).height < 65 ? "short-block" : ""} ${selectedTaskId === block.task_id ? "selected" : ""} ${block.pinned ? "pinned" : ""} ${ghost?.id === block.id ? "dragging" : ""}`}
-                  title={`${item?.title ?? "Task"} · ${clock(start, state.meta.calendar.timezone)}–${clock(end, state.meta.calendar.timezone)}`}
+                  title={`Planned: ${item?.title ?? "Task"}${part ? ` · ${part} · same task` : ""} · ${clock(start, state.meta.calendar.timezone)}–${clock(end, state.meta.calendar.timezone)}`}
                   style={{
                     ...position(start, end),
-                    borderLeftColor: project?.color ?? "#3e8069",
                   }}
                   onPointerDown={(e) => begin(e, block, "move")}
                   onPointerMove={move}
@@ -218,14 +274,26 @@ export default function Timeline({
                   }}
                 >
                   <span className="block-project">
-                    {project?.name}
+                    <span className="block-kind">
+                      Plan{project ? ` · ${project.name}` : ""}
+                    </span>
                     {block.pinned ? (
                       <LockKeyhole size={11} />
                     ) : (
                       <Move size={11} />
                     )}
                   </span>
-                  <strong>{item?.title ?? "Task"}</strong>
+                  <strong className="block-title">
+                    <CalendarDays size={12} />
+                    <span>{item?.title ?? "Task"}</span>
+                    {part && (
+                      <em className="block-part">
+                        {compact
+                          ? `${parts.findIndex((b) => b.id === block.id) + 1}/${parts.length}`
+                          : part}
+                      </em>
+                    )}
+                  </strong>
                   <span className="block-time">
                     {clock(start, state.meta.calendar.timezone)}–
                     {clock(end, state.meta.calendar.timezone)} ·{" "}
@@ -282,9 +350,9 @@ export default function Timeline({
               ({ segment, top, height, column, columns }) => (
                 <button
                   key={segment.id}
-                  className={`actual-block ${segment.activity.category} ${height < 55 ? "short-record" : ""}`}
-                  aria-label={`${segment.activity.title}, ${segment.activity.category}, ${clock(segment.start, segment.timezone)}${segment.end ? ` to ${clock(segment.end, segment.timezone)}` : ", running"}`}
-                  title={`${segment.activity.title} · ${segment.activity.category} · ${clock(segment.start, segment.timezone)}${segment.end ? `–${clock(segment.end, segment.timezone)}` : " · running"}`}
+                  className={`actual-block ${segment.activity.category} ${segment.end === null ? "recording" : ""} ${height < 55 ? "short-record" : ""}`}
+                  aria-label={`${segment.activity.title}, actual ${segment.activity.category}, ${clock(segment.start, segment.timezone)}${segment.end ? ` to ${clock(segment.end, segment.timezone)}` : ", running"}, ${segment.status}`}
+                  title={`Actual: ${segment.activity.title} · ${segment.activity.category} · ${segment.status} · ${clock(segment.start, segment.timezone)}${segment.end ? `–${clock(segment.end, segment.timezone)}` : " · recording now"}`}
                   style={{
                     top,
                     height,
@@ -304,11 +372,22 @@ export default function Timeline({
                 >
                   {height >= 55 && (
                     <span className="block-project">
+                      {segment.end === null ? "Recording now" : "Recorded"} ·{" "}
                       {segment.activity.category}
-                      {!segment.end && " · running"}
+                      {segment.status !== "confirmed" && ` · ${segment.status}`}
                     </span>
                   )}
-                  <strong>{segment.activity.title}</strong>
+                  <strong className="block-title">
+                    {segment.end === null ? (
+                      <CircleDot size={12} />
+                    ) : (
+                      <CheckCircle2 size={12} />
+                    )}
+                    <span>{segment.activity.title}</span>
+                    {segment.end === null && (
+                      <em className="recording-label">Live</em>
+                    )}
+                  </strong>
                   {height >= 55 && (
                     <span className="block-time">
                       {clock(segment.start, segment.timezone)} ·{" "}
