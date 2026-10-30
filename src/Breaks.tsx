@@ -1,0 +1,293 @@
+import { useRef, useState, type PointerEvent } from "react";
+import { Coffee, GripHorizontal, Utensils, X } from "lucide-react";
+import type { PlannedBreak, Preview, Snapshot } from "./contracts";
+import { call, clock, duration, instant, localInput } from "./api";
+import { Dialog, Form } from "./components";
+import type { IntervalPosition } from "./timeline-layout";
+
+export const breakPresets = [
+  { type: "coffee", title: "Coffee", minutes: 20, time: "11:30" },
+  { type: "lunch", title: "Lunch", minutes: 40, time: "13:00" },
+  { type: "short", title: "Short break", minutes: 10, time: "16:00" },
+  { type: "custom", title: "Custom break", minutes: 15, time: "11:30" },
+];
+export function BreakEditor({
+  snapshot,
+  date,
+  entry,
+  preset = "coffee",
+  close,
+  propose,
+}: {
+  snapshot: Snapshot;
+  date: string;
+  entry?: PlannedBreak;
+  preset?: string;
+  close: () => void;
+  propose: (preview: Preview) => void;
+}) {
+  const zone = snapshot.state.meta.calendar.timezone;
+  const initial =
+    breakPresets.find((p) => p.type === (entry?.break_type ?? preset)) ??
+    breakPresets[0];
+  const next = localInput(Math.ceil(Date.now() / 300000) * 300000, zone);
+  const wanted = entry
+    ? localInput(entry.preferred_start, zone)
+    : `${date}T${initial.time}`;
+  const [type, setType] = useState(initial.type);
+  const [title, setTitle] = useState(entry?.title ?? initial.title);
+  const [start, setStart] = useState(wanted < next ? next : wanted);
+  const [minutes, setMinutes] = useState(
+    String(entry ? (entry.end - entry.start) / 60000 : initial.minutes),
+  );
+  const [mode, setMode] = useState(entry?.mode ?? "after_task");
+  const id = useRef(entry?.id ?? `break-${crypto.randomUUID()}`);
+  const cancelled = useRef(false);
+  const removing = useRef(false);
+  const cancel = () => {
+    cancelled.current = true;
+    close();
+  };
+  async function review(archived = false) {
+    const at = archived && entry ? entry.start : await instant(start);
+    const changed: PlannedBreak = {
+      id: id.current,
+      title,
+      break_type: type,
+      preferred_start: at,
+      start: at,
+      end: at + Number(minutes) * 60000,
+      mode,
+      archived,
+    };
+    const reply = await call({
+      kind: "preview_timeline",
+      edit: { kind: "break", entry: changed },
+    });
+    if (reply.preview && !cancelled.current) propose(reply.preview);
+  }
+  return (
+    <Dialog title={entry ? "Edit planned break" : "Add a break"} close={cancel}>
+      <Form
+        label="Preview break"
+        submit={() => {
+          const archive = removing.current;
+          removing.current = false;
+          return review(archive);
+        }}
+        footer={
+          entry && (
+            <button
+              className="button"
+              type="submit"
+              onClick={() => {
+                removing.current = true;
+              }}
+            >
+              <X size={13} />
+              Remove break
+            </button>
+          )
+        }
+      >
+        <div className="form-row">
+          <label>
+            Break type
+            <select
+              value={type}
+              onChange={(event) => {
+                const preset = breakPresets.find(
+                  (p) => p.type === event.target.value,
+                )!;
+                setType(preset.type);
+                setTitle(preset.title);
+                setMinutes(String(preset.minutes));
+              }}
+            >
+              {breakPresets.map((p) => (
+                <option value={p.type} key={p.type}>
+                  {p.title}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            Duration · minutes
+            <input
+              type="number"
+              min="1"
+              max="480"
+              required
+              value={minutes}
+              onChange={(event) => setMinutes(event.target.value)}
+            />
+          </label>
+        </div>
+        <label>
+          Break label
+          <input
+            required
+            value={title}
+            onChange={(event) => setTitle(event.target.value)}
+          />
+        </label>
+        <label>
+          Preferred start · {zone}
+          <input
+            type="datetime-local"
+            required
+            value={start}
+            onChange={(event) => setStart(event.target.value)}
+          />
+        </label>
+        <fieldset className="break-overlap-choice">
+          <legend>If it overlaps work</legend>
+          <label className="checkbox">
+            <input
+              type="radio"
+              name="break-mode"
+              value="after_task"
+              checked={mode === "after_task"}
+              onChange={() => setMode("after_task")}
+            />
+            Move break after the task
+          </label>
+          <label className="checkbox">
+            <input
+              type="radio"
+              name="break-mode"
+              value="at_time"
+              checked={mode === "at_time"}
+              onChange={() => setMode("at_time")}
+            />
+            Keep break time; move remaining work later
+          </label>
+        </fieldset>
+        <p className="hint">
+          This is planned time. The review shows task and deadline changes; no
+          timer or actual record changes until you record what you did.
+        </p>
+      </Form>
+    </Dialog>
+  );
+}
+export function BreakChip({
+  position,
+  snapshot,
+  scale,
+  compact,
+  edit,
+  propose,
+  notify,
+}: {
+  position: IntervalPosition<PlannedBreak>;
+  snapshot: Snapshot;
+  scale: number;
+  compact: boolean;
+  edit: () => void;
+  propose: (preview: Preview) => void;
+  notify: (message: string) => void;
+}) {
+  const { item: entry, top, height, column, columns } = position;
+  const drag = useRef<{
+    y: number;
+    mode: "move" | "resize";
+    delta: number;
+  } | null>(null);
+  const [ghost, setGhost] = useState<{
+    mode: "move" | "resize";
+    delta: number;
+  } | null>(null);
+  async function review(delta: number, mode: "move" | "resize") {
+    const start = entry.start + (mode === "move" ? delta : 0);
+    const end = entry.end + delta;
+    if (end <= start) {
+      notify("A break needs a positive duration.");
+      return;
+    }
+    const reply = await call({
+      kind: "preview_timeline",
+      edit: {
+        kind: "break",
+        entry: { ...entry, preferred_start: start, start, end },
+      },
+    });
+    if (reply.preview) propose(reply.preview);
+  }
+  function begin(event: PointerEvent<HTMLElement>, mode: "move" | "resize") {
+    if (entry.start < snapshot.now) return;
+    event.stopPropagation();
+    event.currentTarget.setPointerCapture(event.pointerId);
+    drag.current = { y: event.clientY, mode, delta: 0 };
+  }
+  const Icon = entry.break_type === "lunch" ? Utensils : Coffee;
+  return (
+    <div
+      role="button"
+      tabIndex={0}
+      aria-label={`${entry.title} break, planned ${clock(entry.start, snapshot.state.meta.calendar.timezone)}, ${duration((entry.end - entry.start) / 1000)}. Enter to edit; arrow keys move five minutes.`}
+      title={`${entry.title} · ${clock(entry.start, snapshot.state.meta.calendar.timezone)}–${clock(entry.end, snapshot.state.meta.calendar.timezone)} · ${duration((entry.end - entry.start) / 1000)}${entry.start !== entry.preferred_start ? " · moved after work" : ""}`}
+      className={`break-chip ${entry.break_type} ${ghost ? "dragging" : ""}`}
+      style={{
+        top:
+          top + (ghost?.mode === "move" ? (ghost.delta / 3600000) * scale : 0),
+        height: Math.max(
+          compact ? 18 : 30,
+          height +
+            (ghost?.mode === "resize" ? (ghost.delta / 3600000) * scale : 0),
+        ),
+        left: `calc(${(column / columns) * 100}% + 2px)`,
+        right: `calc(${((columns - column - 1) / columns) * 100}% + 2px)`,
+      }}
+      onPointerDown={(event) => begin(event, "move")}
+      onPointerMove={(event) => {
+        if (!drag.current) return;
+        const delta =
+          Math.round(((event.clientY - drag.current.y) / scale) * 12) * 300000;
+        drag.current.delta = delta;
+        setGhost({ mode: drag.current.mode, delta });
+      }}
+      onPointerCancel={() => {
+        drag.current = null;
+        setGhost(null);
+      }}
+      onPointerUp={() => {
+        const movement = drag.current;
+        drag.current = null;
+        setGhost(null);
+        if (movement?.delta)
+          void review(movement.delta, movement.mode).catch((error: Error) =>
+            notify(error.message),
+          );
+      }}
+      onDoubleClick={edit}
+      onKeyDown={(event) => {
+        if (event.key === "Enter") edit();
+        if (["ArrowUp", "ArrowDown"].includes(event.key)) {
+          event.preventDefault();
+          void review(
+            (event.key === "ArrowUp" ? -1 : 1) * 300000,
+            event.shiftKey ? "resize" : "move",
+          ).catch((error: Error) => notify(error.message));
+        }
+      }}
+    >
+      <strong>
+        <Icon size={12} />
+        <span>{entry.title}</span>
+      </strong>
+      <small>
+        {duration((entry.end - entry.start) / 1000)}
+        {!compact &&
+          ` · ${clock(entry.start, snapshot.state.meta.calendar.timezone)}`}
+      </small>
+      <button
+        className="resize-handle"
+        aria-label={`Resize ${entry.title} break`}
+        onPointerDown={(event) => begin(event, "resize")}
+      >
+        <GripHorizontal size={13} />
+      </button>
+    </div>
+  );
+}

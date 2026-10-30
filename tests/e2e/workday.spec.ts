@@ -229,7 +229,31 @@ test("a workday keeps plans, interruptions, actual records and reports separate"
       .getByRole("button", { name: "Apply schedule", exact: true })
       .click();
     await expect(page.getByRole("dialog")).toHaveCount(0);
-    // A later queued task stays in the future regardless of the time of day.
+    // Follow the reservation when the current time pushes it into another day.
+    const response = await page.request.post("/__openwork", {
+      data: {
+        kind: "snapshot",
+        date: await page
+          .getByLabel("Timeline date", { exact: true })
+          .inputValue(),
+      },
+    });
+    const plannedState: Reply = await response.json();
+    const deployment = plannedState.snapshot!.state.tasks.find(
+      (t) => t.title === "Prepare deployment notes",
+    )!;
+    const reservation = plannedState
+      .snapshot!.state.meta.plan.filter((b) => b.task_id === deployment.id)
+      .at(-1)!;
+    const reservationDate = new Intl.DateTimeFormat("en-CA", {
+      timeZone: "Asia/Kolkata",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).format(reservation.start);
+    await page
+      .getByLabel("Timeline date", { exact: true })
+      .fill(reservationDate);
     const block = page
       .getByRole("button", {
         name: /Prepare deployment notes, planned/,
@@ -264,6 +288,7 @@ test("a workday keeps plans, interruptions, actual records and reports separate"
     await page.getByRole("button", { name: "Close dialog" }).click();
   });
   await test.step("create a report and preserve its exact text", async () => {
+    await page.getByRole("button", { name: "Today", exact: true }).click();
     await page.getByRole("button", { name: "Reports", exact: true }).click();
     const report = page.getByRole("textbox", { name: "Manager report" });
     await expect(report).toHaveValue(/Investigate a client incident/);
@@ -390,7 +415,38 @@ test("a workday keeps plans, interruptions, actual records and reports separate"
     do next.setUTCDate(next.getUTCDate() + 1);
     while ([0, 6].includes(next.getUTCDay()));
     const date = next.toISOString().slice(0, 10);
-    const state = (await request({ kind: "snapshot", date })).snapshot!;
+    let state = (await request({ kind: "snapshot", date })).snapshot!;
+    const lunchStart = Number(
+      (await request({ kind: "local_instant", value: `${date}T13:00` })).output,
+    );
+    const breakEdit = {
+      kind: "break" as const,
+      entry: {
+        id: `break-${randomUUID()}`,
+        title: "Lunch",
+        break_type: "lunch",
+        preferred_start: lunchStart,
+        start: lunchStart,
+        end: lunchStart + 3600000,
+        mode: "at_time",
+        archived: false,
+      },
+    };
+    const lunch = (await request({ kind: "preview_timeline", edit: breakEdit }))
+      .preview!;
+    await request({
+      kind: "execute",
+      operation: randomUUID(),
+      expected: lunch.version,
+      action: {
+        kind: "apply_timeline",
+        edit: breakEdit,
+        anchor: lunch.anchor,
+        extend_deadlines: [],
+        reason: "Explicit lunch split fixture",
+      },
+    });
+    state = (await request({ kind: "snapshot", date })).snapshot!;
     const anchor = Number(
       (await request({ kind: "local_instant", value: `${date}T12:30` })).output,
     );
@@ -459,6 +515,7 @@ test("a workday keeps plans, interruptions, actual records and reports separate"
       return reply;
     };
     const next = new Date();
+    next.setUTCDate(next.getUTCDate() + 14);
     do next.setUTCDate(next.getUTCDate() + 1);
     while ([0, 6].includes(next.getUTCDay()));
     const date = next.toISOString().slice(0, 10);
@@ -583,5 +640,254 @@ test("a workday keeps plans, interruptions, actual records and reports separate"
     await page.screenshot({
       path: testInfo.outputPath("open-work-future-schedule.png"),
     });
+  });
+});
+
+test("break chips and task duration changes are reviewed before saving", async ({
+  page,
+}, testInfo) => {
+  await page.goto("/");
+  const request = async (body: Request): Promise<Reply> => {
+    const response = await page.request.post("/__openwork", { data: body });
+    const reply: Reply = await response.json();
+    expect(reply.error).toBeNull();
+    return reply;
+  };
+  const next = new Date();
+  next.setUTCDate(next.getUTCDate() + 7);
+  while ([0, 6].includes(next.getUTCDay()))
+    next.setUTCDate(next.getUTCDate() + 1);
+  const date = next.toISOString().slice(0, 10);
+  const start = Number(
+    (await request({ kind: "local_instant", value: `${date}T11:00` })).output,
+  );
+  const get = async () => (await request({ kind: "snapshot", date })).snapshot!;
+  const execute = async (
+    action: Extract<Request, { kind: "execute" }>["action"],
+  ) => {
+    const state = await get();
+    return request({
+      kind: "execute",
+      operation: randomUUID(),
+      expected: state.state.meta.version,
+      action,
+    });
+  };
+  await execute({
+    kind: "create_project",
+    name: "Break review fixture",
+    color: "#648ed6",
+  });
+  const project = (await get()).state.projects.find(
+    (p) => p.name === "Break review fixture",
+  )!;
+  await execute({
+    kind: "create_task",
+    project_id: project.id,
+    title: "Continuous work",
+    estimate_seconds: 3600,
+    deadline: start + 3600000,
+    priority: "high",
+  });
+  const task = (await get()).state.tasks.find(
+    (t) => t.title === "Continuous work",
+  )!;
+  const scheduled = (
+    await request({ kind: "schedule_task", task_id: task.id, start })
+  ).preview!;
+  await execute({
+    kind: "apply_plan",
+    anchor: scheduled.anchor,
+    blocks: scheduled.blocks,
+    reason: "Break fixture start",
+  });
+  await page.reload();
+  await page.getByLabel("Timeline date", { exact: true }).fill(date);
+  const before = await get();
+  const coffee = page
+    .locator(".break-palette")
+    .getByRole("button", { name: "Coffee 20m", exact: true });
+  await coffee.click();
+  await expect(
+    page.getByLabel("Duration · minutes", { exact: true }),
+  ).toHaveValue("20");
+  await page.getByLabel("Duration · minutes", { exact: true }).fill("30");
+  await page.getByLabel(/Preferred start ·/).fill(`${date}T11:30`);
+  await page
+    .getByRole("button", { name: "Preview break", exact: true })
+    .click();
+  await expect(page.locator(".break-review")).toContainText("12:00–12:30");
+  await expect(page.locator(".deadline-review")).toHaveCount(0);
+  await page.getByRole("button", { name: "Close dialog", exact: true }).click();
+  expect((await get()).state.breaks).toEqual(before.state.breaks);
+  await coffee.click();
+  await page.getByLabel("Duration · minutes", { exact: true }).fill("30");
+  await page.getByLabel(/Preferred start ·/).fill(`${date}T11:30`);
+  await page
+    .getByRole("button", { name: "Preview break", exact: true })
+    .click();
+  await page
+    .getByRole("button", { name: "Apply schedule", exact: true })
+    .click();
+  const chip = page.locator(".break-chip.coffee");
+  await expect(chip).toContainText("30m");
+  await expect(chip).toHaveAttribute("title", /12:00–12:30/);
+  await expect(
+    page
+      .locator(".time-lane.planned")
+      .getByRole("button", { name: /Continuous work, planned/ }),
+  ).toHaveCount(1);
+  await chip.dblclick();
+  await page
+    .getByLabel("Keep break time; move remaining work later", { exact: true })
+    .check();
+  await page
+    .getByRole("button", { name: "Preview break", exact: true })
+    .click();
+  const extend = page.getByRole("checkbox", { name: /Extend Continuous work/ });
+  await expect(extend).not.toBeChecked();
+  await expect(page.locator(".break-review")).toContainText("11:30–12:00");
+  await page
+    .getByRole("button", { name: "Apply schedule", exact: true })
+    .click();
+  let state = await get();
+  expect(state.state.tasks.find((t) => t.id === task.id)!.deadline).toBe(
+    start + 3600000,
+  );
+  expect(
+    state.forecast.forecasts.find((f) => f.task_id === task.id)!.finish,
+  ).toBe(start + 5400000);
+  await chip.dblclick();
+  await page.getByLabel("Duration · minutes", { exact: true }).fill("40");
+  await page
+    .getByRole("button", { name: "Preview break", exact: true })
+    .click();
+  await extend.check();
+  await page
+    .getByRole("button", { name: "Apply schedule", exact: true })
+    .click();
+  state = await get();
+  expect(state.state.tasks.find((t) => t.id === task.id)!.deadline).toBe(
+    start + 6000000,
+  );
+  expect(
+    state.state.tasks.find((t) => t.id === task.id)!.original_deadline,
+  ).toBe(start + 3600000);
+  await chip.focus();
+  await chip.press("ArrowDown");
+  await expect(page.getByRole("dialog")).toContainText("11:35–12:15");
+  await page.getByRole("button", { name: "Close dialog", exact: true }).click();
+  await chip.dblclick();
+  await page.getByRole("button", { name: "Remove break", exact: true }).click();
+  await expect(page.getByRole("dialog")).toContainText("Remove planned break");
+  await page
+    .getByRole("button", { name: "Apply schedule", exact: true })
+    .click();
+  await expect(chip).toHaveCount(0);
+  const block = page
+    .locator(".time-lane.planned")
+    .getByRole("button", { name: /Continuous work, planned/ })
+    .first();
+  await block.dblclick();
+  await page
+    .getByLabel("Reserved duration · minutes", { exact: true })
+    .fill("45");
+  await page
+    .getByLabel("Also change remaining effort by this duration difference", {
+      exact: true,
+    })
+    .check();
+  await page
+    .getByRole("button", { name: "Review change", exact: true })
+    .click();
+  await expect(page.getByRole("dialog")).toContainText(
+    "Remaining effort for Continuous work: 1h 15m",
+  );
+  await page
+    .getByRole("button", { name: "Apply schedule", exact: true })
+    .click();
+  state = await get();
+  expect(
+    state.state.tasks.find((t) => t.id === task.id)!.estimate_seconds,
+  ).toBe(4500);
+  expect(state.state.segments).toEqual(before.state.segments);
+  await block.dblclick();
+  await page
+    .getByLabel("Reserved duration · minutes", { exact: true })
+    .fill("30");
+  await page
+    .getByLabel("Also change remaining effort by this duration difference", {
+      exact: true,
+    })
+    .check();
+  await page
+    .getByRole("button", { name: "Review change", exact: true })
+    .click();
+  await expect(page.getByRole("dialog")).toContainText(
+    "Remaining effort for Continuous work: 1h 00m",
+  );
+  await page
+    .getByRole("button", { name: "Apply schedule", exact: true })
+    .click();
+  expect(
+    (await get()).state.tasks.find((t) => t.id === task.id)!.estimate_seconds,
+  ).toBe(3600);
+  await page
+    .locator(".break-palette")
+    .getByRole("button", { name: "Lunch 40m", exact: true })
+    .click();
+  await expect(
+    page.getByLabel("Duration · minutes", { exact: true }),
+  ).toHaveValue("40");
+  await page.getByLabel(/Preferred start ·/).fill(`${date}T13:00`);
+  await page
+    .getByRole("button", { name: "Preview break", exact: true })
+    .click();
+  await page
+    .getByRole("button", { name: "Apply schedule", exact: true })
+    .click();
+  const lunch = page.locator(".break-chip.lunch");
+  const handle = lunch.getByRole("button", {
+    name: "Resize Lunch break",
+    exact: true,
+  });
+  const rect = await handle.boundingBox();
+  expect(rect).not.toBeNull();
+  await page.mouse.move(rect!.x + rect!.width / 2, rect!.y + rect!.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(
+    rect!.x + rect!.width / 2,
+    rect!.y + rect!.height / 2 + 35,
+    { steps: 5 },
+  );
+  await page.mouse.up();
+  await expect(page.locator(".break-review")).toContainText("1h 10m");
+  await page
+    .getByRole("button", { name: "Apply schedule", exact: true })
+    .click();
+  const lunchRect = await lunch.boundingBox();
+  expect(lunchRect).not.toBeNull();
+  await page.mouse.move(lunchRect!.x + lunchRect!.width / 2, lunchRect!.y + 10);
+  await page.mouse.down();
+  await page.mouse.move(
+    lunchRect!.x + lunchRect!.width / 2,
+    lunchRect!.y + 45,
+    { steps: 5 },
+  );
+  await page.mouse.up();
+  await expect(page.locator(".break-review")).toContainText("13:30–14:40");
+  await page
+    .getByRole("button", { name: "Apply schedule", exact: true })
+    .click();
+  await page.screenshot({ path: testInfo.outputPath("open-work-breaks.png") });
+  await page.setViewportSize({ width: 1000, height: 700 });
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= window.innerWidth,
+    ),
+  ).toBe(true);
+  await expect(lunch).toBeVisible();
+  await page.screenshot({
+    path: testInfo.outputPath("open-work-breaks-compact.png"),
   });
 });

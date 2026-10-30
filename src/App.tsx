@@ -360,7 +360,9 @@ export default function App() {
     setSelectedSegment(null);
     setSelectedId(state.tasks.find((t) => t.project_id === id)?.id ?? "");
   };
-  const changedPlan = state.audit.filter((a) => a.kind === "apply_plan").at(-1);
+  const changedPlan = state.audit
+    .filter((a) => ["apply_plan", "apply_timeline"].includes(a.kind))
+    .at(-1);
   const shifted = snapshot.forecast.forecasts.filter(
     (f) => f.shift_seconds !== 0,
   ).length;
@@ -904,14 +906,27 @@ export default function App() {
           preview={proposal}
           snapshot={snapshot}
           close={() => setProposal(null)}
-          apply={async () => {
+          notify={notify}
+          repreview={async (edit) => {
+            const reply = await call({ kind: "preview_timeline", edit });
+            if (reply.preview) setProposal(reply.preview);
+          }}
+          apply={async (extendDeadlines) => {
             await act(
-              {
-                kind: "apply_plan",
-                blocks: proposal.blocks,
-                anchor: proposal.anchor,
-                reason: proposal.reason,
-              },
+              proposal.edit
+                ? {
+                    kind: "apply_timeline",
+                    edit: proposal.edit,
+                    anchor: proposal.anchor,
+                    extend_deadlines: extendDeadlines,
+                    reason: proposal.reason,
+                  }
+                : {
+                    kind: "apply_plan",
+                    blocks: proposal.blocks,
+                    anchor: proposal.anchor,
+                    reason: proposal.reason,
+                  },
               proposal.version,
             );
             if (proposalDate) {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { arrangeSegments } from "../../src/timeline-layout";
+import { arrangeIntervals, arrangeSegments } from "../../src/timeline-layout";
 import type { Segment } from "../../src/contracts";
 function segment(id: string, start: number, end: number): Segment {
   return {
@@ -45,4 +45,16 @@ describe("short actual records", () => {
     );
     expect(positions.map((p) => p.columns)).toEqual([1, 1]);
   });
+});
+
+it("keeps adjacent short reservations and break chips individually selectable", () => {
+  const source = [
+    { start: 0, end: 600000 },
+    { start: 600000, end: 1200000 },
+  ];
+  const saved = structuredClone(source);
+  const positions = arrangeIntervals(source, 0, 3600000, 0, 70, 31);
+  expect(positions.map((p) => p.column)).toEqual([0, 1]);
+  expect(positions.every((p) => p.columns === 2)).toBe(true);
+  expect(source).toEqual(saved);
 });

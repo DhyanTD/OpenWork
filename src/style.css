@@ -673,7 +673,7 @@ textarea {
 .task-row-title span {
   overflow-wrap: anywhere;
 }
-/* The two lanes share one time axis; dragging never changes recorded work. */
+/* All lanes share one time axis; dragging never changes recorded work. */
 .timeline {
   padding: 0 12px 12px;
   min-width: 0;
@@ -683,7 +683,7 @@ textarea {
   top: 0;
   z-index: 4;
   display: grid;
-  grid-template-columns: 49px minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-columns: 49px minmax(0, 1fr) minmax(80px, 0.4fr) minmax(0, 1fr);
   gap: 8px;
   padding: 12px 0;
   background: var(--bg);
@@ -702,9 +702,13 @@ textarea {
   font-weight: 600;
 }
 .planned-heading,
+.break-heading,
 .actual-heading {
   border-left: 3px dashed var(--accent);
   padding-left: 9px;
+}
+.break-heading {
+  border-left: 3px solid var(--orange);
 }
 .actual-heading {
   border-left: 4px solid var(--green);
@@ -747,7 +751,7 @@ textarea {
 .time-canvas {
   margin-top: 8px;
   display: grid;
-  grid-template-columns: 49px minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-columns: 49px minmax(0, 1fr) minmax(80px, 0.4fr) minmax(0, 1fr);
   gap: 8px;
   position: relative;
 }
@@ -947,7 +951,7 @@ textarea {
 }
 .week-grid {
   display: grid;
-  grid-template-columns: repeat(7, minmax(185px, 1fr));
+  grid-template-columns: repeat(7, minmax(225px, 1fr));
   min-height: 100%;
 }
 .week-day {
@@ -967,7 +971,7 @@ textarea {
   padding: 0 6px 10px;
 }
 .compact .timeline-labels {
-  grid-template-columns: 36px 1fr 1fr;
+  grid-template-columns: 36px minmax(0, 1fr) minmax(35px, 0.6fr) minmax(0, 1fr);
   gap: 3px;
   top: 34px;
 }
@@ -985,11 +989,12 @@ textarea {
   display: none;
 }
 .compact .planned-heading,
+.compact .break-heading,
 .compact .actual-heading {
   padding-left: 3px;
 }
 .compact .time-canvas {
-  grid-template-columns: 36px 1fr 1fr;
+  grid-template-columns: 36px minmax(0, 1fr) minmax(35px, 0.6fr) minmax(0, 1fr);
   gap: 3px;
 }
 .compact .plan-block,
@@ -1846,4 +1851,121 @@ kbd {
   margin: 0;
   color: var(--text);
   font-size: 12px;
+}
+
+.break-palette {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 10px 0 0 49px;
+}
+.break-preset {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  padding: 4px 9px;
+  font-size: 11px;
+  color: var(--muted);
+}
+.break-preset:hover {
+  background: var(--orange-bg);
+  color: var(--text);
+}
+.time-lane.breaks {
+  background: color-mix(in srgb, var(--orange-bg) 28%, transparent);
+  border-inline: 1px solid var(--line);
+}
+.break-chip {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 2px;
+  border: 1px solid var(--orange);
+  border-radius: 7px;
+  background: var(--orange-bg);
+  color: var(--text);
+  padding: 3px 5px 8px;
+  overflow: hidden;
+  min-width: 0;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+.break-chip.lunch {
+  background: var(--violet-bg);
+  border-color: var(--violet);
+}
+.break-chip strong {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  font-weight: 500;
+}
+.break-chip strong svg {
+  flex-shrink: 0;
+}
+.break-chip strong span,
+.break-chip small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.break-chip small {
+  font-size: 10px;
+  color: var(--muted);
+}
+.break-chip .resize-handle {
+  height: 8px;
+}
+.break-chip.dragging {
+  z-index: 5;
+  opacity: 0.8;
+  box-shadow: 0 4px 14px var(--shadow);
+}
+.compact .break-chip {
+  padding: 1px 2px 5px;
+  gap: 0;
+}
+.compact .break-chip strong {
+  font-size: 9px;
+}
+.compact .break-chip strong svg,
+.compact .break-chip small {
+  display: none;
+}
+.break-overlap-choice {
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  padding: 10px;
+}
+.break-overlap-choice legend {
+  font-size: 12px;
+  color: var(--muted);
+}
+.break-review,
+.deadline-review {
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  padding: 12px;
+  margin: 12px 0;
+}
+.break-review p,
+.deadline-review p {
+  margin: 6px 0;
+}
+.deadline-review .checkbox {
+  margin: 10px 0;
+}
+
+.break-palette > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--muted);
+  font-size: 11px;
 }

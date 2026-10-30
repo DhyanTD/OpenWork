@@ -4,6 +4,7 @@ import {
   CalendarDays,
   CheckCircle2,
   CircleDot,
+  Coffee,
   GripHorizontal,
   LockKeyhole,
   Move,
@@ -16,10 +17,13 @@ import type {
   Task,
   CalendarEvent,
   Segment,
+  PlannedBreak,
+  TimelineEdit,
 } from "./contracts";
 import { call, clock, duration, instant, localInput } from "./api";
 import { Dialog, Form } from "./components";
-import { arrangeSegments } from "./timeline-layout";
+import { arrangeSegments, arrangeIntervals } from "./timeline-layout";
+import { BreakEditor, BreakChip, breakPresets } from "./Breaks";
 type Props = {
   snapshot: Snapshot;
   propose: (preview: Preview) => void;
@@ -44,6 +48,10 @@ export default function Timeline({
 }: Props) {
   const { state, view_start: from, view_end: to } = snapshot;
   const [editor, setEditor] = useState<Block | null>(null);
+  const [breakEditor, setBreakEditor] = useState<{
+    entry?: PlannedBreak;
+    preset?: string;
+  } | null>(null);
   const [ghost, setGhost] = useState<{
     id: string;
     delta: number;
@@ -64,6 +72,14 @@ export default function Timeline({
     .sort((a, b) => a.start - b.start || a.id.localeCompare(b.id));
   const blocks = plannedBlocks.filter((b) => b.start < to && b.end > from);
   const taskCount = new Set(blocks.map((b) => b.task_id)).size;
+  const plannedPositions = arrangeIntervals(
+    blocks,
+    from,
+    to,
+    snapshot.now,
+    scale,
+    compact ? 16 : 31,
+  );
   const position = (start: number, end: number) => ({
     top: Math.max(0, ((start - from) / 3600000) * scale),
     height: Math.max(
@@ -71,30 +87,23 @@ export default function Timeline({
       ((Math.min(end, to) - Math.max(start, from)) / 3600000) * scale,
     ),
   });
-  async function preview(changed: Block, split = false) {
-    const preserve = state.meta.plan.filter(
-      (b) => b.id !== changed.id && (b.pinned || b.manual),
-    );
-    changed = { ...changed, manual: true };
-    const changedBlocks = split
-      ? [
-          {
-            ...changed,
-            id: crypto.randomUUID(),
-            end: changed.start + (changed.end - changed.start) / 2,
-          },
-          {
-            ...changed,
-            id: crypto.randomUUID(),
-            start: changed.start + (changed.end - changed.start) / 2,
-          },
-        ]
-      : [changed];
+  async function preview(
+    changed: Block,
+    split = false,
+    reviseEstimate = false,
+  ) {
+    const original = plannedBlocks.find((block) => block.id === changed.id);
+    if (!original)
+      throw new Error("The planned block changed. Refresh and try again.");
     const reply = await call({
-      kind: "preview",
-      anchor: snapshot.now,
-      blocks: [...preserve, ...changedBlocks],
-      reason: split ? "Split planned work" : "Moved or resized planned work",
+      kind: "preview_timeline",
+      edit: {
+        kind: "task_time",
+        original,
+        block: { ...changed, manual: true },
+        revise_estimate: reviseEstimate,
+        split,
+      },
     });
     if (reply.preview) propose(reply.preview);
   }
@@ -103,7 +112,12 @@ export default function Timeline({
     block: Block,
     mode: string,
   ) {
-    if (block.pinned || block.start < snapshot.now) return;
+    if (
+      block.pinned ||
+      (block.start < snapshot.now && mode !== "resize") ||
+      block.end <= snapshot.now
+    )
+      return;
     e.stopPropagation();
     e.currentTarget.setPointerCapture(e.pointerId);
     drag.current = { id: block.id, y: e.clientY, mode, delta: 0 };
@@ -143,6 +157,24 @@ export default function Timeline({
   return (
     <>
       <div className={`timeline ${compact ? "compact" : ""}`}>
+        {!compact && (
+          <div className="break-palette" aria-label="Add planned breaks">
+            <span>
+              <Coffee size={13} />
+              Add break
+            </span>
+            {breakPresets.map((preset) => (
+              <button
+                className="break-preset"
+                key={preset.type}
+                onClick={() => setBreakEditor({ preset: preset.type })}
+              >
+                {preset.title}
+                <small>{preset.minutes}m</small>
+              </button>
+            ))}
+          </div>
+        )}
         <div className="timeline-labels">
           <span>TIME</span>
           <span className="planned-heading">
@@ -159,6 +191,21 @@ export default function Timeline({
                 : "Forecast schedule"}{" "}
               · draggable
             </small>
+          </span>
+          <span className="break-heading">
+            <b>
+              <Coffee size={14} />
+              Breaks
+            </b>
+            <small>
+              {
+                state.breaks.filter(
+                  (b) => !b.archived && b.start < to && b.end > from,
+                ).length
+              }{" "}
+              planned
+            </small>
+            <small>Drag · resize</small>
           </span>
           <span className="actual-heading">
             <b>
@@ -221,7 +268,7 @@ export default function Timeline({
                   title={`Original plan: ${state.tasks.find((t) => t.id === block.task_id)?.title ?? "Task"}`}
                 />
               ))}
-            {blocks.map((block) => {
+            {plannedPositions.map(({ item: block, column, columns }) => {
               const item = state.tasks.find((t) => t.id === block.task_id);
               const project = state.projects.find(
                 (p) => p.id === item?.project_id,
@@ -247,6 +294,8 @@ export default function Timeline({
                   title={`Planned: ${item?.title ?? "Task"}${part ? ` · ${part} · same task` : ""} · ${clock(start, state.meta.calendar.timezone)}–${clock(end, state.meta.calendar.timezone)}`}
                   style={{
                     ...position(start, end),
+                    left: `calc(${(column / columns) * 100}% + 3px)`,
+                    right: `calc(${((columns - column - 1) / columns) * 100}% + 3px)`,
                   }}
                   onPointerDown={(e) => begin(e, block, "move")}
                   onPointerMove={move}
@@ -345,6 +394,34 @@ export default function Timeline({
               </div>
             )}
           </div>
+          <div className="time-lane breaks" aria-label="Planned breaks">
+            {rows.map((at) => (
+              <div
+                className="hour-line"
+                key={at}
+                style={{ top: ((at - from) / 3600000) * scale }}
+              />
+            ))}
+            {arrangeIntervals(
+              state.breaks.filter((b) => !b.archived),
+              from,
+              to,
+              snapshot.now,
+              scale,
+              compact ? 18 : 30,
+            ).map((position) => (
+              <BreakChip
+                key={position.item.id}
+                position={position}
+                snapshot={snapshot}
+                scale={scale}
+                compact={compact}
+                edit={() => setBreakEditor({ entry: position.item })}
+                propose={propose}
+                notify={notify}
+              />
+            ))}
+          </div>
           <div className="time-lane actual">
             {rows.map((at) => (
               <div
@@ -429,13 +506,26 @@ export default function Timeline({
           </p>
         )}
       </div>
+      {breakEditor && (
+        <BreakEditor
+          snapshot={snapshot}
+          date={localInput(from, state.meta.calendar.timezone).slice(0, 10)}
+          entry={breakEditor.entry}
+          preset={breakEditor.preset}
+          close={() => setBreakEditor(null)}
+          propose={(preview) => {
+            setBreakEditor(null);
+            propose(preview);
+          }}
+        />
+      )}
       {editor && (
         <BlockEditor
           block={editor}
           snapshot={snapshot}
           close={() => setEditor(null)}
-          submit={async (block, split) => {
-            await preview(block, split);
+          submit={async (block, split, reviseEstimate) => {
+            await preview(block, split, reviseEstimate);
             setEditor(null);
           }}
         />
@@ -524,29 +614,44 @@ function BlockEditor({
   block: Block;
   snapshot: Snapshot;
   close: () => void;
-  submit: (block: Block, split: boolean) => Promise<void>;
+  submit: (
+    block: Block,
+    split: boolean,
+    reviseEstimate: boolean,
+  ) => Promise<void>;
 }) {
   const timezone = snapshot.state.meta.calendar.timezone;
   const [start, setStart] = useState(localInput(block.start, timezone));
-  const [end, setEnd] = useState(localInput(block.end, timezone));
+  const initialMinutes = String((block.end - block.start) / 60000);
+  const [minutes, setMinutes] = useState(initialMinutes);
+  const [reviseEstimate, setReviseEstimate] = useState(false);
   const [pinned, setPinned] = useState(block.pinned);
   const [split, setSplit] = useState(false);
   return (
-    <Dialog title="Adjust planned time" close={close}>
+    <Dialog title="Adjust task time" close={close}>
       <Form
         label="Review change"
-        submit={async () =>
-          submit(
+        submit={async () => {
+          const at =
+            start === localInput(block.start, timezone)
+              ? block.start
+              : await instant(start);
+          await submit(
             {
               ...block,
-              start: await instant(start),
-              end: await instant(end),
+              start: at,
+              end:
+                at +
+                (minutes === initialMinutes
+                  ? block.end - block.start
+                  : Math.round(Number(minutes) * 60000)),
               pinned,
               manual: true,
             },
             split,
-          )
-        }
+            reviseEstimate,
+          );
+        }}
       >
         <p className="hint">
           This edits future reservations. Recorded work and deadlines stay in
@@ -562,13 +667,24 @@ function BlockEditor({
           />
         </label>
         <label>
-          End
+          Reserved duration · minutes
           <input
-            type="datetime-local"
+            type="number"
+            min="1"
+            max="525600"
+            step="any"
             required
-            value={end}
-            onChange={(e) => setEnd(e.target.value)}
+            value={minutes}
+            onChange={(event) => setMinutes(event.target.value)}
           />
+        </label>
+        <label className="checkbox">
+          <input
+            type="checkbox"
+            checked={reviseEstimate}
+            onChange={(event) => setReviseEstimate(event.target.checked)}
+          />
+          Also change remaining effort by this duration difference
         </label>
         <label className="checkbox">
           <input
@@ -596,15 +712,40 @@ export function ScheduleReview({
   snapshot,
   close,
   apply,
+  repreview,
+  notify,
 }: {
   preview: Preview;
   snapshot: Snapshot;
   close: () => void;
-  apply: () => Promise<void>;
+  apply: (extendDeadlines: string[]) => Promise<void>;
+  repreview: (edit: TimelineEdit) => Promise<void>;
+  notify: (message: string) => void;
 }) {
+  const [extend, setExtend] = useState<string[]>([]);
+  const [updating, setUpdating] = useState(false);
+  const recheck = async (edit: TimelineEdit) => {
+    setUpdating(true);
+    try {
+      await repreview(edit);
+      setExtend([]);
+    } catch (error) {
+      notify(
+        error instanceof Error ? error.message : "Could not preview the change",
+      );
+    } finally {
+      setUpdating(false);
+    }
+  };
   return (
     <Dialog title="Review your revised plan" close={close} wide>
-      <Form label="Apply schedule" submit={apply}>
+      <Form
+        label="Apply schedule"
+        submit={async () => {
+          if (updating) throw new Error("Wait for the updated preview.");
+          await apply(extend);
+        }}
+      >
         <p>
           Changes affect planned work only. Your original commitments stay
           visible.
@@ -619,10 +760,139 @@ export function ScheduleReview({
         <>
           {preview.warnings.map((w, i) => (
             <p className="hint" key={i}>
-              {w}. Extra reservation is a buffer, not additional task effort.
+              {w}
+              {w.includes("more reserved time") &&
+                ". Extra reservation is a buffer, not additional task effort."}
             </p>
           ))}
         </>
+        {preview.edit?.kind === "break" && (
+          <section className="break-review">
+            <h3>
+              {preview.edit.entry.archived
+                ? "Remove planned break"
+                : preview.edit.entry.title}
+            </h3>
+            <label>
+              When work overlaps
+              <select
+                aria-label="Break overlap behavior"
+                disabled={updating}
+                value={preview.edit.entry.mode}
+                onChange={(event) => {
+                  if (preview.edit?.kind === "break")
+                    void recheck({
+                      ...preview.edit,
+                      entry: {
+                        ...preview.edit.entry,
+                        mode: event.target.value,
+                      },
+                    });
+                }}
+              >
+                <option value="after_task">Move break after the task</option>
+                <option value="at_time">
+                  Keep break time; move remaining work later
+                </option>
+              </select>
+            </label>
+            {preview.breaks
+              .filter(
+                (b) =>
+                  b.id ===
+                    (preview.edit?.kind === "break"
+                      ? preview.edit.entry.id
+                      : "") && !b.archived,
+              )
+              .map((entry) => (
+                <p key={entry.id}>
+                  {entry.title} ·{" "}
+                  {clock(entry.start, snapshot.state.meta.calendar.timezone)}–
+                  {clock(entry.end, snapshot.state.meta.calendar.timezone)} ·{" "}
+                  {duration((entry.end - entry.start) / 1000)}
+                  {entry.preferred_start !== entry.start && (
+                    <small>
+                      {" "}
+                      · requested{" "}
+                      {clock(
+                        entry.preferred_start,
+                        snapshot.state.meta.calendar.timezone,
+                      )}
+                      , moved after work
+                    </small>
+                  )}
+                </p>
+              ))}
+          </section>
+        )}
+        {preview.edit?.kind === "task_time" && (
+          <section className="break-review">
+            <label className="checkbox">
+              <input
+                type="checkbox"
+                disabled={updating}
+                checked={preview.edit.revise_estimate}
+                onChange={(event) => {
+                  if (preview.edit?.kind === "task_time")
+                    void recheck({
+                      ...preview.edit,
+                      revise_estimate: event.target.checked,
+                    });
+                }}
+              />
+              Also change remaining effort by the duration difference
+            </label>
+            <p className="hint">
+              Leave unchecked to change only the reservation. Recorded time and
+              the original estimate are preserved.
+            </p>
+          </section>
+        )}
+        {preview.task_changes.map((task) => (
+          <p className="hint" key={task.id}>
+            Remaining effort for {task.title}: {duration(task.estimate_seconds)}{" "}
+            after applying.
+          </p>
+        ))}
+        {preview.deadline_options.length > 0 && (
+          <fieldset className="deadline-review">
+            <legend>Extend agreed deadlines too?</legend>
+            <p className="hint">
+              Keep the current deadline by leaving it unchecked. Original
+              commitments remain in history.
+            </p>
+            {preview.deadline_options.map((option) => (
+              <label className="checkbox" key={option.task_id}>
+                <input
+                  type="checkbox"
+                  checked={extend.includes(option.task_id)}
+                  onChange={(event) =>
+                    setExtend(
+                      event.target.checked
+                        ? [...extend, option.task_id]
+                        : extend.filter((id) => id !== option.task_id),
+                    )
+                  }
+                />
+                Extend{" "}
+                {
+                  snapshot.state.tasks.find(
+                    (task) => task.id === option.task_id,
+                  )?.title
+                }{" "}
+                to{" "}
+                {new Intl.DateTimeFormat("en", {
+                  timeZone: snapshot.state.meta.calendar.timezone,
+                  month: "short",
+                  day: "numeric",
+                  hour: "2-digit",
+                  minute: "2-digit",
+                  hourCycle: "h23",
+                }).format(option.after)}
+              </label>
+            ))}
+          </fieldset>
+        )}
         <table className="data-table">
           <thead>
             <tr>

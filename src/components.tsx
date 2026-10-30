@@ -626,8 +626,6 @@ export function CalendarForm({
   const fields = [
     ["start_minute", "Start work"],
     ["end_minute", "Finish work"],
-    ["break_start", "Break starts"],
-    ["break_end", "Break ends"],
   ] as const;
   return (
     <Form
@@ -637,6 +635,8 @@ export function CalendarForm({
           kind: "save_calendar",
           calendar: {
             ...calendar,
+            break_start: 0,
+            break_end: 0,
             holidays: holidays
               .split(",")
               .map((s) => s.trim())
@@ -649,7 +649,8 @@ export function CalendarForm({
     >
       <p className="hint">
         These are planning windows, not a requirement to track every minute.
-        Review them before applying your first plan.
+        Review them before applying your first plan. Add movable lunch, coffee
+        and other breaks directly on the day timeline.
       </p>
       <label>
         Timezone
