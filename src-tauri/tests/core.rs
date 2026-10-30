@@ -422,6 +422,108 @@ fn corrections_preserve_original_and_reject_overlap() {
     assert_eq!(s.state.segments[1].supersedes, Some(original));
 }
 #[test]
+fn timeline_actual_duration_corrections_recompute_credit_and_reports_and_keep_plans() {
+    for (from, end, credited) in [
+        (time(9, 0) + 12345, time(9, 15) + 12345, 900),
+        (time(9, 0) + 12345, time(9, 45) + 12345, 2700),
+        (time(9, 15) + 12345, time(9, 45) + 12345, 1800),
+    ] {
+        let (_d, mut s, task) = setup();
+        let plan = planner::current(&s.state, time(9, 0), "Baseline").unwrap();
+        apply(
+            &mut s,
+            Action::ApplyPlan {
+                blocks: plan.blocks,
+                anchor: time(9, 0),
+                reason: "Keep the accepted plan".into(),
+            },
+            time(9, 0),
+        );
+        apply(
+            &mut s,
+            Action::Manual {
+                activity: activity(&task),
+                start: time(9, 0) + 12345,
+                end: time(9, 30) + 12345,
+                approximate: false,
+                replace_overlaps: false,
+                reason: "Recorded work".into(),
+            },
+            time(10, 0),
+        );
+        let original = s.state.segments[0].clone();
+        let accepted = s.state.meta.plan.clone();
+        let commitment = s.state.tasks[0].original_deadline;
+        let c = connection(&mut s);
+        allocate(
+            &mut s,
+            &c,
+            vec![original.id.clone()],
+            "2026-10-30",
+            time(10, 0),
+        );
+        let version = s.state.meta.version;
+        let correction = Action::CorrectSegment {
+            id: original.id.clone(),
+            activity: original.activity.clone(),
+            start: from,
+            end,
+            approximate: false,
+            reason: "Reviewed timeline correction".into(),
+        };
+        apply(&mut s, correction.clone(), time(10, 0));
+        assert!(s.state.segments[0].superseded);
+        let current = s
+            .state
+            .segments
+            .iter()
+            .find(|r| !r.superseded)
+            .unwrap()
+            .clone();
+        assert_eq!((current.start, current.end), (from, Some(end)));
+        assert_eq!(current.supersedes, Some(original.id.clone()));
+        assert_eq!(
+            planner::remaining(&s.state.tasks[0], &s.state.segments, time(10, 0)),
+            7200 - credited
+        );
+        let report = reports::report(&s.state, "2026-10-30", time(10, 0)).unwrap();
+        assert_eq!(
+            report
+                .totals
+                .iter()
+                .find(|t| t.category == "focus")
+                .unwrap()
+                .seconds,
+            credited
+        );
+        assert_eq!(s.state.meta.plan, accepted);
+        assert_eq!(s.state.tasks[0].original_deadline, commitment);
+        assert_eq!(s.state.allocations[0].state, "review_required");
+        assert!(s
+            .state
+            .audit
+            .iter()
+            .any(|a| a.kind == "correct_segment" && a.reason == "Reviewed timeline correction"));
+        let before = s.state.clone();
+        assert!(s
+            .execute_at(&id(), version, correction, time(10, 0))
+            .is_err());
+        assert_eq!(s.state, before);
+        let bad = Action::CorrectSegment {
+            id: current.id.clone(),
+            activity: current.activity.clone(),
+            start: from,
+            end: time(10, 5),
+            approximate: false,
+            reason: "Cannot create future actual work".into(),
+        };
+        assert!(s
+            .execute_at(&id(), s.state.meta.version, bad, time(10, 0))
+            .is_err());
+        assert_eq!(s.state, before);
+    }
+}
+#[test]
 fn backdated_work_before_estimate_checkpoint_is_not_credited_twice() {
     let (_d, mut s, t) = setup();
     let task = s.state.tasks[0].clone();
