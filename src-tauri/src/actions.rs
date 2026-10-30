@@ -366,7 +366,15 @@ pub fn apply(state: &mut Workspace, action: Action, at: i64) -> AppResult<Option
                 after: serde_json::to_string(task)?,
             }));
         }
-        Action::Start { activity } => {
+        Action::Start { mut activity } => {
+            validate_activity(state, &mut activity)?;
+            // A repeated start is not a switch. Preserve the running interval,
+            // its start instant and history, even with a fresh operation ID.
+            if active(state).is_some_and(|segment| {
+                segment.interruption_id.is_none() && segment.activity == activity
+            }) {
+                return Ok(None);
+            }
             state.meta.resume_stack.clear();
             for incident in state.interruptions.iter_mut().filter(|i| i.end.is_none()) {
                 incident.end = Some(at);

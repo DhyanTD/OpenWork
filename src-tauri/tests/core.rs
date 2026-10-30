@@ -638,3 +638,54 @@ fn applying_live_preview_preserves_subsecond_capacity_across_lunch() {
     );
     assert_eq!(store.state.meta.plan.len(), 2);
 }
+
+#[test]
+fn repeated_start_preserves_one_continuous_session_and_its_history() {
+    let (_dir, mut store, task) = setup();
+    apply(
+        &mut store,
+        Action::Start {
+            activity: activity(&task),
+        },
+        time(9, 0),
+    );
+    let original = store.state.clone();
+    // Distinct operation IDs model repeated clicks, not a network retry.
+    for minute in [1, 2, 5] {
+        apply(
+            &mut store,
+            Action::Start {
+                activity: activity(&task),
+            },
+            time(9, minute),
+        );
+    }
+    assert_eq!(store.state, original);
+    assert_eq!(actions::active(&store.state).unwrap().start, time(9, 0));
+    apply(&mut store, Action::Stop, time(9, 30));
+    assert_eq!(store.state.segments.len(), 1);
+    assert_eq!(store.state.segments[0].end, Some(time(9, 30)));
+    assert_eq!(
+        planner::remaining(&store.state.tasks[0], &store.state.segments, time(9, 30)),
+        5400
+    );
+
+    // An intentional category switch still closes/opens at the same boundary.
+    apply(
+        &mut store,
+        Action::Start {
+            activity: activity(&task),
+        },
+        time(10, 0),
+    );
+    let mut meeting = activity(&task);
+    meeting.category = "meeting".into();
+    apply(
+        &mut store,
+        Action::Start { activity: meeting },
+        time(10, 15),
+    );
+    assert_eq!(store.state.segments.len(), 3);
+    assert_eq!(store.state.segments[1].end, Some(time(10, 15)));
+    assert_eq!(actions::active(&store.state).unwrap().start, time(10, 15));
+}
