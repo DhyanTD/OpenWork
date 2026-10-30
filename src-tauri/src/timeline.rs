@@ -1,5 +1,41 @@
 use crate::{model::*, planner};
 
+pub fn validate_time(state: &Workspace, at: i64, edit: &TimelineEdit) -> AppResult<()> {
+    match edit {
+        TimelineEdit::Break { entry } if !entry.archived => {
+            let existing = state
+                .breaks
+                .iter()
+                .find(|b| b.id == entry.id && !b.archived);
+            let started = existing.filter(|b| b.start <= at);
+            if entry.end < at
+                || (entry.start < at && started.is_none())
+                || started.is_some_and(|b| {
+                    entry.start != b.start || entry.preferred_start != b.preferred_start
+                })
+            {
+                return Err(AppError::new(
+                    "validation",
+                    "Keep the started break's start unchanged and its end at or after now. Refresh an expired preview.",
+                ));
+            }
+        }
+        TimelineEdit::TaskTime {
+            original, block, ..
+        } if block.end < at
+            || (block.start < at && block.start != original.start)
+            || (original.start <= at && block.start != original.start) =>
+        {
+            return Err(AppError::new(
+                    "validation",
+                    "Keep the started task's start unchanged and its end at or after now. Refresh an expired preview.",
+                ));
+        }
+        _ => {}
+    }
+    Ok(())
+}
+
 pub fn snapshot(state: &Workspace, task_ids: &[String]) -> TimelineSnapshot {
     TimelineSnapshot {
         plan: state.meta.plan.clone(),
@@ -21,6 +57,7 @@ pub fn preview(state: &Workspace, at: i64, edit: &TimelineEdit) -> AppResult<Pre
             "Review the timer gap before changing the plan",
         ));
     }
+    validate_time(state, at, edit)?;
     let before = planner::current(state, at, "Before timeline change")?;
     let mut candidate = state.clone();
     let mut placements: Vec<_> = state
@@ -40,12 +77,11 @@ pub fn preview(state: &Workspace, at: i64, edit: &TimelineEdit) -> AppResult<Pre
                 || !["after_task", "at_time"].contains(&entry.mode.as_str())
                 || entry.end.saturating_sub(entry.start) <= 0
                 || entry.end.saturating_sub(entry.start) > 8 * 3_600_000
-                || (!entry.archived
-                    && (entry.start < at || entry.start > at.saturating_add(90 * 86_400_000)))
+                || (!entry.archived && entry.start > at.saturating_add(90 * 86_400_000))
             {
                 return Err(AppError::new(
                     "validation",
-                    "Use a future break of up to eight hours within the planning horizon",
+                    "Use a break of up to eight hours within the planning horizon",
                 ));
             }
             if let Some(previous) = candidate.breaks.iter_mut().find(|b| b.id == entry.id) {
@@ -75,10 +111,7 @@ pub fn preview(state: &Workspace, at: i64, edit: &TimelineEdit) -> AppResult<Pre
                     "The planned block changed. Refresh and try again.",
                 ));
             }
-            if block.end <= block.start
-                || block.end <= at
-                || (block.start < at && block.start != original.start)
-            {
+            if block.end <= block.start {
                 return Err(AppError::new(
                     "validation",
                     "Adjust future time; recorded work cannot be moved here",

@@ -651,6 +651,7 @@ pub fn apply(state: &mut Workspace, action: Action, at: i64) -> AppResult<Option
             reason,
         } => {
             text(&reason, "Schedule reason")?;
+            timeline::validate_time(state, at, &edit)?;
             let proposed = timeline::preview(state, anchor, &edit)?;
             if !proposed.conflicts.is_empty() {
                 return Err(AppError::new(

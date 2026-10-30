@@ -125,6 +125,164 @@ fn flexible_break_moves_after_ongoing_work_without_splitting_or_deadline_changes
     assert_eq!(store.state.meta.plan[0].end, at(12, 0));
 }
 #[test]
+fn started_flexible_break_can_resize_without_moving_its_start_or_actual_history() {
+    for end in [at(12, 45), at(12, 15), at(12, 10)] {
+        let (_d, mut store, _) = setup(true);
+        apply(
+            &mut store,
+            Action::ApplyTimeline {
+                edit: pause("after_task", 30),
+                anchor: at(11, 10),
+                extend_deadlines: vec![],
+                reason: "Coffee after work".into(),
+            },
+            at(11, 10),
+        );
+        // A future flexible break exercises the resolver as well as its fast path.
+        let mut later = store.state.breaks[0].clone();
+        later.id = format!("break-{}", id());
+        later.preferred_start = at(14, 0);
+        later.start = at(14, 0);
+        later.end = at(14, 20);
+        apply(
+            &mut store,
+            Action::ApplyTimeline {
+                edit: TimelineEdit::Break { entry: later },
+                anchor: at(11, 10),
+                extend_deadlines: vec![],
+                reason: "Later pause".into(),
+            },
+            at(11, 10),
+        );
+        let original = store.state.breaks[0].clone();
+        assert_eq!(original.start, at(12, 0));
+        let before = store.state.clone();
+        let mut entry = original.clone();
+        entry.end = end;
+        let edit = TimelineEdit::Break { entry };
+        let preview = timeline::preview(&store.state, at(12, 10), &edit).unwrap();
+        assert_eq!(store.state, before);
+        assert_eq!(preview.breaks[0].start, original.start);
+        assert_eq!(preview.breaks[0].preferred_start, original.preferred_start);
+        assert_eq!(preview.breaks[0].end, end);
+        assert!(preview.conflicts.is_empty());
+        apply(
+            &mut store,
+            Action::ApplyTimeline {
+                edit,
+                anchor: at(12, 10),
+                extend_deadlines: vec![],
+                reason: "Resize ongoing coffee".into(),
+            },
+            at(12, 10),
+        );
+        assert_eq!(store.state.breaks[0].start, original.start);
+        assert_eq!(store.state.breaks[0].end, end);
+        assert_eq!(store.state.segments, before.segments);
+        assert_eq!(
+            store.state.tasks[0].original_deadline,
+            before.tasks[0].original_deadline
+        );
+    }
+}
+
+#[test]
+fn ongoing_break_cannot_end_in_the_past_or_move_its_start_and_expired_review_is_atomic() {
+    let (_d, mut store, _) = setup(false);
+    apply(
+        &mut store,
+        Action::ApplyTimeline {
+            edit: pause("at_time", 30),
+            anchor: at(10, 0),
+            extend_deadlines: vec![],
+            reason: "Coffee".into(),
+        },
+        at(10, 0),
+    );
+    let before = store.state.clone();
+    for (start, end, preferred) in [
+        (at(11, 30), at(11, 39), at(11, 30)),
+        (at(11, 45), at(12, 15), at(11, 45)),
+        (at(11, 30), at(12, 15), at(11, 0)),
+    ] {
+        let mut entry = store.state.breaks[0].clone();
+        entry.start = start;
+        entry.end = end;
+        entry.preferred_start = preferred;
+        assert!(
+            timeline::preview(&store.state, at(11, 40), &TimelineEdit::Break { entry }).is_err()
+        );
+    }
+    let mut entry = store.state.breaks[0].clone();
+    entry.end = at(11, 45);
+    let edit = TimelineEdit::Break { entry };
+    assert!(timeline::preview(&store.state, at(11, 40), &edit).is_ok());
+    assert!(store
+        .execute_at(
+            &id(),
+            store.state.meta.version,
+            Action::ApplyTimeline {
+                edit,
+                anchor: at(11, 40),
+                extend_deadlines: vec![],
+                reason: "Expired review".into()
+            },
+            at(11, 46)
+        )
+        .is_err());
+    assert_eq!(store.state, before);
+    assert!(timeline::preview(&store.state, at(11, 40), &pause("at_time", 30)).is_err());
+}
+
+#[test]
+fn ongoing_task_end_respects_live_time_in_preview_and_apply_without_rewriting_actuals() {
+    let (_d, mut store, original) = setup(true);
+    let before = store.state.clone();
+    for (start, end) in [(at(11, 0), at(11, 9)), (at(11, 15), at(12, 15))] {
+        let mut block = original.clone();
+        block.start = start;
+        block.end = end;
+        assert!(timeline::preview(
+            &store.state,
+            at(11, 10),
+            &TimelineEdit::TaskTime {
+                original: original.clone(),
+                block,
+                revise_estimate: false,
+                split: false,
+            }
+        )
+        .is_err());
+    }
+    for end in [at(11, 10), at(11, 15), at(12, 30)] {
+        let mut block = original.clone();
+        block.end = end;
+        let edit = TimelineEdit::TaskTime {
+            original: original.clone(),
+            block,
+            revise_estimate: false,
+            split: false,
+        };
+        assert!(timeline::preview(&store.state, at(11, 10), &edit).is_ok());
+        if end == at(11, 15) {
+            assert!(store
+                .execute_at(
+                    &id(),
+                    store.state.meta.version,
+                    Action::ApplyTimeline {
+                        edit,
+                        anchor: at(11, 10),
+                        extend_deadlines: vec![],
+                        reason: "Expired task resize".into()
+                    },
+                    at(11, 16)
+                )
+                .is_err());
+        }
+    }
+    assert_eq!(store.state, before);
+}
+#[test]
 fn keeping_break_time_extends_finish_and_deadline_only_with_explicit_selection() {
     for extend in [false, true] {
         let (_d, mut store, _) = setup(true);

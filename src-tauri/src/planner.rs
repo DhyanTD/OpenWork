@@ -590,14 +590,14 @@ pub fn preview(
     if !state
         .breaks
         .iter()
-        .any(|b| !b.archived && b.mode == "after_task" && b.end > anchor)
+        .any(|b| !b.archived && b.mode == "after_task" && b.start > anchor)
     {
         return evaluate(state, anchor, placements, reason);
     }
     let mut draft = state.clone();
     draft
         .breaks
-        .retain(|b| b.archived || b.mode == "at_time" || b.end <= anchor);
+        .retain(|b| b.archived || b.mode == "at_time" || b.start <= anchor);
     let task_plan = evaluate(&draft, anchor, placements, reason)?;
     let mut effective = state.clone();
     let mut order: Vec<_> = (0..effective.breaks.len()).collect();
@@ -623,13 +623,13 @@ pub fn preview(
         effective
             .breaks
             .iter()
-            .filter(|b| !b.archived && (b.mode == "at_time" || b.end <= anchor))
+            .filter(|b| !b.archived && (b.mode == "at_time" || b.start <= anchor))
             .map(|b| (b.start, b.end)),
     );
     let mut moved = vec![];
     for index in order {
         let entry = &mut effective.breaks[index];
-        if entry.archived || entry.mode != "after_task" || entry.end <= anchor {
+        if entry.archived || entry.mode != "after_task" || entry.start <= anchor {
             continue;
         }
         let duration = entry.end - entry.start;
