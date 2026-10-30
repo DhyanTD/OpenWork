@@ -13,6 +13,90 @@ test("a workday keeps plans, interruptions, actual records and reports separate"
       exact: true,
     }),
   ).toBeVisible();
+  await test.step("desktop panes, command search and presentation preferences", async () => {
+    const inspector = page.getByRole("complementary", {
+      name: "Task inspector",
+      exact: true,
+    });
+    await page
+      .getByRole("button", { name: "Review the API contracts", exact: true })
+      .click();
+    await expect(
+      inspector.getByRole("heading", {
+        name: "Review the API contracts",
+        exact: true,
+      }),
+    ).toBeVisible();
+    await expect(
+      inspector.getByText("Original due", { exact: true }),
+    ).toBeVisible();
+    await expect(
+      inspector.getByText("Agreed due", { exact: true }),
+    ).toBeVisible();
+    await page.keyboard.press("Control+k");
+    const command = page.getByRole("combobox", {
+      name: "Find a command or task",
+    });
+    await expect(command).toBeFocused();
+    await command.fill("authentication");
+    await command.press("Enter");
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expect(
+      inspector.getByRole("heading", {
+        name: "Build the authentication flow",
+        exact: true,
+      }),
+    ).toBeVisible();
+    await page.keyboard.press("Control+b");
+    await expect(
+      page.getByRole("complementary", { name: "Workspace navigation" }),
+    ).toHaveCount(0);
+    await page.keyboard.press("Control+b");
+    await expect(
+      page.getByRole("complementary", { name: "Workspace navigation" }),
+    ).toBeVisible();
+    await page.keyboard.press("Control+Shift+b");
+    await expect(inspector).toHaveCount(0);
+    await page.keyboard.press("Control+Shift+b");
+    await expect(inspector).toBeVisible();
+    const separator = page.getByRole("separator", {
+      name: "Resize sidebar",
+      exact: true,
+    });
+    const initial = Number(await separator.getAttribute("aria-valuenow"));
+    await separator.focus();
+    await separator.press("ArrowRight");
+    await expect(separator).toHaveAttribute(
+      "aria-valuenow",
+      String(initial + 8),
+    );
+    await page.reload();
+    await expect(separator).toHaveAttribute(
+      "aria-valuenow",
+      String(initial + 8),
+    );
+    await expect(
+      page.getByRole("button", { name: "Minimize window", exact: true }),
+    ).toHaveCount(0);
+    const timerBefore = await page
+      .getByRole("region", { name: "Activity timer" })
+      .boundingBox();
+    await page.locator(".time-axis > span").last().scrollIntoViewIfNeeded();
+    const timerAfter = await page
+      .getByRole("region", { name: "Activity timer" })
+      .boundingBox();
+    expect(timerAfter?.y).toBe(timerBefore?.y);
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollHeight <= window.innerHeight,
+      ),
+    ).toBe(true);
+    await page.locator(".time-axis > span").first().scrollIntoViewIfNeeded();
+    await page.keyboard.press("Control+Shift+i");
+    await expect(page.getByRole("dialog")).toContainText("interruption");
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+  });
   await test.step("capture and resume an interruption through the real Rust store", async () => {
     await page
       .getByRole("button", {
@@ -74,6 +158,7 @@ test("a workday keeps plans, interruptions, actual records and reports separate"
         exact: true,
       })
       .last();
+    await handle.scrollIntoViewIfNeeded();
     const rect = await handle.boundingBox();
     if (!rect) throw new Error("Resize handle missing");
     await page.mouse.move(rect.x + rect.width / 2, rect.y + rect.height / 2);
@@ -141,6 +226,20 @@ test("a workday keeps plans, interruptions, actual records and reports separate"
     await expect(page.getByRole("status")).toContainText("Export saved:");
     await page.getByRole("button", { name: "Settings", exact: true }).click();
     await page
+      .getByRole("combobox", { name: "Theme", exact: true })
+      .selectOption("light");
+    await expect(page.locator("html")).toHaveAttribute(
+      "data-appearance",
+      "light",
+    );
+    await page
+      .getByRole("combobox", { name: "Theme", exact: true })
+      .selectOption("dark");
+    await expect(page.locator("html")).toHaveAttribute(
+      "data-appearance",
+      "dark",
+    );
+    await page
       .getByRole("button", { name: "Create a consistent backup" })
       .click();
     await expect(page.getByRole("status")).toContainText("Backup saved:");
@@ -162,6 +261,30 @@ test("a workday keeps plans, interruptions, actual records and reports separate"
     }),
   ).toBeVisible();
   await page.getByRole("button", { name: "Dismiss notification" }).click();
+  await page.setViewportSize({ width: 1000, height: 700 });
+  const inspectorBox = await page
+    .getByRole("complementary", { name: "Task inspector", exact: true })
+    .boundingBox();
+  expect(inspectorBox).not.toBeNull();
+  expect(inspectorBox!.x + inspectorBox!.width).toBeLessThanOrEqual(1000);
+  await expect(
+    page.getByRole("region", { name: "Activity timer" }),
+  ).toBeInViewport();
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= window.innerWidth,
+    ),
+  ).toBe(true);
+  const toolbar = await page.locator(".workspace-toolbar").boundingBox();
+  expect(toolbar!.height).toBeLessThan(60);
+  await page.getByLabel("More actions", { exact: true }).click();
+  await page
+    .getByRole("button", { name: "Log past work", exact: true })
+    .click();
+  await expect(page.getByRole("dialog")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await page.screenshot({ path: testInfo.outputPath("open-work-compact.png") });
+  await page.setViewportSize({ width: 1440, height: 960 });
   await page.screenshot({
     path: testInfo.outputPath("open-work-day.png"),
     fullPage: true,

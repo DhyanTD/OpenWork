@@ -49,3 +49,7 @@ The desktop build creates a native binary and requests an AppImage under `src-ta
 See [the approved plan](IMPLEMENTATION-PLAN.md), [domain glossary](GLOSSARY.md), [core behavior](documentation/core.md), [OZT integration guide](documentation/ozt-integration.md) and [acceptance evidence](documentation/acceptance.md).
 
 Start with the [user guide](documentation/user-guide.md) and [backup/recovery guide](documentation/recovery.md). Release metadata and the AppImage checksum are recorded in [release.json](documentation/release.json). Packager downloads are cached inside `.build-cache/` when no custom cache location is configured.
+
+## Workspace desktop update (0.1.1)
+
+The approved Workspace layout uses fixed desktop panes, a persistent timer, searchable commands (`Ctrl+K`) and task/activity inspectors. Resize or hide the side panes, and select System/Light/Dark appearance in Settings. The native window has its own title-bar controls and keeps the existing timer-close safeguard. SQLite records, original commitments and OZT isolation are unchanged by the interface update. Details and shortcuts are in [the interface guide](documentation/interface.md).

@@ -1,12 +1,19 @@
 {
   "product": "Open Work",
-  "version": "0.1.0",
-  "qualification": "initial implementation; see acceptance.md for pending release checks",
+  "version": "0.1.1",
+  "qualification": "Workspace interface implemented; full release qualification remains incomplete",
   "platform": "CachyOS/Hyprland x86_64",
-  "artifact": "src-tauri/target/release/bundle/appimage/Open Work_0.1.0_amd64.AppImage",
+  "artifact": "src-tauri/target/release/bundle/appimage/Open Work_0.1.1_amd64.AppImage",
   "bytes": 117549560,
-  "sha256": "80d1f28d5e3337f82af0208b272a9547dcccfe62bc8af0f41d35a6b3b88ca559",
-  "application_source_commit": "fe41632e3b8155d9f5b618f08e890984a49df415",
-  "recorded_at": "2026-10-29T19:57:11.084882+00:00",
+  "sha256": "2b0ab0800c1cd4e75993819076da7e9c2daee67aa5278a9c827b653cd7a212af",
+  "application_source_commit": "93721f91f4b949187e2da074af8bb058ee3c39c0",
+  "recorded_at": "2026-10-30T06:07:04.652730+00:00",
+  "browser_workflow_verified": true,
+  "native_startup_smoke": {
+    "schema": 1,
+    "integrity": "ok",
+    "records": 0
+  },
+  "native_window_interactions_qualified": false,
   "live_zoho_verified": false
 }

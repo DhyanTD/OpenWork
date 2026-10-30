@@ -8,6 +8,8 @@ Closed intervals use half-open boundaries. Work corrections supersede records an
 
 The native app uses one mutex-protected SQLite connection on blocking workers. It never shares a live database with browser development, which uses `.dev-data/`.
 
-Current verification: 22 core scenario tests, three isolated fake-OZT tests and generated-contract validation pass. These cover the 55-minute interruption/recovery example, nested interruption resume, receipts/stale versions, overlap correction, estimate checkpoints, weekend capacity, DST ambiguity, restart gap review, backup integrity and CSV formula escaping. This is not yet acceptance of every item in the implementation plan. OZT has not been run against a real account.
+Current verification: 23 core scenario tests, three isolated fake-OZT tests and generated-contract validation pass. These cover the 55-minute interruption/recovery example, nested interruption resume, receipts/stale versions, overlap correction, estimate checkpoints, weekend capacity, DST ambiguity, restart gap review, backup integrity and CSV formula escaping. This is not yet acceptance of every item in the implementation plan. OZT has not been run against a real account.
 
 Work database and exported notes are not encrypted. Backup snapshots use SQLite's backup API with a matching checksum manifest; OZT profile files are excluded. Restored submission allocations require reconciliation.
+
+Calendar capacity and accepted reservations retain millisecond precision internally. Converting each reservation fragment to whole seconds before validation could reject a live preview around a break or introduce a spurious extra second; a regression covers the preview/apply round trip.

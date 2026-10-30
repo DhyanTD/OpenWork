@@ -2,6 +2,16 @@
 
 Status: **working initial implementation, not a fully qualified first release**. Recorded 30 October 2026 on Dhyan's CachyOS/Hyprland machine. The implementation plan remains the release contract; an implemented behavior is not automatically a passed acceptance scenario.
 
+## Workspace update · 0.1.1
+
+Dhyan approved the Workspace prototype before implementation. The update replaces the page-style shell with fixed desktop panes, an independently scrolling center, a persistent activity timer, task/activity inspectors, resizable dividers and remembered presentation preferences. Ctrl+K command/task search, Ctrl+Shift+I capture, pane shortcuts and theme selection are implemented. The native window uses real Tauri minimize/maximize/close/drag operations with narrow window-only permissions; browser previews omit those controls. The running-timer close safeguard uses an app dialog rather than browser confirmation boxes.
+
+The UI regression now also exercises command focus/search/Enter, quick capture by keyboard, Escape, task-inspector selection, sidebar/inspector toggles, keyboard pane resizing, preference retention after reload, light/dark appearance, fixed timer position during scrolling and the 1000×700 minimum desktop layout, including a single-row toolbar and secondary-action menu. A separate display-layout unit test ensures short actual records remain selectable without changing their source timestamps.
+
+Live schedule review exposed a pre-existing millisecond-rounding defect: reservations spanning a break could be rejected or gain a spurious extra second. Calendar-capacity checks and accepted reservations now retain millisecond precision; a focused core regression verifies that a live preview applies without adding another block.
+
+These checks do not qualify every native/compositor interaction. The remaining release gates listed below, including live Zoho, still apply.
+
 ## Delivered behavior
 
 - Separate native Tauri 2 application and SQLite database; no login needed for local tracking.
@@ -15,9 +25,9 @@ Status: **working initial implementation, not a fully qualified first release**.
 
 | Command | Observed result |
 | --- | --- |
-| `pnpm verify` | Formatting, TypeScript/Vite production assets, 2 frontend unit tests, Rust tests and warning-free core Clippy passed. The final Rust run has 22 core scenarios, 3 fake-OZT integration scenarios and 1 generated-contract check. |
-| `pnpm test:e2e` | One multi-step browser workday replay passed against the actual Rust engine and fresh SQLite database (6.6 s including startup). Covers onboarding, start/interrupt/resume/stop/reload, preview/apply/cancel, keyboard move and pointer resize, report snapshot retention, private-context exclusion, project filtering, CSV and backup. |
-| `node scripts/tool.mjs cargo test --release --no-default-features volume_budget -- --ignored --nocapture` | Passed on 10,000 open tasks and 100,000 historical segments; 20 captures, p95 232.34 ms, median 204.65 ms. Day snapshot 27.66 ms; report 143.01 ms. Raw result: `performance.json`. |
+| `pnpm verify` | Formatting, TypeScript/Vite production assets, 4 frontend unit tests, Rust tests and warning-free core Clippy passed. The final Rust run has 23 core scenarios, 3 fake-OZT integration scenarios and 1 generated-contract check. |
+| `pnpm test:e2e` | One multi-step browser workday replay passed against the actual Rust engine and fresh SQLite database (latest Workspace run: 6.5 s including startup). Covers onboarding, start/interrupt/resume/stop/reload, preview/apply/cancel, keyboard move and pointer resize, report snapshot retention, private-context exclusion, project filtering, CSV and backup. |
+| `node scripts/tool.mjs cargo test --release --no-default-features volume_budget -- --ignored --nocapture` | Passed on 10,000 open tasks and 100,000 historical segments; 20 captures, p95 211.87 ms, median 195.53 ms. Day snapshot 25.12 ms; report 140.30 ms. Raw result: `performance.json`. |
 | `pnpm desktop:build` | Native release binary and x86_64 AppImage build successfully. Final checksum is in `release.json`. |
 
 The volume test includes transaction, full forecast, day snapshot and JSON serialization. It does **not** measure WebKit rendering/input latency or establish a universal hardware guarantee. The benchmark intentionally leaves all 10,000 tasks open. Internal immutable history uses shared references; journal writes do not rebuild a full identity map on every capture. Snapshots bound the displayed audit/impact tail while full records remain persisted.
@@ -25,6 +35,10 @@ The volume test includes transaction, full forecast, day snapshot and JSON seria
 Target: Intel Core i7-14700HX, 28 logical CPUs; Linux 7.2.11-1-cachyos x86_64; Node 24.22.0, pnpm 12.14.0, Rust 1.99.1; GTK 3.24.52, WebKitGTK 4.1 2.54.1; bundled SQLite 3.51.3. Rust/SQLite work runs on blocking workers. Native OZT process I/O releases the database mutex; a fake 1.5-second external operation was tested concurrently with a local capture under 250 ms.
 
 ## Native package evidence
+
+The 0.1.1 AppImage also passed an isolated startup smoke check with a private D-Bus session and `.dev-data/native-workspace-smoke/` data/cache directories, alongside the existing development app. Its process remained running and its version-1 SQLite database passed integrity checking with zero real records. The isolated bus emitted desktop-portal/accessibility service warnings; this is not qualification of native focus/window-control behavior. The test process group was terminated afterwards.
+
+A delayed AppImage-runtime fetch during bundling was resolved by caching the official x86_64 runtime, verified against its published SHA-256 (`617aa77314d57c8b8e4fae9c3f0b35af7b30d5529cb69e98f64f92510ed98a46`). The build runner reuses this optional local cache through `LDAI_RUNTIME_FILE`; a repeat bundle completed successfully. TLS verification remained enabled.
 
 The AppImage was launched directly without a development server requirement, with `XDG_DATA_HOME` pointing at a generated `.dev-data/native-smoke/` directory. The main process and WebKit child processes remained running; it created schema version 1 and passed database integrity checking. No real workspace records were written. The test process was stopped afterwards. This establishes a startup smoke check, not native UI acceptance of the full workflow.
 

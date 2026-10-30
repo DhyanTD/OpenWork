@@ -29,3 +29,11 @@ For this CachyOS/Hyprland build, make the supplied AppImage executable if your d
 The normal database is under the app-data folder shown in Settings, usually `~/.local/share/io.dhyantd.openwork/`. Development/browser tests use separate generated databases. Do not treat the example/browser workspace as your native work database.
 
 For an optional Hyprland binding, configure your own executable path in the suggested `open-work --quick-interrupt` command shown in Settings. The running app uses a single-instance guard. The binding and focus behavior still require native qualification; the in-app Interrupt button is always available.
+
+## Workspace controls
+
+Select a sidebar task to inspect its estimate, deadlines, current forecast and recorded impact. Its play button starts actual tracking. Selecting alone never logs time. The timer stays at the bottom when changing views.
+
+Use Ctrl+K for commands and task search, Ctrl+Shift+I for interruption capture, Ctrl+B to show/hide the sidebar and Ctrl+Shift+B for task details. Escape dismisses dialogs. Resize panes with their dividers; the arrow keys also work when a divider has keyboard focus. Pane preferences are remembered on this device. Change the theme in Settings → Appearance.
+
+In the native app, drag the top bar to move the window and use its minimize/maximize/close controls. Closing while tracking offers a choice to keep recording in the background or stop first. Review an unexplained timer gap before choosing Stop and close. Browser previews omit these native window controls.

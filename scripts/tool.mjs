@@ -46,7 +46,16 @@ else if (mode === "browser" || mode === "browser-test") {
     ]);
   }
 } else {
-  if (args[0] === "build") env.XDG_CACHE_HOME ??= resolve(root, ".build-cache");
+  if (["build", "bundle"].includes(args[0])) {
+    env.XDG_CACHE_HOME ??= resolve(root, ".build-cache");
+    const runtime = resolve(env.XDG_CACHE_HOME, "tauri/runtime-x86_64");
+    if (
+      process.platform === "linux" &&
+      process.arch === "x64" &&
+      existsSync(runtime)
+    )
+      env.LDAI_RUNTIME_FILE ??= runtime;
+  }
   code = await run("pnpm", ["exec", "tauri", ...args]);
 }
 process.exit(code);
