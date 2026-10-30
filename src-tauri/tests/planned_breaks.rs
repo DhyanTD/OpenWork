@@ -1,0 +1,473 @@
+use chrono::{TimeZone, Utc};
+use open_work::{actions, model::*, planner, store::Store, timeline};
+
+fn at(hour: u32, minute: u32) -> i64 {
+    Utc.with_ymd_and_hms(2026, 10, 30, hour, minute, 0)
+        .unwrap()
+        .timestamp_millis()
+}
+fn apply(store: &mut Store, action: Action, at: i64) {
+    store
+        .execute_at(&id(), store.state.meta.version, action, at)
+        .unwrap();
+}
+fn setup(running: bool) -> (tempfile::TempDir, Store, Block) {
+    let directory = tempfile::tempdir().unwrap();
+    let mut store = Store::open(directory.path()).unwrap();
+    apply(
+        &mut store,
+        Action::SaveCalendar {
+            calendar: Calendar {
+                timezone: "UTC".into(),
+                accepted: true,
+                ..Calendar::default()
+            },
+        },
+        at(10, 0),
+    );
+    apply(
+        &mut store,
+        Action::CreateProject {
+            name: "Platform".into(),
+            color: "#648ed6".into(),
+        },
+        at(10, 0),
+    );
+    let project = store.state.projects[0].id.clone();
+    apply(
+        &mut store,
+        Action::CreateTask {
+            project_id: project,
+            title: "Feature work".into(),
+            estimate_seconds: 3600,
+            deadline: Some(at(12, 0)),
+            priority: "normal".into(),
+        },
+        at(10, 0),
+    );
+    let task = store.state.tasks[0].clone();
+    let block = Block {
+        id: id(),
+        task_id: task.id.clone(),
+        start: at(11, 0),
+        end: at(12, 0),
+        manual: true,
+        pinned: false,
+    };
+    apply(
+        &mut store,
+        Action::ApplyPlan {
+            blocks: vec![block.clone()],
+            anchor: at(10, 0),
+            reason: "Accepted work slot".into(),
+        },
+        at(10, 0),
+    );
+    if running {
+        apply(
+            &mut store,
+            Action::Start {
+                activity: Activity {
+                    task_id: Some(task.id),
+                    project_id: Some(task.project_id),
+                    title: task.title,
+                    category: "focus".into(),
+                    notes: String::new(),
+                },
+            },
+            at(11, 0),
+        );
+    }
+    (directory, store, block)
+}
+fn pause(mode: &str, minutes: i64) -> TimelineEdit {
+    TimelineEdit::Break {
+        entry: PlannedBreak {
+            id: format!("break-{}", id()),
+            title: "Coffee".into(),
+            break_type: "coffee".into(),
+            preferred_start: at(11, 30),
+            start: at(11, 30),
+            end: at(11, 30) + minutes * 60_000,
+            mode: mode.into(),
+            archived: false,
+        },
+    }
+}
+#[test]
+fn flexible_break_moves_after_ongoing_work_without_splitting_or_deadline_changes() {
+    let (_d, mut store, _) = setup(true);
+    let before = store.state.clone();
+    let active = actions::active(&store.state).unwrap().clone();
+    let edit = pause("after_task", 30);
+    let preview = timeline::preview(&store.state, at(11, 10), &edit).unwrap();
+    assert_eq!(store.state, before);
+    assert!(preview.conflicts.is_empty());
+    assert_eq!(
+        (preview.breaks[0].start, preview.breaks[0].end),
+        (at(12, 0), at(12, 30))
+    );
+    assert_eq!(preview.forecasts[0].finish, Some(at(12, 0)));
+    assert!(preview.deadline_options.is_empty());
+    apply(
+        &mut store,
+        Action::ApplyTimeline {
+            edit,
+            anchor: at(11, 10),
+            extend_deadlines: vec![],
+            reason: "Move coffee after the task".into(),
+        },
+        at(11, 10),
+    );
+    assert_eq!(actions::active(&store.state).unwrap(), &active);
+    assert_eq!(store.state.tasks[0].deadline, Some(at(12, 0)));
+    assert_eq!(store.state.meta.plan.len(), 1);
+    assert_eq!(store.state.meta.plan[0].end, at(12, 0));
+}
+#[test]
+fn keeping_break_time_extends_finish_and_deadline_only_with_explicit_selection() {
+    for extend in [false, true] {
+        let (_d, mut store, _) = setup(true);
+        let edit = pause("at_time", 30);
+        let preview = timeline::preview(&store.state, at(11, 10), &edit).unwrap();
+        assert!(preview.conflicts.is_empty());
+        assert_eq!(preview.forecasts[0].finish, Some(at(12, 30)));
+        assert_eq!(preview.deadline_options.len(), 1);
+        assert_eq!(
+            (
+                preview.deadline_options[0].before,
+                preview.deadline_options[0].after
+            ),
+            (at(12, 0), at(12, 30))
+        );
+        let task_id = store.state.tasks[0].id.clone();
+        let actual = store.state.segments.clone();
+        apply(
+            &mut store,
+            Action::ApplyTimeline {
+                edit,
+                anchor: at(11, 10),
+                extend_deadlines: if extend { vec![task_id] } else { vec![] },
+                reason: "Reviewed coffee break".into(),
+            },
+            at(11, 10),
+        );
+        assert_eq!(
+            store.state.tasks[0].deadline,
+            Some(if extend { at(12, 30) } else { at(12, 0) })
+        );
+        assert_eq!(store.state.tasks[0].original_deadline, Some(at(12, 0)));
+        assert_eq!(store.state.segments, actual);
+        assert_eq!(
+            store
+                .state
+                .meta
+                .plan
+                .iter()
+                .map(|b| b.end - b.start)
+                .sum::<i64>(),
+            50 * 60_000
+        );
+        let audit = store
+            .state
+            .audit
+            .iter()
+            .rev()
+            .find(|a| a.kind == "apply_timeline")
+            .unwrap()
+            .id
+            .clone();
+        apply(&mut store, Action::UndoPlan { audit_id: audit }, at(11, 11));
+        assert!(store.state.breaks.is_empty());
+        assert_eq!(store.state.tasks[0].deadline, Some(at(12, 0)));
+        assert_eq!(store.state.segments, actual);
+    }
+}
+#[test]
+fn resize_can_change_reservation_only_or_revise_remaining_effort_without_double_credit() {
+    for (end, revise, expected_remaining) in [
+        (at(12, 30), false, 3000),
+        (at(12, 30), true, 4800),
+        (at(11, 45), true, 2100),
+    ] {
+        let (_d, mut store, original) = setup(true);
+        let mut block = original.clone();
+        block.end = end;
+        let edit = TimelineEdit::TaskTime {
+            original,
+            block,
+            revise_estimate: revise,
+            split: false,
+        };
+        let preview = timeline::preview(&store.state, at(11, 10), &edit).unwrap();
+        assert!(preview.conflicts.is_empty());
+        assert_eq!(preview.forecasts[0].remaining_seconds, expected_remaining);
+        let actual = store.state.segments.clone();
+        apply(
+            &mut store,
+            Action::ApplyTimeline {
+                edit,
+                anchor: at(11, 10),
+                extend_deadlines: vec![],
+                reason: "Reviewed duration change".into(),
+            },
+            at(11, 10),
+        );
+        assert_eq!(
+            planner::remaining(&store.state.tasks[0], &store.state.segments, at(11, 10)),
+            expected_remaining
+        );
+        assert_eq!(store.state.tasks[0].original_seconds, 3600);
+        assert_eq!(store.state.segments, actual);
+        assert_eq!(
+            planner::remaining(&store.state.tasks[0], &store.state.segments, at(11, 20)),
+            expected_remaining - 600
+        );
+    }
+}
+#[test]
+fn break_edit_and_remove_are_reviewed_and_stale_undo_is_rejected() {
+    let (_d, mut store, _) = setup(false);
+    apply(
+        &mut store,
+        Action::ApplyTimeline {
+            edit: pause("after_task", 20),
+            anchor: at(10, 0),
+            extend_deadlines: vec![],
+            reason: "Coffee".into(),
+        },
+        at(10, 0),
+    );
+    let mut entry = store.state.breaks[0].clone();
+    entry.break_type = "lunch".into();
+    entry.title = "Lunch".into();
+    entry.preferred_start = at(14, 0);
+    entry.start = at(14, 0);
+    entry.end = at(14, 40);
+    let edit = TimelineEdit::Break { entry };
+    let preview = timeline::preview(&store.state, at(10, 0), &edit).unwrap();
+    assert_eq!(
+        (preview.breaks[0].start, preview.breaks[0].end),
+        (at(14, 0), at(14, 40))
+    );
+    apply(
+        &mut store,
+        Action::ApplyTimeline {
+            edit,
+            anchor: at(10, 0),
+            extend_deadlines: vec![],
+            reason: "Changed break type and duration".into(),
+        },
+        at(10, 0),
+    );
+    let audit = store.state.audit.last().unwrap().id.clone();
+    apply(
+        &mut store,
+        Action::CreateProject {
+            name: "New work".into(),
+            color: "#648ed6".into(),
+        },
+        at(10, 1),
+    );
+    let before = store.state.clone();
+    assert!(store
+        .execute_at(
+            &id(),
+            store.state.meta.version,
+            Action::UndoPlan { audit_id: audit },
+            at(10, 1)
+        )
+        .is_err());
+    assert_eq!(store.state, before);
+    let mut archived = store.state.breaks[0].clone();
+    archived.archived = true;
+    apply(
+        &mut store,
+        Action::ApplyTimeline {
+            edit: TimelineEdit::Break { entry: archived },
+            anchor: at(10, 2),
+            extend_deadlines: vec![],
+            reason: "Remove planned lunch".into(),
+        },
+        at(10, 2),
+    );
+    assert!(store.state.breaks[0].archived);
+    assert!(store
+        .state
+        .audit
+        .iter()
+        .any(|a| a.reason == "Changed break type and duration"));
+}
+#[test]
+fn hard_break_cannot_overwrite_pinned_work_or_silently_extend_unreviewed_deadlines() {
+    let (_d, mut store, mut block) = setup(false);
+    block.pinned = true;
+    apply(
+        &mut store,
+        Action::ApplyPlan {
+            blocks: vec![block],
+            anchor: at(10, 0),
+            reason: "Pinned".into(),
+        },
+        at(10, 0),
+    );
+    let edit = pause("at_time", 30);
+    assert!(!timeline::preview(&store.state, at(10, 0), &edit)
+        .unwrap()
+        .conflicts
+        .is_empty());
+    let before = store.state.clone();
+    assert!(store
+        .execute_at(
+            &id(),
+            store.state.meta.version,
+            Action::ApplyTimeline {
+                edit,
+                anchor: at(10, 0),
+                extend_deadlines: vec![],
+                reason: "Must not overwrite a pin".into()
+            },
+            at(10, 0)
+        )
+        .is_err());
+    assert_eq!(store.state, before);
+    let edit = pause("after_task", 20);
+    assert!(store
+        .execute_at(
+            &id(),
+            store.state.meta.version,
+            Action::ApplyTimeline {
+                edit,
+                anchor: at(10, 0),
+                extend_deadlines: vec![store.state.tasks[0].id.clone()],
+                reason: "Not an eligible deadline extension".into()
+            },
+            at(10, 0)
+        )
+        .is_err());
+    assert_eq!(store.state, before);
+}
+
+fn make_v1(directory: &std::path::Path, fail: bool) {
+    let conn = rusqlite::Connection::open(directory.join("open-work.sqlite")).unwrap();
+    conn.execute("DELETE FROM schema_versions WHERE version=2", [])
+        .unwrap();
+    let data: String = conn
+        .query_row("SELECT data FROM metadata WHERE id=1", [], |r| r.get(0))
+        .unwrap();
+    let mut meta: Meta = serde_json::from_str(&data).unwrap();
+    meta.calendar.break_start = 780;
+    meta.calendar.break_end = 840;
+    meta.baseline_calendar = Some(meta.calendar.clone());
+    conn.execute(
+        "UPDATE metadata SET data=?1 WHERE id=1",
+        [serde_json::to_string(&meta).unwrap()],
+    )
+    .unwrap();
+    if fail {
+        conn.execute_batch("CREATE TRIGGER fail_upgrade BEFORE INSERT ON schema_versions WHEN NEW.version=2 BEGIN SELECT RAISE(ABORT,'upgrade rejected'); END;").unwrap();
+    }
+}
+#[test]
+fn v1_upgrade_backs_up_and_preserves_original_records_and_calendar_baseline() {
+    let (directory, store, _) = setup(false);
+    let task = store.state.tasks[0].clone();
+    drop(store);
+    make_v1(directory.path(), false);
+    let mut upgraded = Store::open(directory.path()).unwrap();
+    assert_eq!(upgraded.state.tasks[0], task);
+    assert_eq!(
+        (
+            upgraded.state.meta.calendar.break_start,
+            upgraded.state.meta.calendar.break_end
+        ),
+        (0, 0)
+    );
+    assert_eq!(
+        upgraded
+            .state
+            .meta
+            .baseline_calendar
+            .as_ref()
+            .unwrap()
+            .break_start,
+        780
+    );
+    assert!(!upgraded.state.breaks.is_empty());
+    assert!(upgraded
+        .state
+        .breaks
+        .iter()
+        .all(|b| b.title == "Lunch" && b.mode == "after_task" && b.end - b.start == 3_600_000));
+    assert_eq!(
+        upgraded
+            .conn
+            .query_row("SELECT max(version) FROM schema_versions", [], |r| r
+                .get::<_, i64>(0))
+            .unwrap(),
+        2
+    );
+    let backup = std::fs::read_dir(directory.path().join("backups"))
+        .unwrap()
+        .filter_map(Result::ok)
+        .map(|e| e.path())
+        .find(|p| p.extension().is_some_and(|e| e == "sqlite"))
+        .unwrap();
+    let source = rusqlite::Connection::open(&backup).unwrap();
+    assert_eq!(
+        source
+            .query_row("SELECT max(version) FROM schema_versions", [], |r| r
+                .get::<_, i64>(0))
+            .unwrap(),
+        1
+    );
+    drop(source);
+    assert!(upgraded
+        .handle(Request::Restore {
+            path: backup.to_string_lossy().into()
+        })
+        .error
+        .is_none());
+    assert_eq!(upgraded.state.tasks[0], task);
+    assert!(!upgraded.state.breaks.is_empty());
+    assert_eq!(
+        upgraded
+            .conn
+            .query_row("PRAGMA integrity_check", [], |r| r.get::<_, String>(0))
+            .unwrap(),
+        "ok"
+    );
+}
+#[test]
+fn failed_v1_upgrade_rolls_back_all_breaks_and_metadata() {
+    let (directory, store, _) = setup(false);
+    drop(store);
+    make_v1(directory.path(), true);
+    assert!(Store::open(directory.path()).is_err());
+    let conn = rusqlite::Connection::open(directory.path().join("open-work.sqlite")).unwrap();
+    assert_eq!(
+        conn.query_row("SELECT max(version) FROM schema_versions", [], |r| r
+            .get::<_, i64>(0))
+            .unwrap(),
+        1
+    );
+    assert_eq!(
+        conn.query_row(
+            "SELECT count(*) FROM entities WHERE kind='break'",
+            [],
+            |r| r.get::<_, i64>(0)
+        )
+        .unwrap(),
+        0
+    );
+    let data: String = conn
+        .query_row("SELECT data FROM metadata WHERE id=1", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(
+        serde_json::from_str::<Meta>(&data)
+            .unwrap()
+            .calendar
+            .break_start,
+        780
+    );
+}

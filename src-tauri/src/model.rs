@@ -43,6 +43,43 @@ pub struct CalendarEvent {
     pub archived: bool,
 }
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, TS)]
+pub struct PlannedBreak {
+    pub id: String,
+    pub title: String,
+    pub break_type: String,
+    pub preferred_start: i64,
+    pub start: i64,
+    pub end: i64,
+    pub mode: String,
+    pub archived: bool,
+}
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, TS)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum TimelineEdit {
+    Break {
+        entry: PlannedBreak,
+    },
+    TaskTime {
+        original: Block,
+        block: Block,
+        revise_estimate: bool,
+        split: bool,
+    },
+}
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, TS)]
+pub struct DeadlineOption {
+    pub task_id: String,
+    pub before: i64,
+    pub after: i64,
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TimelineSnapshot {
+    pub plan: Vec<Block>,
+    pub breaks: Vec<PlannedBreak>,
+    pub tasks: Vec<Task>,
+    pub version: u64,
+}
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, TS)]
 pub struct Activity {
     pub task_id: Option<String>,
     pub project_id: Option<String>,
@@ -95,8 +132,8 @@ impl Default for Calendar {
             workdays: vec![1, 2, 3, 4, 5],
             start_minute: 540,
             end_minute: 1080,
-            break_start: 780,
-            break_end: 840,
+            break_start: 0,
+            break_end: 0,
             holidays: vec![],
             version: 0,
         }
@@ -228,6 +265,8 @@ pub struct Workspace {
     pub allocations: Vec<Allocation>,
     #[serde(default)]
     pub events: Vec<CalendarEvent>,
+    #[serde(default)]
+    pub breaks: Vec<PlannedBreak>,
 }
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 pub struct Preview {
@@ -238,6 +277,10 @@ pub struct Preview {
     pub conflicts: Vec<String>,
     pub warnings: Vec<String>,
     pub reason: String,
+    pub breaks: Vec<PlannedBreak>,
+    pub edit: Option<TimelineEdit>,
+    pub task_changes: Vec<Task>,
+    pub deadline_options: Vec<DeadlineOption>,
 }
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 pub struct Snapshot {
@@ -366,6 +409,12 @@ pub enum Action {
         anchor: i64,
         reason: String,
     },
+    ApplyTimeline {
+        edit: TimelineEdit,
+        anchor: i64,
+        extend_deadlines: Vec<String>,
+        reason: String,
+    },
     UndoPlan {
         audit_id: String,
     },
@@ -423,6 +472,9 @@ pub enum Request {
         anchor: i64,
         blocks: Vec<Block>,
         reason: String,
+    },
+    PreviewTimeline {
+        edit: TimelineEdit,
     },
     ScheduleTask {
         task_id: String,
@@ -486,6 +538,9 @@ mod bindings {
             Task::decl(),
             ExternalTask::decl(),
             CalendarEvent::decl(),
+            PlannedBreak::decl(),
+            TimelineEdit::decl(),
+            DeadlineOption::decl(),
             Activity::decl(),
             Segment::decl(),
             Interruption::decl(),

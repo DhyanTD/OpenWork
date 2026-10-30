@@ -48,12 +48,85 @@ impl Store {
             forecast_cache: None,
         };
         store.load()?;
+        store.upgrade_planned_breaks()?;
         if actions::active(&store.state).is_some() {
             let previous = store.state.clone();
             store.state.meta.recovery_required = true;
             store.persist(&previous, None)?;
         }
         Ok(store)
+    }
+    fn upgrade_planned_breaks(&mut self) -> AppResult<()> {
+        let version: i64 =
+            self.conn
+                .query_row("SELECT max(version) FROM schema_versions", [], |r| r.get(0))?;
+        if version == 2 {
+            return Ok(());
+        }
+        let has_metadata: i64 = self
+            .conn
+            .query_row("SELECT count(*) FROM metadata", [], |r| r.get(0))?;
+        if has_metadata > 0 {
+            self.backup()?;
+        }
+        let old_calendar = self.state.meta.calendar.clone();
+        let mut upgraded = self.state.clone();
+        if old_calendar.accepted && old_calendar.break_end > old_calendar.break_start {
+            use chrono::{Datelike, Duration};
+            let zone = planner::zone(&old_calendar)?;
+            let first = planner::date_at(now(), zone);
+            for offset in 0..90 {
+                let date = first + Duration::days(offset);
+                if !old_calendar
+                    .workdays
+                    .contains(&date.weekday().number_from_monday())
+                    || old_calendar.holidays.contains(&date.to_string())
+                {
+                    continue;
+                }
+                let start = planner::local_instant(date, old_calendar.break_start, zone)?;
+                let end = planner::local_instant(date, old_calendar.break_end, zone)?;
+                upgraded.breaks.push(PlannedBreak {
+                    id: format!("break-{}", id()),
+                    title: "Lunch".into(),
+                    break_type: "lunch".into(),
+                    preferred_start: start,
+                    start,
+                    end,
+                    mode: "after_task".into(),
+                    archived: false,
+                });
+            }
+        }
+        upgraded.meta.calendar.break_start = 0;
+        upgraded.meta.calendar.break_end = 0;
+        upgraded.meta.calendar.version += 1;
+        upgraded.meta.version += 1;
+        if has_metadata > 0 {
+            upgraded.audit.push(std::sync::Arc::new(Audit {
+                id: id(), sequence: upgraded.audit.len() as u64 + 1, at: now(), kind: "schema_migration".into(),
+                reason: "Upgraded to visible, movable planned breaks; legacy lunch settings preserved for the next 90 calendar days".into(),
+                before: serde_json::to_string(&old_calendar)?, after: serde_json::to_string(&upgraded.meta.calendar)?,
+            }));
+        }
+        let tx = self.conn.transaction()?;
+        for entry in &upgraded.breaks {
+            tx.execute(
+                "INSERT INTO entities(id,kind,data) VALUES(?1,'break',?2)",
+                params![entry.id, serde_json::to_string(entry)?],
+            )?;
+        }
+        if let Some(entry) = upgraded.audit.last().filter(|_| has_metadata > 0) {
+            tx.execute(
+                "INSERT INTO entities(id,kind,data) VALUES(?1,'audit',?2)",
+                params![entry.id, serde_json::to_string(entry)?],
+            )?;
+        }
+        tx.execute("INSERT INTO metadata(id,data) VALUES(1,?1) ON CONFLICT(id) DO UPDATE SET data=excluded.data", [serde_json::to_string(&upgraded.meta)?])?;
+        tx.execute_batch(include_str!("../migrations/002-planned-breaks.sql"))?;
+        tx.commit()?;
+        self.state = upgraded;
+        Ok(())
     }
     fn load(&mut self) -> AppResult<()> {
         self.forecast_cache = None;
@@ -75,6 +148,7 @@ impl Store {
                 "connection" => self.state.connections.push(serde_json::from_str(&data)?),
                 "allocation" => self.state.allocations.push(serde_json::from_str(&data)?),
                 "event" => self.state.events.push(serde_json::from_str(&data)?),
+                "break" => self.state.breaks.push(serde_json::from_str(&data)?),
                 _ => return Err(AppError::new("persistence", "Unsupported stored entity")),
             }
         }
@@ -124,6 +198,7 @@ impl Store {
         save!(connections, "connection", |_| None, |_| None);
         save!(allocations, "allocation", |_| None, |_| None);
         save!(events, "event", |_| None, |_| None);
+        save!(breaks, "break", |_| None, |_| None);
         tx.execute("INSERT INTO metadata(id,data) VALUES(1,?1) ON CONFLICT(id) DO UPDATE SET data=excluded.data",[serde_json::to_string(&self.state.meta)?])?;
         if let Some((id, hash, response)) = receipt {
             tx.execute(
@@ -240,7 +315,7 @@ impl Store {
         std::fs::write(
             path.with_extension("manifest.json"),
             serde_json::to_vec_pretty(
-                &serde_json::json!({"format":1,"checksum":checksum,"schema":1,"created_at":now(),"credentials_included":false}),
+                &serde_json::json!({"format":1,"checksum":checksum,"schema":self.conn.query_row("SELECT max(version) FROM schema_versions", [], |r| r.get::<_, i64>(0))?,"created_at":now(),"credentials_included":false}),
             )?,
         )?;
         Ok(path.to_string_lossy().into())
@@ -275,6 +350,7 @@ impl Store {
         backup.run_to_completion(100, std::time::Duration::from_millis(10), None)?;
         drop(backup);
         self.load()?;
+        self.upgrade_planned_breaks()?;
         let old = self.state.clone();
         self.state.meta.recovery_required = actions::active(&self.state).is_some();
         for allocation in &mut self.state.allocations {
@@ -342,6 +418,9 @@ impl Store {
                 blocks,
                 reason,
             } => reply.preview = Some(planner::preview(&self.state, anchor, &blocks, &reason)?),
+            Request::PreviewTimeline { edit } => {
+                reply.preview = Some(crate::timeline::preview(&self.state, at, &edit)?);
+            }
             Request::ScheduleTask { task_id, start } => {
                 reply.preview = Some(planner::schedule_task(&self.state, at, &task_id, start)?);
             }
@@ -448,7 +527,7 @@ fn check_schema(conn: &SqlConnection) -> AppResult<()> {
             [],
             |r| r.get(0),
         )?;
-        if version != 1 {
+        if ![1, 2].contains(&version) {
             return Err(AppError::new(
                 "schema_version",
                 "This database belongs to an unsupported schema version. It has been preserved.",

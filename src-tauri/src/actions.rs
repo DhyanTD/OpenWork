@@ -1,4 +1,4 @@
-use crate::{model::*, planner};
+use crate::{model::*, planner, timeline};
 use chrono::{Duration, TimeZone};
 use std::sync::Arc;
 
@@ -122,6 +122,7 @@ fn label(action: &Action) -> (String, String) {
         | Action::Manual { reason, .. }
         | Action::CorrectSegment { reason, .. }
         | Action::ApplyPlan { reason, .. }
+        | Action::ApplyTimeline { reason, .. }
         | Action::SaveEvent { reason, .. }
         | Action::EditInterruption { reason, .. }
         | Action::Reconcile { reason, .. }
@@ -132,7 +133,29 @@ fn label(action: &Action) -> (String, String) {
 }
 pub fn apply(state: &mut Workspace, action: Action, at: i64) -> AppResult<Option<Preview>> {
     let (kind, reason) = label(&action);
+    let changed_tasks: Vec<String> = match &action {
+        Action::ApplyTimeline {
+            edit,
+            extend_deadlines,
+            ..
+        } => {
+            let mut ids = extend_deadlines.clone();
+            if let TimelineEdit::TaskTime {
+                block,
+                revise_estimate: true,
+                ..
+            } = edit
+            {
+                ids.push(block.task_id.clone());
+            }
+            ids
+        }
+        _ => vec![],
+    };
     let before = match &action {
+        Action::ApplyPlan { .. } | Action::ApplyTimeline { .. } => {
+            serde_json::to_string(&timeline::snapshot(state, &changed_tasks))?
+        }
         Action::SaveCalendar { .. } => serde_json::to_string(&state.meta.calendar)?,
         Action::SaveEvent { .. } => serde_json::to_string(&state.events)?,
         Action::EditInterruption { .. } => serde_json::to_string(&state.interruptions)?,
@@ -582,9 +605,10 @@ pub fn apply(state: &mut Workspace, action: Action, at: i64) -> AppResult<Option
             planner::zone(&calendar)?;
             if calendar.start_minute >= calendar.end_minute
                 || calendar.end_minute > 1440
-                || calendar.break_start < calendar.start_minute
-                || calendar.break_end > calendar.end_minute
-                || calendar.break_start > calendar.break_end
+                || (calendar.break_end != calendar.break_start
+                    && (calendar.break_start < calendar.start_minute
+                        || calendar.break_end > calendar.end_minute
+                        || calendar.break_start > calendar.break_end))
                 || calendar.workdays.iter().any(|d| *d < 1 || *d > 7)
             {
                 return Err(AppError::new(
@@ -613,6 +637,53 @@ pub fn apply(state: &mut Workspace, action: Action, at: i64) -> AppResult<Option
                 ));
             }
             state.meta.plan = proposed.blocks;
+            state.breaks = proposed.breaks;
+            if state.meta.baseline.is_empty() {
+                state.meta.baseline_blocks = state.meta.plan.clone();
+                state.meta.baseline = proposed.forecasts;
+                state.meta.baseline_calendar = Some(state.meta.calendar.clone());
+            }
+        }
+        Action::ApplyTimeline {
+            edit,
+            anchor,
+            extend_deadlines,
+            reason,
+        } => {
+            text(&reason, "Schedule reason")?;
+            let proposed = timeline::preview(state, anchor, &edit)?;
+            if !proposed.conflicts.is_empty() {
+                return Err(AppError::new(
+                    "schedule_conflict",
+                    proposed.conflicts.join(". "),
+                ));
+            }
+            for task in &proposed.task_changes {
+                if let Some(current) = state.tasks.iter_mut().find(|t| t.id == task.id) {
+                    *current = task.clone();
+                }
+            }
+            for task_id in extend_deadlines {
+                let option = proposed
+                    .deadline_options
+                    .iter()
+                    .find(|o| o.task_id == task_id)
+                    .ok_or_else(|| {
+                        AppError::new(
+                            "validation",
+                            "Only the reviewed deadline extensions can be applied",
+                        )
+                    })?;
+                let task = state
+                    .tasks
+                    .iter_mut()
+                    .find(|t| t.id == task_id)
+                    .ok_or_else(|| AppError::new("validation", "Task no longer exists"))?;
+                task.deadline = Some(option.after);
+                task.version += 1;
+            }
+            state.meta.plan = proposed.blocks;
+            state.breaks = proposed.breaks;
             if state.meta.baseline.is_empty() {
                 state.meta.baseline_blocks = state.meta.plan.clone();
                 state.meta.baseline = proposed.forecasts;
@@ -623,9 +694,26 @@ pub fn apply(state: &mut Workspace, action: Action, at: i64) -> AppResult<Option
             let old = state
                 .audit
                 .iter()
-                .find(|a| a.id == audit_id && a.kind == "apply_plan")
+                .find(|a| {
+                    a.id == audit_id && ["apply_plan", "apply_timeline"].contains(&a.kind.as_str())
+                })
                 .ok_or_else(|| AppError::new("validation", "Schedule revision not found"))?;
-            state.meta.plan = serde_json::from_str(&old.before)?;
+            if let Ok(snapshot) = serde_json::from_str::<TimelineSnapshot>(&old.before) {
+                let after: TimelineSnapshot = serde_json::from_str(&old.after)?;
+                if after.version != state.meta.version {
+                    return Err(AppError::new("stale_version", "This plan changed again. Review a new change instead of undoing over newer work."));
+                }
+                state.meta.plan = snapshot.plan;
+                state.breaks = snapshot.breaks;
+                for mut previous in snapshot.tasks {
+                    if let Some(task) = state.tasks.iter_mut().find(|t| t.id == previous.id) {
+                        previous.version = task.version + 1;
+                        *task = previous;
+                    }
+                }
+            } else {
+                state.meta.plan = serde_json::from_str(&old.before)?;
+            }
         }
         Action::SaveReport { mut report } => {
             report.id = id();
@@ -799,7 +887,10 @@ pub fn apply(state: &mut Workspace, action: Action, at: i64) -> AppResult<Option
             "edit_interruption" => serde_json::to_string(&state.interruptions)?,
             "save_calendar" => serde_json::to_string(&state.meta.calendar)?,
             "save_event" => serde_json::to_string(&state.events)?,
-            "apply_plan" | "undo_plan" | "demo" => serde_json::to_string(&state.meta.plan)?,
+            "apply_plan" | "apply_timeline" => {
+                serde_json::to_string(&timeline::snapshot(state, &changed_tasks))?
+            }
+            "undo_plan" | "demo" => serde_json::to_string(&state.meta.plan)?,
             _ => action_detail,
         },
     }));

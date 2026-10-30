@@ -111,7 +111,7 @@ pub fn remaining(task: &Task, segments: &[std::sync::Arc<Segment>], at: i64) -> 
         .sum::<i64>();
     (task.estimate_seconds - spent).max(0)
 }
-fn subtract(windows: Vec<(i64, i64)>, occupied: &[(i64, i64)]) -> Vec<(i64, i64)> {
+pub(crate) fn subtract(windows: Vec<(i64, i64)>, occupied: &[(i64, i64)]) -> Vec<(i64, i64)> {
     let mut free = windows;
     for &(a, b) in occupied {
         free = free
@@ -212,6 +212,13 @@ pub fn schedule_task(state: &Workspace, at: i64, task_id: &str, start: i64) -> A
             .filter(|e| !e.archived)
             .map(|e| (e.start, e.end)),
     );
+    occupied.extend(
+        state
+            .breaks
+            .iter()
+            .filter(|b| !b.archived && b.mode == "at_time")
+            .map(|b| (b.start, b.end)),
+    );
     occupied.push((at, interruption_end(state, at)));
     let free = subtract(windows(&state.meta.calendar, start, 90)?, &occupied);
     if free.first().map(|w| w.0) != Some(start) {
@@ -264,34 +271,87 @@ fn schedule(
         .filter(|e| !e.archived && e.end > anchor)
         .map(|e| (e.start.max(anchor), e.end))
         .collect();
-    let mut blocks = vec![];
-    let busy_end = interruption_end(state, anchor);
-    for block in placements.iter().filter(|b| b.end > anchor) {
-        let mut shifted = block.clone();
-        if !block.pinned && block.start < busy_end && block.end > anchor {
-            shifted.start = busy_end;
-            shifted.end = busy_end + (block.end - block.start);
+    let break_ranges: Vec<_> = state
+        .breaks
+        .iter()
+        .filter(|b| !b.archived && b.end > anchor)
+        .map(|b| (b.start.max(anchor), b.end))
+        .collect();
+    for (index, entry) in state
+        .breaks
+        .iter()
+        .filter(|b| !b.archived && b.end > anchor)
+        .enumerate()
+    {
+        if occupied
+            .iter()
+            .any(|(s, e)| entry.start < *e && entry.end > *s)
+        {
+            conflicts.push(format!("{} overlaps a fixed event", entry.title));
         }
-        let block = &shifted;
+        if state
+            .breaks
+            .iter()
+            .filter(|b| !b.archived && b.end > anchor)
+            .take(index)
+            .any(|b| entry.start < b.end && entry.end > b.start)
+        {
+            conflicts.push("Planned breaks overlap".into());
+        }
+    }
+    let mut blocks = vec![];
+    let mut earliest: std::collections::HashMap<String, i64> = std::collections::HashMap::new();
+    let busy_end = interruption_end(state, anchor);
+    for original in placements.iter().filter(|b| b.end > anchor) {
+        let mut block = original.clone();
+        block.start = block.start.max(anchor);
+        if !block.pinned && block.start < busy_end {
+            let duration = block.end - block.start;
+            block.start = busy_end;
+            block.end = busy_end + duration;
+        }
         if block.end <= block.start || !state.tasks.iter().any(|t| t.id == block.task_id) {
             return Err(AppError::new("validation", "Invalid planned block"));
         }
-        if block.start < anchor {
-            continue;
-        }
+        earliest
+            .entry(block.task_id.clone())
+            .and_modify(|s| *s = (*s).min(block.start))
+            .or_insert(block.start);
         if occupied
             .iter()
             .any(|(s, e)| block.start < *e && block.end > *s)
         {
             conflicts.push("Planned reservations overlap".into());
         }
-        let capacity = working_millis(&state.meta.calendar, block.start, block.end);
-        if capacity < block.end - block.start {
+        if working_millis(&state.meta.calendar, block.start, block.end) < block.end - block.start {
             conflicts.push("A reservation falls outside working hours".into());
         }
-        occupied.push((block.start, block.end));
-        blocks.push(block.clone());
+        let ranges = if block.pinned {
+            if break_ranges
+                .iter()
+                .any(|(s, e)| block.start < *e && block.end > *s)
+            {
+                conflicts.push(
+                    "A break overlaps pinned work; move the break or explicitly unpin the task"
+                        .into(),
+                );
+            }
+            vec![(block.start, block.end)]
+        } else {
+            subtract(vec![(block.start, block.end)], &break_ranges)
+        };
+        for (index, (start, end)) in ranges.into_iter().enumerate() {
+            let mut part = block.clone();
+            if start != block.start || end != block.end {
+                part.id = format!("{}-part-{index}", block.id);
+            }
+            part.start = start;
+            part.end = end;
+            occupied.push((start, end));
+            blocks.push(part);
+        }
     }
+    occupied.extend(break_ranges);
     if let Some(active) = state
         .segments
         .iter()
@@ -374,23 +434,32 @@ fn schedule(
             ));
         }
         let mut next_free = vec![];
+        let floor = earliest.get(&task.id).copied().unwrap_or(anchor);
         for (s, e) in free {
-            let used = (e - s).min(need);
+            if e <= floor {
+                next_free.push((s, e));
+                continue;
+            }
+            let begin = s.max(floor);
+            if begin > s {
+                next_free.push((s, begin));
+            }
+            let used = (e - begin).min(need);
             if used > 0 {
                 let new_block = Block {
-                    id: format!("{}-{s}", task.id),
+                    id: format!("{}-{begin}", task.id),
                     task_id: task.id.clone(),
-                    start: s,
-                    end: s + used,
+                    start: begin,
+                    end: begin + used,
                     pinned: false,
-                    manual: false,
+                    manual: earliest.contains_key(&task.id),
                 };
                 task_blocks.push(new_block.clone());
                 blocks.push(new_block);
                 need -= used;
             }
-            if s + used < e {
-                next_free.push((s + used, e));
+            if begin + used < e {
+                next_free.push((begin + used, e));
             }
         }
         free = next_free;
@@ -451,6 +520,10 @@ fn schedule(
         conflicts,
         warnings,
         reason: reason.into(),
+        breaks: state.breaks.clone(),
+        edit: None,
+        task_changes: vec![],
+        deadline_options: vec![],
     })
 }
 
@@ -464,7 +537,7 @@ pub fn current(state: &Workspace, at: i64, reason: &str) -> AppResult<Preview> {
         .collect();
     preview(state, at, &placements, reason)
 }
-pub fn preview(
+fn evaluate(
     state: &Workspace,
     anchor: i64,
     placements: &[Block],
@@ -505,5 +578,92 @@ pub fn preview(
             }
         }
     }
+    Ok(result)
+}
+
+pub fn preview(
+    state: &Workspace,
+    anchor: i64,
+    placements: &[Block],
+    reason: &str,
+) -> AppResult<Preview> {
+    if !state
+        .breaks
+        .iter()
+        .any(|b| !b.archived && b.mode == "after_task" && b.end > anchor)
+    {
+        return evaluate(state, anchor, placements, reason);
+    }
+    let mut draft = state.clone();
+    draft
+        .breaks
+        .retain(|b| b.archived || b.mode == "at_time" || b.end <= anchor);
+    let task_plan = evaluate(&draft, anchor, placements, reason)?;
+    let mut effective = state.clone();
+    let mut order: Vec<_> = (0..effective.breaks.len()).collect();
+    order.sort_by_key(|i| {
+        (
+            effective.breaks[*i].preferred_start,
+            effective.breaks[*i].id.clone(),
+        )
+    });
+    let mut busy: Vec<_> = effective
+        .events
+        .iter()
+        .filter(|e| !e.archived)
+        .map(|e| (e.start, e.end))
+        .collect();
+    busy.extend(
+        placements
+            .iter()
+            .filter(|b| b.pinned)
+            .map(|b| (b.start, b.end)),
+    );
+    busy.extend(
+        effective
+            .breaks
+            .iter()
+            .filter(|b| !b.archived && (b.mode == "at_time" || b.end <= anchor))
+            .map(|b| (b.start, b.end)),
+    );
+    let mut moved = vec![];
+    for index in order {
+        let entry = &mut effective.breaks[index];
+        if entry.archived || entry.mode != "after_task" || entry.end <= anchor {
+            continue;
+        }
+        let duration = entry.end - entry.start;
+        let mut start = entry.preferred_start.max(anchor);
+        if let Some(block) = task_plan
+            .blocks
+            .iter()
+            .find(|b| b.start <= start && b.end > start)
+        {
+            start = block.end;
+        }
+        for _ in 0..=busy.len() {
+            if let Some(end) = busy
+                .iter()
+                .filter(|(s, e)| start < *e && start + duration > *s)
+                .map(|(_, e)| *e)
+                .max()
+            {
+                start = end;
+            } else {
+                break;
+            }
+        }
+        entry.start = start;
+        entry.end = start + duration;
+        if start != entry.preferred_start {
+            moved.push(format!(
+                "{} moves after overlapping work; its duration is unchanged",
+                entry.title
+            ));
+        }
+        busy.push((entry.start, entry.end));
+    }
+    let mut result = evaluate(&effective, anchor, placements, reason)?;
+    result.warnings.extend(moved);
     Ok(result)
 }

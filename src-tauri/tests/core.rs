@@ -179,6 +179,8 @@ fn setup() -> (tempfile::TempDir, Store, String) {
     let calendar = Calendar {
         timezone: "UTC".into(),
         accepted: true,
+        break_start: 780,
+        break_end: 840,
         ..Calendar::default()
     };
     apply(&mut s, Action::SaveCalendar { calendar }, time(8, 0));

@@ -1,0 +1,169 @@
+use crate::{model::*, planner};
+
+pub fn snapshot(state: &Workspace, task_ids: &[String]) -> TimelineSnapshot {
+    TimelineSnapshot {
+        plan: state.meta.plan.clone(),
+        breaks: state.breaks.clone(),
+        tasks: state
+            .tasks
+            .iter()
+            .filter(|t| task_ids.contains(&t.id))
+            .cloned()
+            .collect(),
+        version: state.meta.version,
+    }
+}
+
+pub fn preview(state: &Workspace, at: i64, edit: &TimelineEdit) -> AppResult<Preview> {
+    if state.meta.recovery_required {
+        return Err(AppError::new(
+            "recovery_required",
+            "Review the timer gap before changing the plan",
+        ));
+    }
+    let before = planner::current(state, at, "Before timeline change")?;
+    let mut candidate = state.clone();
+    let mut placements: Vec<_> = state
+        .meta
+        .plan
+        .iter()
+        .filter(|b| b.manual || b.pinned)
+        .cloned()
+        .collect();
+    let mut task_changes = vec![];
+    match edit {
+        TimelineEdit::Break { entry } => {
+            text(&entry.title, "Break label")?;
+            if !entry.id.starts_with("break-")
+                || uuid::Uuid::parse_str(&entry.id[6..]).is_err()
+                || !["coffee", "lunch", "short", "custom"].contains(&entry.break_type.as_str())
+                || !["after_task", "at_time"].contains(&entry.mode.as_str())
+                || entry.end.saturating_sub(entry.start) <= 0
+                || entry.end.saturating_sub(entry.start) > 8 * 3_600_000
+                || (!entry.archived
+                    && (entry.start < at || entry.start > at.saturating_add(90 * 86_400_000)))
+            {
+                return Err(AppError::new(
+                    "validation",
+                    "Use a future break of up to eight hours within the planning horizon",
+                ));
+            }
+            if let Some(previous) = candidate.breaks.iter_mut().find(|b| b.id == entry.id) {
+                *previous = entry.clone();
+            } else {
+                candidate.breaks.push(entry.clone());
+            }
+        }
+        TimelineEdit::TaskTime {
+            original,
+            block,
+            revise_estimate,
+            split,
+        } => {
+            let task = candidate
+                .tasks
+                .iter_mut()
+                .find(|t| t.id == block.task_id && t.status != "done")
+                .ok_or_else(|| AppError::new("validation", "Choose an open task"))?;
+            if original.id != block.id
+                || original.task_id != block.task_id
+                || original.end <= original.start
+                || (!state.meta.plan.is_empty() && !state.meta.plan.iter().any(|b| b == original))
+            {
+                return Err(AppError::new(
+                    "stale_version",
+                    "The planned block changed. Refresh and try again.",
+                ));
+            }
+            if block.end <= block.start
+                || block.end <= at
+                || (block.start < at && block.start != original.start)
+            {
+                return Err(AppError::new(
+                    "validation",
+                    "Adjust future time; recorded work cannot be moved here",
+                ));
+            }
+            if original.pinned
+                && block.pinned
+                && (original.start != block.start || original.end != block.end)
+            {
+                return Err(AppError::new(
+                    "schedule_conflict",
+                    "Unpin the reservation before changing its time",
+                ));
+            }
+            if *revise_estimate {
+                let delta = ((block.end - block.start) - (original.end - original.start)) / 1000;
+                let left = planner::remaining(task, &state.segments, at);
+                let next = left + delta;
+                if !(0..=31_536_000).contains(&next) {
+                    return Err(AppError::new(
+                        "validation",
+                        "The change must leave a valid remaining effort estimate",
+                    ));
+                }
+                for high in [false, true] {
+                    let old = if high {
+                        task.high_seconds
+                    } else {
+                        task.low_seconds
+                    };
+                    if let Some(old) = old {
+                        let mut scenario = task.clone();
+                        scenario.estimate_seconds = old;
+                        let value =
+                            (planner::remaining(&scenario, &state.segments, at) + delta).max(0);
+                        if high {
+                            task.high_seconds = Some(value.max(next));
+                        } else {
+                            task.low_seconds = Some(value.min(next));
+                        }
+                    }
+                }
+                task.estimate_seconds = next;
+                task.estimate_at = at;
+                task.version += 1;
+                task_changes.push(task.clone());
+            }
+            placements.retain(|b| b.id != original.id);
+            let mut changed = block.clone();
+            changed.manual = true;
+            if *split {
+                let middle = changed.start + (changed.end - changed.start) / 2;
+                let mut second = changed.clone();
+                second.id = id();
+                second.start = middle;
+                changed.id = id();
+                changed.end = middle;
+                placements.push(changed);
+                placements.push(second);
+            } else {
+                placements.push(changed);
+            }
+        }
+    }
+    let mut result = planner::preview(&candidate, at, &placements, "Reviewed timeline change")?;
+    result.edit = Some(edit.clone());
+    result.task_changes = task_changes;
+    for forecast in &result.forecasts {
+        let task = state.tasks.iter().find(|t| t.id == forecast.task_id);
+        let previous = before
+            .forecasts
+            .iter()
+            .find(|f| f.task_id == forecast.task_id)
+            .and_then(|f| f.finish);
+        if let (Some(task), Some(finish), Some(previous)) = (task, forecast.finish, previous) {
+            if let Some(deadline) = task.deadline {
+                if finish > deadline && finish > previous {
+                    result.deadline_options.push(DeadlineOption {
+                        task_id: task.id.clone(),
+                        before: deadline,
+                        after: finish,
+                    });
+                }
+            }
+        }
+    }
+    Ok(result)
+}

@@ -6,3 +6,5 @@ pub mod model;
 pub mod planner;
 pub mod reports;
 pub mod store;
+
+pub mod timeline;

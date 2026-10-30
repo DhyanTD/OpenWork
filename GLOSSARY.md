@@ -75,3 +75,15 @@ _Avoid_: Synced when only queued
 **Uncertain submission**:
 A submission whose external effect cannot yet be confirmed. Repeating it can create a duplicate.
 _Avoid_: Failed when failure has not been established
+
+**Planned break**:
+A reserved pause in the work plan, such as lunch or coffee, with a chosen time and duration. It is separate from recorded break activity.
+_Avoid_: Time log, fixed lunch window
+
+**Break type**:
+The named purpose of a planned break, such as lunch, coffee or a custom pause. Each break can have its own duration.
+_Avoid_: Task category
+
+**Break overlap choice**:
+The decision to move a planned break after overlapping work or keep its time and move the remaining work later. It does not by itself change an agreed deadline.
+_Avoid_: Automatic deadline extension
