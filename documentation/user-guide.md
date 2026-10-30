@@ -69,4 +69,12 @@ Drag a future break chip to move it. Use its bottom handle to extend or shorten 
 
 Task blocks support the same resize limit and exact duration editing, including while the task timer is running or its reservation has overrun. Future blocks can be moved; resizing a started block changes its end. Unpin pinned reservations before adjusting them. Shrinking a reservation alone does not reduce remaining effort: the planner still finds room for that effort. Use the effort checkbox to revise both. Actual records stay unchanged.
 
+## Adjust task time directly in either lane
+
+The bottom grip is visible on Planned and Actual task blocks, including short blocks and the compact week view. Drag it vertically to change duration. Planned changes still open the schedule review; their end cannot be before now.
+
+For a completed Actual record, drag the bottom grip to extend or shorten it, or drag the body to move the whole interval while keeping its duration. Enter/double-click or click the grip for exact times. Arrow keys move by five minutes; Shift+arrow resizes. Actual records cannot extend into the future. A correction review shows recorded and proposed times, requires a reason and saves only when you choose **Save correction**. Cancel keeps the record unchanged. Overlaps or a concurrent workspace edit reject the correction. The original record remains in history; reports and remaining effort recalculate from the corrected record. Accepted reservations and original commitments stay separate. Any affected time-log allocations require review before further submission.
+
+For a running task, the Actual grip adjusts that task's **planned end** while its actual elapsed time continues recording. During the drag, a dashed line says **Planned end**; review and Apply to change the reservation. Shift+arrow adjusts the existing planned end by five minutes. If the task has no accepted reservation, click the grip to schedule it first. Stop recording before correcting the completed actual record. The live grip does not create future actual work.
+
 Upgrading from schema 1 creates a consistent backup before converting the previous lunch setting into visible movable breaks on working days for the next 90 calendar days. There is no hidden recurring lunch gap after upgrade. Future breaks beyond those dates can be added directly in the timeline. Break edits and removals are retained in local audit history. Undo is available only while no newer workspace change would be overwritten.

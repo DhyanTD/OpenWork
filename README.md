@@ -67,3 +67,7 @@ Schema 1 workspaces receive a consistent backup before upgrading to schema 2; le
 ## Resize after starting (0.1.5)
 
 Drag the bottom handle of a started break or task to extend or shorten its reserved time. The end stops at the current time rounded up to the next minute. Started flexible breaks keep their accepted start, and the clock is checked again on Apply. Recorded work, estimates and commitments retain their existing review rules. No database migration is needed.
+
+## Task handles in Planned and Actual (0.1.6)
+
+Task blocks have visible duration grips in both timeline lanes and the compact week view. Drag closed Actual records to move or resize them, then review and save a correction with a reason. Original records remain in history and overlapping/stale changes are rejected. A live task's Actual grip adjusts its planned end while the timer continues recording. See [the task-time controls](documentation/user-guide.md#adjust-task-time-directly-in-either-lane).
