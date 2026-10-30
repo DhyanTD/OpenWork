@@ -2,9 +2,9 @@
 
 ## Plan a day
 
-Review your timezone, working days, hours, break and holidays in Settings. Create a project and tasks with remaining effort and an agreed deadline. An example workspace is available only while the database is empty.
+Review your timezone, working days, hours and holidays in Settings. Create a project and tasks with remaining effort and an agreed deadline. An example workspace is available only while the database is empty.
 
-Use **Review schedule**, inspect the revised finish times, then **Apply schedule**. Original deadlines and the first accepted plan stay available. Drag future blocks to move them, use the bottom handle to reserve more/less time, or press Enter to use date/time fields and split a block. Arrow keys move five minutes; Shift+arrow resizes. Review and apply every proposal. Resize reserves capacity; use the task editor to revise the actual effort estimate.
+Use **Review schedule**, inspect the revised finish times, then **Apply schedule**. Original deadlines and the first accepted plan stay available. Drag future blocks to move them, use the bottom handle to reserve more/less time, or press Enter to use date/time fields and split a block. Arrow keys move five minutes; Shift+arrow resizes. Review and apply every proposal. Resize changes reserved capacity by default. In the review, select **Also change remaining effort** when the extra or reduced time is a revised effort estimate.
 
 Fixed events reserve calendar space without logging work. Planning is bounded to a 90-day horizon and explains conflicts rather than inventing an achievable finish.
 
@@ -55,6 +55,18 @@ To work on a task at November 2, 11:00:
 3. Choose **Preview schedule**, review affected reservations and due dates, then **Apply schedule**.
 4. The day view opens November 2 with the task in Planned. For 30 minutes of remaining work, its scheduled block is 11:00–11:30 and its forecast finish is 11:30, provided that time is available.
 
-A start inside a break, fixed event or another manual/pinned reservation must be changed. Longer work automatically splits around subsequent unavailable time. Unpin a task's existing pinned reservations explicitly before rescheduling it. Scheduling records no actual work; use Start task when you begin.
+A start inside a fixed-time break, fixed event or another manual/pinned reservation must be changed. Longer work automatically splits around subsequent unavailable time. Unpin a task's existing pinned reservations explicitly before rescheduling it. Scheduling records no actual work; use Start task when you begin.
 
 If you previously entered the intended start in Due by, clear or revise that value under Edit task with a reason. A task starting at 11:00 cannot also finish by 11:00 with 30 minutes remaining, so the app will correctly flag that deadline until you revise it. Original commitment history remains preserved.
+
+## Add and adjust breaks
+
+Use the chips above the day timeline: **Coffee 20m**, **Lunch 40m**, **Short break 10m**, or **Custom break**. Choose a time, label and duration, then preview. Breaks appear in their own labelled lane beside Planned and Actual. They reserve time; they do not start or stop a timer.
+
+The default is **Move break after the task**. For work scheduled 11:00–12:00 and a 30-minute break requested at 11:30, the preview places the break at 12:00–12:30 and keeps the task continuous. Choose **Keep break time; move remaining work later** if the break must remain at 11:30. The task then continues after the break and its forecast finish moves to 12:30. The review asks whether to extend an affected agreed deadline; leave it unchecked to preserve the current due date. Original deadlines always remain in history.
+
+Drag a future break chip or use its bottom handle to change duration. Enter or double-click opens exact time, duration, type, label and removal controls. Arrow keys move five minutes; Shift+arrow changes duration. All changes require preview and Apply. Pinned work and fixed events produce conflicts for fixed-time breaks; move the break or explicitly revise the conflicting reservation.
+
+Task blocks support the same drag, resize and exact duration editing. You may resize the remaining future portion of ongoing work without moving its recorded past. Shrinking a reservation alone does not reduce remaining effort: the planner still finds room for that effort. Use the effort checkbox to revise both. Actual records stay unchanged.
+
+Upgrading from schema 1 creates a consistent backup before converting the previous lunch setting into visible movable breaks on working days for the next 90 calendar days. There is no hidden recurring lunch gap after upgrade. Future breaks beyond those dates can be added directly in the timeline. Break edits and removals are retained in local audit history. Undo is available only while no newer workspace change would be overwritten.

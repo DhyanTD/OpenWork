@@ -114,10 +114,19 @@ Bundling initially timed out downloading official Tauri tools. Retrying the same
 1. Add the fault-injection, ledger and process-output fixtures identified above; close acceptance gaps without relaxing expected results.
 2. Complete the native Hyprland/offline/suspend/multi-monitor replay and compare actual totals, commitments and signed impacts.
 3. Perform the separate user-driven OZT device login and one reviewed low-risk remote batch. Until then, label OZT integration experimental and fixture-tested.
-4. Introduce a new numbered migration only when schema version 2 is needed; the current fresh schema is version 1 and rejects incompatible future versions.
+4. Keep schema 2 upgrades and recovery qualified as changes continue; incompatible future schemas remain rejected and preserved.
 
 There is no automatic scheduled backup policy yet; use Settings to create explicit snapshots. The current audit/impact view is limited to the latest 200 entries and task search to 100 matches; JSON export retains complete history. The first implementation provides local history, not tamper-proof evidence. No direct Zoho connector, colleague account system or additional platform qualification is included.
 
 ## OZT preservation
 
 Read-only recheck after implementation: source HEAD remains `cd57dbe55d1e7931ec66d6afcdb117116014cf29`. Its working tree still contains the same pre-existing `AGENTS.md` type change and `AGENTS.md.bak.20261029-233456` untracked file. No OZT executable or normal profile was used by tests; fixtures use private temporary directories. OZT code and its normal configuration/timer/queue were not modified.
+
+
+## Movable breaks and duration editing — 0.1.4
+
+Seven focused Rust scenarios verify default move-after-task behavior during an active task, fixed-time break splitting with opt-in deadline extensions, extension/contraction with estimate checkpoints, audited break edit/removal and safe undo, pinned conflicts, schema 1 backup/restore/upgrade preservation, and injected upgrade rollback. Original commitments and actual records are unchanged by planning.
+
+The browser workflow adds and cancels breaks, verifies Coffee 20m and Lunch 40m defaults, applies both overlap choices, declines and accepts deadline extensions, edits and removes chips, extends/contracts task effort, and uses pointer resize/drag and keyboard movement. Minimum-width layout is checked separately. This is browser evidence against the real Rust store in a private fixture directory, not native WebKit gesture qualification. The full native/live gaps above remain open.
+
+Final verification: `pnpm verify` passed (5 frontend tests, 27 core cases, 7 break/migration cases, 3 isolated OZT fixtures, generated DTO validation and Clippy); the final browser replay passed both workflows in 13.8 seconds including startup. The unchanged release volume fixture (10,000 tasks and 100,000 segments) passed: capture p95 38.98 ms, day view 21.41 ms, report 127.78 ms. The 0.1.4 AppImage started under a private D-Bus session and temporary app-data directory, remained running, created schema 2, and passed SQLite integrity with zero entity records. Only that smoke process group was stopped. Native window interactions and live Zoho remain unqualified.

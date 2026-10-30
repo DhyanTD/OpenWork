@@ -57,3 +57,9 @@ The approved Workspace layout uses fixed desktop panes, a persistent timer, sear
 ## Explicit task scheduling (0.1.3)
 
 Use Schedule task to reserve remaining work from an explicit future start; preview and apply before it appears on that day's plan. Due by is a separate optional finish-by deadline. Task details show scheduled start and estimated finish independently. Applying a stale preview is rejected instead of substituting a newer workspace version.
+
+## Movable breaks and task time (0.1.4)
+
+Add Coffee (20 minutes), Lunch (40 minutes), short or custom breaks directly above the day timeline. Breaks have a separate labelled lane and support drag, resize and exact duration editing. The default moves an overlapping break after the task. Keeping the break at its requested time offers a revised plan and optional agreed-deadline extensions before Apply. Task duration edits can change reserved time alone or explicitly revise remaining effort. Original commitments and actual records are preserved. See [the guide](documentation/user-guide.md#add-and-adjust-breaks).
+
+Schema 1 workspaces receive a consistent backup before upgrading to schema 2; legacy lunch gaps become visible movable breaks for the next 90 calendar days. Native gesture and full release qualification gaps remain documented in [acceptance](documentation/acceptance.md).
