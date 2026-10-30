@@ -1,4 +1,6 @@
 import { expect, test } from "@playwright/test";
+import { randomUUID } from "node:crypto";
+import type { Reply, Request } from "../../src/contracts";
 test("a workday keeps plans, interruptions, actual records and reports separate", async ({
   page,
 }, testInfo) => {
@@ -107,6 +109,92 @@ test("a workday keeps plans, interruptions, actual records and reports separate"
     await expect(page.locator(".active-bar")).toContainText(
       "Build the authentication flow",
     );
+    const inspector = page.getByRole("complementary", {
+      name: "Task inspector",
+      exact: true,
+    });
+    const sidebar = page.getByRole("complementary", {
+      name: "Workspace navigation",
+    });
+    await expect(
+      inspector.getByRole("button", { name: "Stop task", exact: true }),
+    ).toBeVisible();
+    await expect(
+      sidebar.getByRole("button", {
+        name: "Stop Build the authentication flow",
+        exact: true,
+      }),
+    ).toBeVisible();
+    await expect(inspector.getByText("Running", { exact: true })).toBeVisible();
+    await page
+      .getByRole("button", { name: /^Tasks(?: \d+)?$/, exact: true })
+      .click();
+    const tasks = page.getByRole("region", { name: "Task list" });
+    await expect(tasks.getByText("Running", { exact: true })).toBeVisible();
+    await tasks
+      .getByRole("button", {
+        name: "Stop Build the authentication flow in task list",
+        exact: true,
+      })
+      .click();
+    await expect(page.locator(".active-bar")).toHaveCount(0);
+    await expect(
+      inspector.getByText("Not running", { exact: true }),
+    ).toBeVisible();
+    await expect(
+      sidebar.getByRole("button", {
+        name: "Start Build the authentication flow",
+        exact: true,
+      }),
+    ).toBeVisible();
+    await tasks
+      .getByRole("button", {
+        name: "Start Build the authentication flow in task list",
+        exact: true,
+      })
+      .click();
+    await page.reload();
+    await expect(
+      sidebar.getByRole("button", {
+        name: "Stop Build the authentication flow",
+        exact: true,
+      }),
+    ).toBeVisible();
+    await page
+      .getByRole("button", { name: /^Tasks(?: \d+)?$/, exact: true })
+      .click();
+    await expect(
+      tasks.getByRole("button", {
+        name: "Stop Build the authentication flow in task list",
+        exact: true,
+      }),
+    ).toBeVisible();
+    // Switching tasks updates every surface, not just the persistent timer.
+    await sidebar
+      .getByRole("button", {
+        name: "Start Review the API contracts",
+        exact: true,
+      })
+      .click();
+    await expect(
+      tasks.getByRole("button", {
+        name: "Start Build the authentication flow in task list",
+        exact: true,
+      }),
+    ).toBeVisible();
+    await expect(
+      tasks.getByRole("button", {
+        name: "Stop Review the API contracts in task list",
+        exact: true,
+      }),
+    ).toBeVisible();
+    await inspector
+      .getByRole("button", { name: "Start task", exact: true })
+      .click();
+    await expect(
+      inspector.getByRole("button", { name: "Stop task", exact: true }),
+    ).toBeVisible();
+    await page.getByRole("button", { name: "Day plan", exact: true }).click();
     await page.getByRole("button", { name: "Interrupt", exact: true }).click();
     await page
       .getByLabel("What needs your attention?")
@@ -288,5 +376,78 @@ test("a workday keeps plans, interruptions, actual records and reports separate"
   await page.screenshot({
     path: testInfo.outputPath("open-work-day.png"),
     fullPage: true,
+  });
+  await test.step("split reservations remain parts of one task and actual sessions stay distinct", async () => {
+    const request = async (body: Request): Promise<Reply> => {
+      const response = await page.request.post("/__openwork", { data: body });
+      const reply: Reply = await response.json();
+      expect(reply.error).toBeNull();
+      return reply;
+    };
+    // Use the next weekday so this case is independent of the current clock.
+    const next = new Date();
+    do next.setUTCDate(next.getUTCDate() + 1);
+    while ([0, 6].includes(next.getUTCDay()));
+    const date = next.toISOString().slice(0, 10);
+    const state = (await request({ kind: "snapshot", date })).snapshot!;
+    const anchor = Number(
+      (await request({ kind: "local_instant", value: `${date}T12:30` })).output,
+    );
+    const preview = (
+      await request({
+        kind: "preview",
+        anchor,
+        blocks: [],
+        reason: "Lunch split regression",
+      })
+    ).preview!;
+    expect(preview.conflicts).toHaveLength(0);
+    const auth = state.state.tasks.find(
+      (t) => t.title === "Build the authentication flow",
+    )!;
+    expect(preview.blocks.filter((b) => b.task_id === auth.id)).toHaveLength(2);
+    await request({
+      kind: "execute",
+      operation: randomUUID(),
+      expected: state.state.meta.version,
+      action: {
+        kind: "apply_plan",
+        anchor,
+        blocks: preview.blocks,
+        reason: "Lunch split regression",
+      },
+    });
+    await page.getByLabel("Timeline date", { exact: true }).fill(date);
+    const planned = page.locator(".time-lane.planned");
+    const pieces = planned.getByRole("button", {
+      name: /Build the authentication flow, planned/,
+    });
+    await expect(pieces).toHaveCount(2);
+    await expect(pieces.nth(0)).toContainText("Part 1 of 2");
+    await expect(pieces.nth(1)).toContainText("Part 2 of 2");
+    await expect(page.locator(".planned-heading")).toContainText(
+      "3 tasks · 4 blocks",
+    );
+    await expect(page.locator(".actual-heading")).toContainText(
+      "0 recorded sessions",
+    );
+    await expect(page.locator(".timeline-legend")).toContainText(
+      "Parts belong to the same task",
+    );
+    await page.screenshot({
+      path: testInfo.outputPath("open-work-split-plan.png"),
+    });
+    await page.getByRole("button", { name: "Today", exact: true }).click();
+    await expect(page.locator(".actual-heading")).not.toContainText(
+      "0 recorded sessions",
+    );
+    await expect(page.locator(".actual-block.focus").first()).toHaveAttribute(
+      "aria-label",
+      /actual focus/,
+    );
+    await page
+      .getByRole("button", { name: /^Tasks(?: \d+)?$/, exact: true })
+      .click();
+    await expect(page.locator(".task-table tbody tr")).toHaveCount(3);
   });
 });

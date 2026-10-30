@@ -37,3 +37,9 @@ Select a sidebar task to inspect its estimate, deadlines, current forecast and r
 Use Ctrl+K for commands and task search, Ctrl+Shift+I for interruption capture, Ctrl+B to show/hide the sidebar and Ctrl+Shift+B for task details. Escape dismisses dialogs. Resize panes with their dividers; the arrow keys also work when a divider has keyboard focus. Pane preferences are remembered on this device. Change the theme in Settings → Appearance.
 
 In the native app, drag the top bar to move the window and use its minimize/maximize/close controls. Closing while tracking offers a choice to keep recording in the background or stop first. Review an unexplained timer gap before choosing Stop and close. Browser previews omit these native window controls.
+
+## Reading task controls and Today
+
+When a task is tracking, its action changes from the play icon to the square Stop icon everywhere. The task list says Running and the inspector shows Timer: Running. Stopping a timer keeps the task open; finishing the task is a separate edit.
+
+Two planned blocks with the same title can be two parts of one task, for example before and after lunch. Today now says “1 task · 2 blocks” and labels each part. Planned time has dashed edges and diagonal hatching; actual time uses solid edges and recorded/live icons. Actual sessions count starts and stops, not additional tasks. Previously recorded sessions remain in history.

@@ -17,3 +17,9 @@ Drag a pane divider, or focus it and use arrow keys, Home or End, to resize. Set
 Reports can be edited, copied and saved as exact snapshots. CSV contains closed effective records; JSON retains complete history and may contain private notes. OZT remains optional and requires its own profile and separate explicit batch review.
 
 The task tree/table shows at most 100 matching tasks; refine search for larger workspaces. The audit display and snapshot impact tail show the latest 200 entries; full history remains in SQLite and JSON export. The example workspace can be loaded only into an empty database and contains synthetic data.
+
+## Timer controls and timeline reading (0.1.2)
+
+Start becomes Stop for the active task in the project tree, task list and inspector. The task row shows Running and a distinct icon; the inspector shows the timer state explicitly. Stop closes the recorded session without completing the task. Controls wait for the current save and remain disabled during unresolved timer-gap review.
+
+A task may reserve several blocks when work spans a break, another reservation or another workday. Today shows unique task counts and block counts separately, and labels split reservations as parts of one task. The task list remains one row per task. Dashed, hatched calendar blocks are planned time; solid activity blocks are actual sessions, with a Live indicator for an open timer. Dotted outlines mark the original plan. Select an actual session for its exact times. Existing actual sessions are retained independently of planned parts.

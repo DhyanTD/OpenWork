@@ -1,18 +1,20 @@
 {
   "product": "Open Work",
-  "version": "0.1.1",
-  "qualification": "Workspace interface implemented; full release qualification remains incomplete",
+  "version": "0.1.2",
+  "qualification": "Timer and timeline fixes verified; full release qualification remains incomplete",
   "platform": "CachyOS/Hyprland x86_64",
-  "artifact": "src-tauri/target/release/bundle/appimage/Open Work_0.1.1_amd64.AppImage",
-  "bytes": 117549560,
-  "sha256": "2b0ab0800c1cd4e75993819076da7e9c2daee67aa5278a9c827b653cd7a212af",
-  "application_source_commit": "93721f91f4b949187e2da074af8bb058ee3c39c0",
-  "recorded_at": "2026-10-30T06:07:04.652730+00:00",
+  "artifact": "src-tauri/target/release/bundle/appimage/Open Work_0.1.2_amd64.AppImage",
+  "bytes": 117557752,
+  "sha256": "30ba141421531063ede962ad73d0a0dfc606f617ba66bc8904dc34aa505279b5",
+  "application_source_commit": "7b341b475178fb355d85a1b81e5781dd9e710b3c",
+  "recorded_at": "2026-10-30T07:10:23.267084+00:00",
   "browser_workflow_verified": true,
   "native_startup_smoke": {
+    "running": true,
     "schema": 1,
     "integrity": "ok",
-    "records": 0
+    "records": 0,
+    "test_group_terminated": true
   },
   "native_window_interactions_qualified": false,
   "live_zoho_verified": false

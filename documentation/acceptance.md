@@ -2,6 +2,14 @@
 
 Status: **working initial implementation, not a fully qualified first release**. Recorded 30 October 2026 on Dhyan's CachyOS/Hyprland machine. The implementation plan remains the release contract; an implemented behavior is not automatically a passed acceptance scenario.
 
+## Timer controls and timeline clarity · 0.1.2
+
+The task-list, project-tree and task-inspector controls now derive Start/Stop from the same authoritative active segment as the persistent timer. Running task rows also show a distinct status icon and a Running label. Controls disable while a write is pending or a timer gap needs review. A repeated identical Start request, even with a new operation ID, preserves the existing segment, start instant, audit and impacts instead of splitting the session. Intentional switches still close/open at one boundary.
+
+Today counts unique scheduled tasks separately from planned blocks and actual sessions. Split reservations show Part 1 of 2 / Part 2 of 2 with times; they remain one task in the task list. Planned reservations use dashed edges, hatching and calendar icons; actual records use solid edges and recorded/live icons. The legend identifies original-plan dotted outlines separately. Existing accepted blocks, actual sessions and history are preserved; this update does not merge or delete the records created before the fix.
+
+`pnpm verify` passed: four frontend tests, 24 core scenarios, three isolated fake-OZT scenarios, generated contracts and warning-free core Clippy. The new core regression verifies that repeated starts retain one continuous interval and exactly 30 minutes of credit, while a deliberate category switch still works. The extended browser replay passed in 8.6 seconds including startup: task-list stop/start, consistency across sidebar/inspector/timer, reload, task switching, a clock-independent lunch split with three tasks/four blocks, and separate actual-session counts. Browser screenshots also reproduce one task spanning two planned parts with the same controls. Native/compositor and live Zoho qualification below remain incomplete.
+
 ## Workspace update · 0.1.1
 
 Dhyan approved the Workspace prototype before implementation. The update replaces the page-style shell with fixed desktop panes, an independently scrolling center, a persistent activity timer, task/activity inspectors, resizable dividers and remembered presentation preferences. Ctrl+K command/task search, Ctrl+Shift+I capture, pane shortcuts and theme selection are implemented. The native window uses real Tauri minimize/maximize/close/drag operations with narrow window-only permissions; browser previews omit those controls. The running-timer close safeguard uses an app dialog rather than browser confirmation boxes.
@@ -25,16 +33,18 @@ These checks do not qualify every native/compositor interaction. The remaining r
 
 | Command | Observed result |
 | --- | --- |
-| `pnpm verify` | Formatting, TypeScript/Vite production assets, 4 frontend unit tests, Rust tests and warning-free core Clippy passed. The final Rust run has 23 core scenarios, 3 fake-OZT integration scenarios and 1 generated-contract check. |
-| `pnpm test:e2e` | One multi-step browser workday replay passed against the actual Rust engine and fresh SQLite database (latest Workspace run: 6.5 s including startup). Covers onboarding, start/interrupt/resume/stop/reload, preview/apply/cancel, keyboard move and pointer resize, report snapshot retention, private-context exclusion, project filtering, CSV and backup. |
+| `pnpm verify` | Formatting, TypeScript/Vite production assets, 4 frontend unit tests, Rust tests and warning-free core Clippy passed. The latest Rust run has 24 core scenarios, 3 fake-OZT integration scenarios and 1 generated-contract check. |
+| `pnpm test:e2e` | One multi-step browser workday replay passed against the actual Rust engine and fresh SQLite database (latest timer/timeline run: 8.6 s including startup). Covers onboarding, start/interrupt/resume/stop/reload, preview/apply/cancel, keyboard move and pointer resize, report snapshot retention, private-context exclusion, project filtering, CSV and backup. |
 | `node scripts/tool.mjs cargo test --release --no-default-features volume_budget -- --ignored --nocapture` | Passed on 10,000 open tasks and 100,000 historical segments; 20 captures, p95 211.87 ms, median 195.53 ms. Day snapshot 25.12 ms; report 140.30 ms. Raw result: `performance.json`. |
-| `pnpm desktop:build` | Native release binary and x86_64 AppImage build successfully. Final checksum is in `release.json`. |
+| `pnpm desktop:build`; `node scripts/tool.mjs tauri bundle --bundles appimage` | 0.1.2 native release compilation passed. The combined build was interrupted during packaging; the separate bundle command completed the x86_64 AppImage successfully. Final checksum is in `release.json`. |
 
 The volume test includes transaction, full forecast, day snapshot and JSON serialization. It does **not** measure WebKit rendering/input latency or establish a universal hardware guarantee. The benchmark intentionally leaves all 10,000 tasks open. Internal immutable history uses shared references; journal writes do not rebuild a full identity map on every capture. Snapshots bound the displayed audit/impact tail while full records remain persisted.
 
 Target: Intel Core i7-14700HX, 28 logical CPUs; Linux 7.2.11-1-cachyos x86_64; Node 24.22.0, pnpm 12.14.0, Rust 1.99.1; GTK 3.24.52, WebKitGTK 4.1 2.54.1; bundled SQLite 3.51.3. Rust/SQLite work runs on blocking workers. Native OZT process I/O releases the database mutex; a fake 1.5-second external operation was tested concurrently with a local capture under 250 ms.
 
 ## Native package evidence
+
+The 0.1.2 AppImage also passed a private-D-Bus startup smoke check with a fresh isolated data/cache directory. It remained running, created schema version 1, had zero entity records and passed SQLite integrity checking. The test process group was terminated afterwards. The smoke observer reads the actual `open-work.sqlite` file, `schema_versions` and `entities`; initial observer attempts assumed a `.db` extension/table and were corrected without modifying application data or code. This is startup evidence, not native interaction qualification.
 
 The 0.1.1 AppImage also passed an isolated startup smoke check with a private D-Bus session and `.dev-data/native-workspace-smoke/` data/cache directories, alongside the existing development app. Its process remained running and its version-1 SQLite database passed integrity checking with zero real records. The isolated bus emitted desktop-portal/accessibility service warnings; this is not qualification of native focus/window-control behavior. The test process group was terminated afterwards.
 
