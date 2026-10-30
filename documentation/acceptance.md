@@ -2,6 +2,16 @@
 
 Status: **working initial implementation, not a fully qualified first release**. Recorded 30 October 2026 on Dhyan's CachyOS/Hyprland machine. The implementation plan remains the release contract; an implemented behavior is not automatically a passed acceptance scenario.
 
+## Explicit task scheduling · 0.1.3
+
+Dhyan clarified that November 2 at 11:00 meant a work start, not a finish-by deadline. The task form now labels its existing field Due by (optional) and explains its meaning. Schedule task in the inspector, command search or an empty day opens a separate start-time form. Rust previews reservations for the current remaining effort from that exact future start, splitting around breaks, fixed events and other manual/pinned work. Existing pins on the selected task require explicit unpinning first. Automatic placements may reflow; the review shows all affected starts, estimated finishes, due dates and deadline overruns before Apply.
+
+Applying opens the reserved day and displays the task in Planned. Task rows and the inspector show Scheduled start separately from Forecast finish. Browsing another day labels the view Day plan rather than Today. An empty day explains that due dates do not reserve time and offers Schedule selected task. Existing due dates, estimates, actual history and baseline commitments are preserved; a mistaken due date must be explicitly cleared/revised through Edit task. No schema migration is required: these are ordinary manual reservations in the existing plan model.
+
+The renderer now submits the reviewed preview's workspace version on Apply, rather than substituting the latest cached version. A concurrent change rejects the stale proposal and leaves the accepted plan untouched. The browser replay waits for the completed review screen before injecting its concurrent write; this distinguishes an actually stale preview from a request that had not been computed yet.
+
+`pnpm verify` passed with four frontend tests, 27 core scenarios, three fake-OZT scenarios, generated contracts and warning-free core Clippy. Three new core scenarios cover an explicit November 2 start despite an earlier automatic forecast; exact 11:00–11:30 reservation and unchanged deadline/actual work; cancel purity; day visibility and retained placement; breaks/fixed events/another task's pin; unavailable/past/out-of-horizon starts; and selected-task pin protection. The extended browser replay passed in 9.6 seconds including startup, covering future-date selection, a 30-minute task, preview cancellation, stale-version rejection, Apply navigation, forecast finish, and reload persistence. The final UI production build and AppImage build also passed. Remaining native/compositor and live-tenant acceptance gates below still apply.
+
 ## Timer controls and timeline clarity · 0.1.2
 
 The task-list, project-tree and task-inspector controls now derive Start/Stop from the same authoritative active segment as the persistent timer. Running task rows also show a distinct status icon and a Running label. Controls disable while a write is pending or a timer gap needs review. A repeated identical Start request, even with a new operation ID, preserves the existing segment, start instant, audit and impacts instead of splitting the session. Intentional switches still close/open at one boundary.
@@ -33,16 +43,18 @@ These checks do not qualify every native/compositor interaction. The remaining r
 
 | Command | Observed result |
 | --- | --- |
-| `pnpm verify` | Formatting, TypeScript/Vite production assets, 4 frontend unit tests, Rust tests and warning-free core Clippy passed. The latest Rust run has 24 core scenarios, 3 fake-OZT integration scenarios and 1 generated-contract check. |
-| `pnpm test:e2e` | One multi-step browser workday replay passed against the actual Rust engine and fresh SQLite database (latest timer/timeline run: 8.6 s including startup). Covers onboarding, start/interrupt/resume/stop/reload, preview/apply/cancel, keyboard move and pointer resize, report snapshot retention, private-context exclusion, project filtering, CSV and backup. |
+| `pnpm verify` | Formatting, TypeScript/Vite production assets, 4 frontend unit tests, Rust tests and warning-free core Clippy passed. The latest Rust run has 27 core scenarios, 3 fake-OZT integration scenarios and 1 generated-contract check. |
+| `pnpm test:e2e` | One multi-step browser workday replay passed against the actual Rust engine and fresh SQLite database (latest explicit-scheduling run: 9.6 s including startup). Covers onboarding, start/interrupt/resume/stop/reload, preview/apply/cancel, keyboard move and pointer resize, report snapshot retention, private-context exclusion, project filtering, CSV and backup. |
 | `node scripts/tool.mjs cargo test --release --no-default-features volume_budget -- --ignored --nocapture` | Passed on 10,000 open tasks and 100,000 historical segments; 20 captures, p95 211.87 ms, median 195.53 ms. Day snapshot 25.12 ms; report 140.30 ms. Raw result: `performance.json`. |
-| `pnpm desktop:build`; `node scripts/tool.mjs tauri bundle --bundles appimage` | 0.1.2 native release compilation passed. The combined build was interrupted during packaging; the separate bundle command completed the x86_64 AppImage successfully. Final checksum is in `release.json`. |
+| `pnpm desktop:build` | The final 0.1.3 native release binary and x86_64 AppImage built successfully. Final checksum is in `release.json`. |
 
 The volume test includes transaction, full forecast, day snapshot and JSON serialization. It does **not** measure WebKit rendering/input latency or establish a universal hardware guarantee. The benchmark intentionally leaves all 10,000 tasks open. Internal immutable history uses shared references; journal writes do not rebuild a full identity map on every capture. Snapshots bound the displayed audit/impact tail while full records remain persisted.
 
 Target: Intel Core i7-14700HX, 28 logical CPUs; Linux 7.2.11-1-cachyos x86_64; Node 24.22.0, pnpm 12.14.0, Rust 1.99.1; GTK 3.24.52, WebKitGTK 4.1 2.54.1; bundled SQLite 3.51.3. Rust/SQLite work runs on blocking workers. Native OZT process I/O releases the database mutex; a fake 1.5-second external operation was tested concurrently with a local capture under 250 ms.
 
 ## Native package evidence
+
+The final 0.1.3 AppImage passed an isolated startup check under a private D-Bus session with fresh data/cache directories. It remained running, created schema version 1, contained zero entity records and passed SQLite integrity checking. The test process group was terminated afterwards. Native interaction/compositor qualification remains separate.
 
 The 0.1.2 AppImage also passed a private-D-Bus startup smoke check with a fresh isolated data/cache directory. It remained running, created schema version 1, had zero entity records and passed SQLite integrity checking. The test process group was terminated afterwards. The smoke observer reads the actual `open-work.sqlite` file, `schema_versions` and `entities`; initial observer attempts assumed a `.db` extension/table and were corrected without modifying application data or code. This is startup evidence, not native interaction qualification.
 
@@ -73,7 +85,7 @@ Bundling initially timed out downloading official Tauri tools. Retrying the same
 | A14 | Partial: fixed meeting and default break/calendar calculations pass; explicit holiday matrix still pending. |
 | A15 | Partial: empty workdays/zero remaining have explicit unknown/conflict results; full impossible-pin/horizon matrix pending. |
 | A16–A17 | Partial: browser preview/cancel and core buffer-versus-effort tests pass; cross-day native gesture exercise pending. |
-| A18 | Verified: stale workspace versions are rejected before applying a revision. |
+| A18 | Verified: stale workspace versions are rejected before applying a revision; the browser regression also confirms that Apply uses the reviewed preview version after a concurrent change. |
 | A19 | Partial: signed incremental impacts and immutable correction history exist; complete estimate-overrun/correction/undo ledger matrix pending. |
 | A20 | Partial: browser keyboard move, pointer resize and numeric split controls implemented; native gesture/focus equivalence pending. |
 | A21 | Verified: exact two-date portions preserve the source interval. |

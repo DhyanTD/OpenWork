@@ -53,3 +53,7 @@ Start with the [user guide](documentation/user-guide.md) and [backup/recovery gu
 ## Workspace desktop update (0.1.1)
 
 The approved Workspace layout uses fixed desktop panes, a persistent timer, searchable commands (`Ctrl+K`) and task/activity inspectors. Resize or hide the side panes, and select System/Light/Dark appearance in Settings. The native window has its own title-bar controls and keeps the existing timer-close safeguard. SQLite records, original commitments and OZT isolation are unchanged by the interface update. Details and shortcuts are in [the interface guide](documentation/interface.md).
+
+## Explicit task scheduling (0.1.3)
+
+Use Schedule task to reserve remaining work from an explicit future start; preview and apply before it appears on that day's plan. Due by is a separate optional finish-by deadline. Task details show scheduled start and estimated finish independently. Applying a stale preview is rejected instead of substituting a newer workspace version.

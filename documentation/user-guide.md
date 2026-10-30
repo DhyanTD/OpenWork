@@ -43,3 +43,18 @@ In the native app, drag the top bar to move the window and use its minimize/maxi
 When a task is tracking, its action changes from the play icon to the square Stop icon everywhere. The task list says Running and the inspector shows Timer: Running. Stopping a timer keeps the task open; finishing the task is a separate edit.
 
 Two planned blocks with the same title can be two parts of one task, for example before and after lunch. Today now says “1 task · 2 blocks” and labels each part. Planned time has dashed edges and diagonal hatching; actual time uses solid edges and recorded/live icons. Actual sessions count starts and stops, not additional tasks. Previously recorded sessions remain in history.
+
+## Start a task on a specific future day
+
+Due by means “finish by”; it is not a scheduled start. A future due date can therefore coexist with an earlier automatic forecast and no reserved block on the due-date day.
+
+To work on a task at November 2, 11:00:
+
+1. Select the task and choose **Schedule task** in the right inspector. An empty day also offers **Schedule selected task**.
+2. Set **Scheduled start** to November 2 at 11:00 in your workspace timezone.
+3. Choose **Preview schedule**, review affected reservations and due dates, then **Apply schedule**.
+4. The day view opens November 2 with the task in Planned. For 30 minutes of remaining work, its scheduled block is 11:00–11:30 and its forecast finish is 11:30, provided that time is available.
+
+A start inside a break, fixed event or another manual/pinned reservation must be changed. Longer work automatically splits around subsequent unavailable time. Unpin a task's existing pinned reservations explicitly before rescheduling it. Scheduling records no actual work; use Start task when you begin.
+
+If you previously entered the intended start in Due by, clear or revise that value under Edit task with a reason. A task starting at 11:00 cannot also finish by 11:00 with 30 minutes remaining, so the app will correctly flag that deadline until you revise it. Original commitment history remains preserved.

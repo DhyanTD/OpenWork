@@ -21,6 +21,7 @@ test("a workday keeps plans, interruptions, actual records and reports separate"
       exact: true,
     });
     await page
+      .getByRole("complementary", { name: "Workspace navigation" })
       .getByRole("button", { name: "Review the API contracts", exact: true })
       .click();
     await expect(
@@ -449,5 +450,138 @@ test("a workday keeps plans, interruptions, actual records and reports separate"
       .getByRole("button", { name: /^Tasks(?: \d+)?$/, exact: true })
       .click();
     await expect(page.locator(".task-table tbody tr")).toHaveCount(3);
+  });
+  await test.step("an explicit future start appears on that day and stale previews cannot apply", async () => {
+    const request = async (body: Request): Promise<Reply> => {
+      const response = await page.request.post("/__openwork", { data: body });
+      const reply: Reply = await response.json();
+      expect(reply.error).toBeNull();
+      return reply;
+    };
+    const next = new Date();
+    do next.setUTCDate(next.getUTCDate() + 1);
+    while ([0, 6].includes(next.getUTCDay()));
+    const date = next.toISOString().slice(0, 10);
+    const blank = new Date(`${date}T12:00Z`);
+    blank.setUTCDate(blank.getUTCDate() + 1);
+    const inspector = page.getByRole("complementary", {
+      name: "Task inspector",
+      exact: true,
+    });
+    await page
+      .getByRole("complementary", { name: "Workspace navigation" })
+      .getByRole("button", { name: "Review the API contracts", exact: true })
+      .click();
+    await inspector
+      .getByRole("button", { name: "Edit task", exact: true })
+      .click();
+    await page
+      .getByLabel("Remaining effort · minutes", { exact: true })
+      .fill("30");
+    await page.getByLabel(/Due by \(optional\)/).fill(`${date}T11:00`);
+    await page
+      .getByLabel("Reason for this change", { exact: true })
+      .fill("Test a 30-minute reservation separately from its due date");
+    await page
+      .getByRole("button", { name: "Save revision", exact: true })
+      .click();
+    await page.getByRole("button", { name: "Day plan", exact: true }).click();
+    await page
+      .getByLabel("Timeline date", { exact: true })
+      .fill(blank.toISOString().slice(0, 10));
+    await expect(
+      page.getByText("A due date does not reserve a work slot.", {
+        exact: true,
+      }),
+    ).toBeVisible();
+    const before = (await request({ kind: "snapshot", date })).snapshot!;
+    const openPreview = async () => {
+      await inspector
+        .getByRole("button", { name: "Schedule task", exact: true })
+        .click();
+      await page.getByLabel(/Scheduled start ·/).fill(`${date}T11:00`);
+      await page
+        .getByRole("button", { name: "Preview schedule", exact: true })
+        .click();
+      await expect(
+        page.getByRole("heading", {
+          name: "Review your revised plan",
+          exact: true,
+        }),
+      ).toBeVisible();
+    };
+    await page
+      .getByRole("button", { name: "Schedule selected task", exact: true })
+      .click();
+    await page.getByLabel(/Scheduled start ·/).fill(`${date}T11:00`);
+    await page
+      .getByRole("button", { name: "Preview schedule", exact: true })
+      .click();
+    await expect(
+      page.getByRole("heading", {
+        name: "Review your revised plan",
+        exact: true,
+      }),
+    ).toBeVisible();
+    await page
+      .getByRole("button", { name: "Close dialog", exact: true })
+      .click();
+    expect(
+      (await request({ kind: "snapshot", date })).snapshot!.state.meta.plan,
+    ).toEqual(before.state.meta.plan);
+    await openPreview();
+    await request({
+      kind: "execute",
+      operation: randomUUID(),
+      expected: before.state.meta.version,
+      action: {
+        kind: "create_project",
+        name: "Concurrent change",
+        color: "#648ed6",
+      },
+    });
+    await page
+      .getByRole("button", { name: "Apply schedule", exact: true })
+      .click();
+    await expect(page.getByRole("alert")).toContainText("workspace changed");
+    expect(
+      (await request({ kind: "snapshot", date })).snapshot!.state.meta.plan,
+    ).toEqual(before.state.meta.plan);
+    await page
+      .getByRole("button", { name: "Close dialog", exact: true })
+      .click();
+    await openPreview();
+    await page
+      .getByRole("button", { name: "Apply schedule", exact: true })
+      .click();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expect(page.getByLabel("Timeline date", { exact: true })).toHaveValue(
+      date,
+    );
+    const block = page
+      .locator(".time-lane.planned")
+      .getByRole("button", { name: /Review the API contracts, planned 11:00/ });
+    await expect(block).toContainText("11:00–11:30");
+    await expect(page.locator(".planned-heading")).toContainText(
+      "1 task · 1 block",
+    );
+    const final = (await request({ kind: "snapshot", date })).snapshot!;
+    const task = final.state.tasks.find(
+      (t) => t.title === "Review the API contracts",
+    )!;
+    const start = Number(
+      (await request({ kind: "local_instant", value: `${date}T11:00` })).output,
+    );
+    expect(
+      final.forecast.forecasts.find((f) => f.task_id === task.id)?.finish,
+    ).toBe(start + 1_800_000);
+    expect(task.deadline).toBe(start);
+    expect(final.state.segments).toHaveLength(0);
+    await page.reload();
+    await page.getByLabel("Timeline date", { exact: true }).fill(date);
+    await expect(block).toBeVisible();
+    await page.screenshot({
+      path: testInfo.outputPath("open-work-future-schedule.png"),
+    });
   });
 });

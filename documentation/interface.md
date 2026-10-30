@@ -23,3 +23,9 @@ The task tree/table shows at most 100 matching tasks; refine search for larger w
 Start becomes Stop for the active task in the project tree, task list and inspector. The task row shows Running and a distinct icon; the inspector shows the timer state explicitly. Stop closes the recorded session without completing the task. Controls wait for the current save and remain disabled during unresolved timer-gap review.
 
 A task may reserve several blocks when work spans a break, another reservation or another workday. Today shows unique task counts and block counts separately, and labels split reservations as parts of one task. The task list remains one row per task. Dashed, hatched calendar blocks are planned time; solid activity blocks are actual sessions, with a Live indicator for an open timer. Dotted outlines mark the original plan. Select an actual session for its exact times. Existing actual sessions are retained independently of planned parts.
+
+## Explicit work starts and due dates (0.1.3)
+
+The task editor's Due by field is an optional finish-by deadline. It never reserves a date. Select a task and choose Schedule task in the inspector, or use Schedule selected task from an empty day or command search. Choose Scheduled start, inspect the preview and Apply. The day view opens that date and displays the manual reservation. The reservation covers the current remaining estimate and splits around breaks/other reserved time. Other automatic placements may move; pinned work is preserved.
+
+Task rows, task details and schedule review distinguish Scheduled start, Forecast finish and Due by. Review shows real due-date values plus any overrun. Cancelling the proposal changes nothing. A concurrent workspace write invalidates it and requires a fresh preview. Existing deadline values are never reinterpreted as starts; revise/clear a mistaken deadline explicitly. After changing remaining effort, review the forecast and reservations again.
