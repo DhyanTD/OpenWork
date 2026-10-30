@@ -29,6 +29,7 @@ type Props = {
   selectedTaskId?: string;
   compact?: boolean;
   editEvent?: (event: CalendarEvent) => void;
+  schedule?: () => void;
 };
 export default function Timeline({
   snapshot,
@@ -39,6 +40,7 @@ export default function Timeline({
   editEvent,
   segment: inspectSegment,
   selectedTaskId,
+  schedule,
 }: Props) {
   const { state, view_start: from, view_end: to } = snapshot;
   const [editor, setEditor] = useState<Block | null>(null);
@@ -332,9 +334,14 @@ export default function Timeline({
               ))}
             {blocks.length === 0 && state.events.length === 0 && (
               <div className="lane-empty">
-                Your plan has room.
+                Nothing scheduled on this date.
                 <br />
-                <small>Add a task, then review the schedule.</small>
+                <small>A due date does not reserve a work slot.</small>
+                {schedule && (
+                  <button className="button" onClick={schedule}>
+                    Schedule selected task
+                  </button>
+                )}
               </div>
             )}
           </div>
@@ -434,6 +441,78 @@ export default function Timeline({
         />
       )}
     </>
+  );
+}
+export function ScheduleTaskForm({
+  snapshot,
+  task,
+  date,
+  close,
+  propose,
+}: {
+  snapshot: Snapshot;
+  task: Task;
+  date: string;
+  close: () => void;
+  propose: (preview: Preview, date: string) => void;
+}) {
+  const calendar = snapshot.state.meta.calendar;
+  const existing = snapshot.state.meta.plan
+    .filter((b) => b.task_id === task.id && b.manual && b.start >= snapshot.now)
+    .sort((a, b) => a.start - b.start)[0];
+  const startMinute = calendar.start_minute;
+  const defaultStart = `${date}T${String(Math.floor(startMinute / 60)).padStart(2, "0")}:${String(startMinute % 60).padStart(2, "0")}`;
+  const nextStart = localInput(
+    Math.ceil(Date.now() / 300000) * 300000,
+    calendar.timezone,
+  );
+  const [start, setStart] = useState(
+    existing && localInput(existing.start, calendar.timezone).startsWith(date)
+      ? localInput(existing.start, calendar.timezone)
+      : defaultStart < nextStart
+        ? nextStart
+        : defaultStart,
+  );
+  const remaining =
+    snapshot.forecast.forecasts.find((f) => f.task_id === task.id)
+      ?.remaining_seconds ?? task.estimate_seconds;
+  return (
+    <Dialog title="Schedule task" close={close}>
+      <Form
+        label="Preview schedule"
+        submit={async () => {
+          const reply = await call({
+            kind: "schedule_task",
+            task_id: task.id,
+            start: await instant(start),
+          });
+          if (reply.preview) propose(reply.preview, start.slice(0, 10));
+        }}
+      >
+        <h3>{task.title}</h3>
+        <p>
+          Reserve {duration(remaining)} of remaining work from a specific start.
+        </p>
+        <label>
+          Scheduled start · {calendar.timezone}
+          <input
+            type="datetime-local"
+            required
+            value={start}
+            onChange={(event) => setStart(event.target.value)}
+          />
+        </label>
+        <p className="hint">
+          Breaks, fixed events and other manually scheduled work are skipped.
+          This replaces this task’s future reservations; other automatic work
+          may move. Review all changes before applying.
+        </p>
+        <p className="hint">
+          A deadline is a finish-by time. Scheduling does not change your
+          deadline, start a timer or record actual work.
+        </p>
+      </Form>
+    </Dialog>
   );
 }
 function BlockEditor({
@@ -548,40 +627,47 @@ export function ScheduleReview({
           <thead>
             <tr>
               <th>Task</th>
+              <th>Scheduled start</th>
               <th>Remaining</th>
-              <th>Forecast</th>
-              <th>Deadline</th>
+              <th>Forecast finish</th>
+              <th>Due by</th>
             </tr>
           </thead>
           <tbody>
-            {preview.forecasts.map((f) => (
-              <tr key={f.task_id}>
-                <td>
-                  {snapshot.state.tasks.find((t) => t.id === f.task_id)?.title}
-                </td>
-                <td>{duration(f.remaining_seconds)}</td>
-                <td>
-                  {f.finish
-                    ? new Intl.DateTimeFormat("en", {
-                        timeZone: snapshot.state.meta.calendar.timezone,
-                        month: "short",
-                        day: "numeric",
-                        hour: "2-digit",
-                        minute: "2-digit",
-                      }).format(f.finish)
-                    : "Needs review"}
-                </td>
-                <td>
-                  {f.late_seconds > 0 ? (
-                    <span className="warning-text">
-                      {duration(f.late_seconds)} past agreement
-                    </span>
-                  ) : (
-                    "Within agreement"
-                  )}
-                </td>
-              </tr>
-            ))}
+            {preview.forecasts.map((f) => {
+              const task = snapshot.state.tasks.find((t) => t.id === f.task_id);
+              const blocks = preview.blocks.filter(
+                (b) => b.task_id === f.task_id,
+              );
+              const format = new Intl.DateTimeFormat("en", {
+                timeZone: snapshot.state.meta.calendar.timezone,
+                month: "short",
+                day: "numeric",
+                hour: "2-digit",
+                minute: "2-digit",
+                hourCycle: "h23",
+              });
+              return (
+                <tr key={f.task_id}>
+                  <td>{task?.title}</td>
+                  <td>
+                    {blocks.length
+                      ? format.format(Math.min(...blocks.map((b) => b.start)))
+                      : "Not scheduled"}
+                  </td>
+                  <td>{duration(f.remaining_seconds)}</td>
+                  <td>{f.finish ? format.format(f.finish) : "Needs review"}</td>
+                  <td>
+                    {task?.deadline ? format.format(task.deadline) : "Not set"}
+                    {f.late_seconds > 0 && (
+                      <p className="warning-text">
+                        {duration(f.late_seconds)} past agreement
+                      </p>
+                    )}
+                  </td>
+                </tr>
+              );
+            })}
           </tbody>
         </table>
         <p className="hint">

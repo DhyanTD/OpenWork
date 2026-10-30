@@ -1,6 +1,7 @@
 import { useRef, type KeyboardEvent, type PointerEvent } from "react";
 import {
   CalendarDays,
+  CalendarPlus,
   Check,
   Circle,
   CircleDot,
@@ -339,6 +340,12 @@ function dateTime(at: number | null, timezone: string, seconds = false) {
 function signed(seconds: number) {
   return `${seconds < 0 ? "−" : seconds > 0 ? "+" : ""}${Math.abs(seconds) < 60 ? `${Math.abs(seconds)}s` : duration(Math.abs(seconds))}`;
 }
+function scheduledStart(snapshot: Snapshot, task: Task) {
+  const blocks = snapshot.state.meta.plan.filter(
+    (block) => block.task_id === task.id,
+  );
+  return blocks.length ? Math.min(...blocks.map((block) => block.start)) : null;
+}
 
 export function TaskInspector({
   snapshot,
@@ -349,6 +356,7 @@ export function TaskInspector({
   start,
   stop,
   busy,
+  schedule,
   report,
   clearSegment,
 }: {
@@ -360,6 +368,7 @@ export function TaskInspector({
   start: (task: Task) => void;
   stop: () => void;
   busy: boolean;
+  schedule: (task: Task) => void;
   report: () => void;
   clearSegment: () => void;
 }) {
@@ -523,7 +532,15 @@ export function TaskInspector({
             <dd>{dateTime(task.deadline, timezone)}</dd>
           </div>
           <div>
-            <dt>Forecast</dt>
+            <dt>Scheduled start</dt>
+            <dd>
+              {scheduledStart(snapshot, task) === null
+                ? "Not scheduled"
+                : dateTime(scheduledStart(snapshot, task), timezone)}
+            </dd>
+          </div>
+          <div>
+            <dt>Forecast finish</dt>
             <dd>
               {forecast?.finish
                 ? dateTime(forecast.finish, timezone)
@@ -564,7 +581,21 @@ export function TaskInspector({
             Estimate used. Complete or re-estimate this task.
           </p>
         )}
+        <p className="hint schedule-explanation">
+          Due is a finish-by deadline. Scheduled start reserves work; forecast
+          finish is an estimate.
+        </p>
         <div className="inspector-task-actions">
+          {task.status !== "done" && (
+            <button
+              className="button"
+              disabled={busy || state.meta.recovery_required}
+              onClick={() => schedule(task)}
+            >
+              <CalendarPlus size={13} />
+              Schedule task
+            </button>
+          )}
           <button className="button" onClick={() => edit(task)}>
             Edit task
           </button>
@@ -645,7 +676,8 @@ export function TaskTable({
               <th>Task</th>
               <th>Project</th>
               <th>Remaining</th>
-              <th>Forecast</th>
+              <th>Scheduled start</th>
+              <th>Forecast finish</th>
               <th>Actions</th>
             </tr>
           </thead>
@@ -687,6 +719,16 @@ export function TaskTable({
                   </td>
                   <td className="mono">
                     {duration(f?.remaining_seconds ?? t.estimate_seconds)}
+                  </td>
+                  <td className="mono">
+                    {scheduledStart(snapshot, t) === null ? (
+                      <span className="hint">Not scheduled</span>
+                    ) : (
+                      dateTime(
+                        scheduledStart(snapshot, t),
+                        snapshot.state.meta.calendar.timezone,
+                      )
+                    )}
                   </td>
                   <td className="mono">
                     {f?.finish

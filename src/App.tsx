@@ -44,7 +44,7 @@ import {
   WindowChrome,
   type Command,
 } from "./desktop";
-import Timeline, { ScheduleReview } from "./Timeline";
+import Timeline, { ScheduleReview, ScheduleTaskForm } from "./Timeline";
 import { ActivityPage, IntegrationsPage, ReportsPage } from "./pages";
 import {
   PaneDivider,
@@ -61,7 +61,8 @@ type Modal =
   | { kind: "interrupt" }
   | { kind: "manual"; segment?: Segment }
   | { kind: "welcome" }
-  | { kind: "event"; event?: CalendarEvent };
+  | { kind: "event"; event?: CalendarEvent }
+  | { kind: "schedule"; task: Task };
 function addDays(date: string, days: number): string {
   const day = new Date(`${date}T12:00:00Z`);
   day.setUTCDate(day.getUTCDate() + days);
@@ -101,6 +102,14 @@ export default function App() {
   const [view, setView] = useState<"day" | "week">("day");
   const [modal, setModal] = useState<Modal | null>(null);
   const [proposal, setProposal] = useState<Preview | null>(null);
+  const [proposalDate, setProposalDate] = useState<string | null>(null);
+  const propose = useCallback(
+    (preview: Preview, revealDate: string | null = null) => {
+      setProposal(preview);
+      setProposalDate(revealDate);
+    },
+    [],
+  );
   const [toast, setToast] = useState("");
   const [now, setNow] = useState(Date.now());
   const [filter, setFilter] = useState("");
@@ -187,12 +196,12 @@ export default function App() {
   }, [client]);
   const notify = useCallback((message: string) => setToast(message), []);
   const act = useCallback(
-    async (action: Action) => {
+    async (action: Action, expected?: number) => {
       const latest = current.current;
       if (!latest) throw new Error("Workspace is still loading");
       setPending((n) => n + 1);
       try {
-        const reply = await mutate(action, latest);
+        const reply = await mutate(action, latest, expected);
         if (action.kind === "correct_segment") setSelectedSegment(null);
         if (reply.snapshot) {
           const today = localDate(
@@ -267,11 +276,11 @@ export default function App() {
           ) ?? [],
         reason: "Replanned remaining work",
       });
-      if (reply.preview) setProposal(reply.preview);
+      if (reply.preview) propose(reply.preview);
     } catch (e) {
       notify(e instanceof Error ? e.message : "Could not compute the schedule");
     }
-  }, [notify]);
+  }, [notify, propose]);
   if (!snapshot)
     return (
       <div className="boot">
@@ -372,6 +381,16 @@ export default function App() {
       run: () => setModal({ kind: "interrupt" }),
     },
     { id: "new-task", title: "New task", run: createTask },
+    {
+      id: "schedule-task",
+      title: "Schedule selected task",
+      detail: "Reserve remaining work from a specific start",
+      disabled:
+        !selected || selected.status === "done" || state.meta.recovery_required,
+      run: () => {
+        if (selected) setModal({ kind: "schedule", task: selected });
+      },
+    },
     {
       id: "new-project",
       title: "New project",
@@ -493,7 +512,13 @@ export default function App() {
         )}
         <main className="workspace-main">
           <header className="workspace-toolbar">
-            <h1>{page === "Day plan" ? "Today" : page}</h1>
+            <h1>
+              {page === "Day plan"
+                ? date === localDate(snapshot.now, timezone)
+                  ? "Today"
+                  : "Day plan"
+                : page}
+            </h1>
             <div className="date-controls">
               <button
                 className="icon-button"
@@ -686,16 +711,23 @@ export default function App() {
                   <Timeline
                     snapshot={snapshot}
                     editEvent={(event) => setModal({ kind: "event", event })}
-                    propose={setProposal}
+                    propose={propose}
                     notify={notify}
                     task={select}
                     segment={inspectSegment}
                     selectedTaskId={selected?.id}
+                    schedule={
+                      selected &&
+                      selected.status !== "done" &&
+                      !state.meta.recovery_required
+                        ? () => setModal({ kind: "schedule", task: selected })
+                        : undefined
+                    }
                   />
                 ) : (
                   <Week
                     date={date}
-                    propose={setProposal}
+                    propose={propose}
                     notify={notify}
                     task={select}
                     segment={inspectSegment}
@@ -797,6 +829,7 @@ export default function App() {
               start={start}
               stop={() => run({ kind: "stop" })}
               busy={pending > 0}
+              schedule={(task) => setModal({ kind: "schedule", task })}
               report={() => setPage("Reports")}
               clearSegment={() => setSelectedSegment(null)}
             />
@@ -817,6 +850,18 @@ export default function App() {
         </span>
         <span className="statusbar-zone">{timezone}</span>
       </footer>
+      {modal?.kind === "schedule" && (
+        <ScheduleTaskForm
+          snapshot={snapshot}
+          task={modal.task}
+          date={date}
+          close={() => setModal(null)}
+          propose={(preview, revealDate) => {
+            setModal(null);
+            propose(preview, revealDate);
+          }}
+        />
+      )}
       {modal?.kind === "task" && (
         <TaskForm
           snapshot={snapshot}
@@ -860,13 +905,23 @@ export default function App() {
           snapshot={snapshot}
           close={() => setProposal(null)}
           apply={async () => {
-            await act({
-              kind: "apply_plan",
-              blocks: proposal.blocks,
-              anchor: proposal.anchor,
-              reason: proposal.reason,
-            });
+            await act(
+              {
+                kind: "apply_plan",
+                blocks: proposal.blocks,
+                anchor: proposal.anchor,
+                reason: proposal.reason,
+              },
+              proposal.version,
+            );
+            if (proposalDate) {
+              setDate(proposalDate);
+              setPage("Day plan");
+              setView("day");
+              setSelectedSegment(null);
+            }
             setProposal(null);
+            setProposalDate(null);
             notify("Revised plan applied. Commitments preserved.");
           }}
         />

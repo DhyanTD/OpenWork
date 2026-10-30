@@ -218,7 +218,7 @@ export function TaskForm({
           </label>
         </div>
         <label>
-          Agreed deadline · {snapshot.state.meta.calendar.timezone}
+          Due by (optional) · {snapshot.state.meta.calendar.timezone}
           <input
             type="datetime-local"
             value={deadline}
@@ -226,7 +226,9 @@ export function TaskForm({
           />
         </label>
         <p className="hint">
-          The forecast can move. Your original commitment stays in the history.
+          A finish-by deadline, not a start time. To reserve a work slot, save
+          the task and choose Schedule task. Your original commitment stays in
+          the history.
         </p>
         {task ? (
           <>

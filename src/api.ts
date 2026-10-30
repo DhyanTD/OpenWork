@@ -11,11 +11,15 @@ export async function call(request: Request): Promise<Reply> {
   if (reply.error) throw new Error(reply.error.message);
   return reply;
 }
-export async function mutate(action: Action, state: Snapshot): Promise<Reply> {
+export async function mutate(
+  action: Action,
+  state: Snapshot,
+  expected = state.state.meta.version,
+): Promise<Reply> {
   return call({
     kind: "execute",
     operation: crypto.randomUUID(),
-    expected: state.state.meta.version,
+    expected,
     action,
   });
 }

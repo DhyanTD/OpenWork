@@ -650,7 +650,17 @@ textarea {
   width: 42%;
 }
 .task-table td:last-child {
-  width: 65px;
+  width: 84px;
+}
+.task-table .actions {
+  flex-wrap: nowrap;
+}
+.schedule-explanation {
+  margin: 12px 0;
+}
+.lane-empty > button {
+  margin: 12px auto 0;
+  display: flex;
 }
 .task-row-title {
   display: flex;
