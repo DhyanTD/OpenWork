@@ -16,6 +16,7 @@ import type {
 } from "./contracts";
 import { call, clock, duration, instant, localInput } from "./api";
 import { Dialog, Form } from "./components";
+import { arrangeSegments } from "./timeline-layout";
 type Props = {
   snapshot: Snapshot;
   propose: (preview: Preview) => void;
@@ -122,6 +123,14 @@ export default function Timeline({
     { length: Math.ceil((to - from) / 3600000) + 1 },
     (_, i) => from + i * 3600000,
   );
+  const actualPositions = arrangeSegments(
+    state.segments,
+    from,
+    to,
+    state.meta.recovery_required ? state.meta.heartbeat : Date.now(),
+    scale,
+    compact ? 18 : 24,
+  );
   return (
     <>
       <div className={`timeline ${compact ? "compact" : ""}`}>
@@ -175,7 +184,8 @@ export default function Timeline({
                   role="button"
                   tabIndex={0}
                   aria-label={`${item?.title}, planned ${clock(block.start, state.meta.calendar.timezone)}. Enter to edit; arrow keys move five minutes.`}
-                  className={`plan-block ${selectedTaskId === block.task_id ? "selected" : ""} ${block.pinned ? "pinned" : ""} ${ghost?.id === block.id ? "dragging" : ""}`}
+                  className={`plan-block ${position(start, end).height < 65 ? "short-block" : ""} ${selectedTaskId === block.task_id ? "selected" : ""} ${block.pinned ? "pinned" : ""} ${ghost?.id === block.id ? "dragging" : ""}`}
+                  title={`${item?.title ?? "Task"} · ${clock(start, state.meta.calendar.timezone)}–${clock(end, state.meta.calendar.timezone)}`}
                   style={{
                     ...position(start, end),
                     borderLeftColor: project?.color ?? "#3e8069",
@@ -268,43 +278,48 @@ export default function Timeline({
                 style={{ top: ((at - from) / 3600000) * scale }}
               />
             ))}
-            {state.segments
-              .filter((s) => s.start < to && (s.end ?? snapshot.now) > from)
-              .map((segment) => (
+            {actualPositions.map(
+              ({ segment, top, height, column, columns }) => (
                 <button
                   key={segment.id}
-                  className={`actual-block ${segment.activity.category}`}
-                  style={position(
-                    segment.start,
-                    segment.end ??
-                      (state.meta.recovery_required
-                        ? state.meta.heartbeat
-                        : Date.now()),
-                  )}
+                  className={`actual-block ${segment.activity.category} ${height < 55 ? "short-record" : ""}`}
+                  aria-label={`${segment.activity.title}, ${segment.activity.category}, ${clock(segment.start, segment.timezone)}${segment.end ? ` to ${clock(segment.end, segment.timezone)}` : ", running"}`}
+                  title={`${segment.activity.title} · ${segment.activity.category} · ${clock(segment.start, segment.timezone)}${segment.end ? `–${clock(segment.end, segment.timezone)}` : " · running"}`}
+                  style={{
+                    top,
+                    height,
+                    left: `calc(${(column / columns) * 100}% + 3px)`,
+                    right: `calc(${((columns - column - 1) / columns) * 100}% + 3px)`,
+                  }}
                   onClick={() => {
                     if (inspectSegment) {
                       inspectSegment(segment);
                       return;
                     }
-                    const t = state.tasks.find(
+                    const item = state.tasks.find(
                       (t) => t.id === segment.activity.task_id,
                     );
-                    if (t) task(t);
+                    if (item) task(item);
                   }}
                 >
-                  <span className="block-project">
-                    {segment.activity.category}
-                    {!segment.end && " · running"}
-                  </span>
+                  {height >= 55 && (
+                    <span className="block-project">
+                      {segment.activity.category}
+                      {!segment.end && " · running"}
+                    </span>
+                  )}
                   <strong>{segment.activity.title}</strong>
-                  <span className="block-time">
-                    {clock(segment.start, state.meta.calendar.timezone)} ·{" "}
-                    {duration(
-                      ((segment.end ?? snapshot.now) - segment.start) / 1000,
-                    )}
-                  </span>
+                  {height >= 55 && (
+                    <span className="block-time">
+                      {clock(segment.start, segment.timezone)} ·{" "}
+                      {duration(
+                        ((segment.end ?? snapshot.now) - segment.start) / 1000,
+                      )}
+                    </span>
+                  )}
                 </button>
-              ))}
+              ),
+            )}
             {state.segments.length === 0 && (
               <div className="lane-empty actual-empty">
                 No work recorded yet.
@@ -322,6 +337,11 @@ export default function Timeline({
             </div>
           )}
         </div>
+        {actualPositions.some((item) => item.columns > 1) && (
+          <p className="timeline-hint">
+            Short records are staggered. Select a record for its exact times.
+          </p>
+        )}
       </div>
       {editor && (
         <BlockEditor

@@ -280,7 +280,7 @@ export function PaneDivider({
   );
 }
 
-function dateTime(at: number | null, timezone: string) {
+function dateTime(at: number | null, timezone: string, seconds = false) {
   return at === null
     ? "Not set"
     : new Intl.DateTimeFormat("en", {
@@ -289,11 +289,12 @@ function dateTime(at: number | null, timezone: string) {
         day: "numeric",
         hour: "2-digit",
         minute: "2-digit",
+        second: seconds ? "2-digit" : undefined,
         hourCycle: "h23",
       }).format(at);
 }
 function signed(seconds: number) {
-  return `${seconds < 0 ? "−" : seconds > 0 ? "+" : ""}${duration(Math.abs(seconds))}`;
+  return `${seconds < 0 ? "−" : seconds > 0 ? "+" : ""}${Math.abs(seconds) < 60 ? `${Math.abs(seconds)}s` : duration(Math.abs(seconds))}`;
 }
 
 export function TaskInspector({
@@ -337,13 +338,13 @@ export function TaskInspector({
           <dl className="properties">
             <div>
               <dt>Started</dt>
-              <dd>{dateTime(segment.start, segment.timezone)}</dd>
+              <dd>{dateTime(segment.start, segment.timezone, true)}</dd>
             </div>
             <div>
               <dt>Ended</dt>
               <dd>
                 {segment.end
-                  ? dateTime(segment.end, segment.timezone)
+                  ? dateTime(segment.end, segment.timezone, true)
                   : "Running"}
               </dd>
             </div>
@@ -533,8 +534,8 @@ export function TaskInspector({
                       {signed(i.wall_seconds)} elapsed
                     </small>
                     <small>
-                      {dateTime(i.before, timezone)} →{" "}
-                      {dateTime(i.after, timezone)}
+                      {dateTime(i.before, timezone, true)} →{" "}
+                      {dateTime(i.after, timezone, true)}
                     </small>
                   </div>
                 </li>

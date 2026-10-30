@@ -30,7 +30,15 @@ export function Dialog({
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
-    ref.current?.showModal();
+    const dialog = ref.current;
+    dialog?.showModal();
+    // React mounts fields before showModal, so autofocus alone can run while
+    // the dialog is still closed. Focus after opening for native keyboard use.
+    dialog
+      ?.querySelector<HTMLElement>(
+        "[data-autofocus], input:not([type='checkbox']):not([type='hidden']), textarea, select",
+      )
+      ?.focus();
   }, []);
   return (
     <dialog

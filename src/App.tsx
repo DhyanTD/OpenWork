@@ -14,8 +14,6 @@ import {
   ChevronLeft,
   ChevronRight,
   Clock3,
-  PanelLeft,
-  PanelRight,
   PanelsTopLeft,
   Plus,
   RotateCcw,
@@ -39,6 +37,12 @@ import {
   TaskForm,
   Welcome,
 } from "./components";
+import {
+  CloseActivityDialog,
+  CommandPalette,
+  WindowChrome,
+  type Command,
+} from "./desktop";
 import Timeline, { ScheduleReview } from "./Timeline";
 import { ActivityPage, IntegrationsPage, ReportsPage } from "./pages";
 import {
@@ -121,7 +125,49 @@ export default function App() {
     "inspector-width",
     276,
   );
+  useEffect(() => setSelectedSegment(null), [date]);
   const [pending, setPending] = useState(0);
+  const [commandsOpen, setCommandsOpen] = useState(false);
+  const [closeRequested, setCloseRequested] = useState(false);
+  const [appearance, setAppearance] = usePreference<string>(
+    "appearance",
+    "system",
+  );
+  useEffect(() => {
+    document.documentElement.dataset.appearance = ["light", "dark"].includes(
+      appearance,
+    )
+      ? appearance
+      : "system";
+  }, [appearance]);
+  useEffect(() => {
+    function shortcut(event: KeyboardEvent) {
+      if ((!event.ctrlKey && !event.metaKey) || event.altKey || event.repeat)
+        return;
+      const key = event.key.toLowerCase();
+      if (document.querySelector("dialog[open]") && !commandsOpen) return;
+      if (key === "k" && !event.shiftKey) {
+        event.preventDefault();
+        setCommandsOpen((open) => !open);
+      }
+      if (
+        key === "i" &&
+        event.shiftKey &&
+        !current.current?.state.meta.recovery_required
+      ) {
+        event.preventDefault();
+        setCommandsOpen(false);
+        setModal({ kind: "interrupt" });
+      }
+      if (key === "b") {
+        event.preventDefault();
+        if (event.shiftKey) setInspectorOpen((open) => !open);
+        else setSidebarOpen((open) => !open);
+      }
+    }
+    window.addEventListener("keydown", shortcut);
+    return () => window.removeEventListener("keydown", shortcut);
+  }, [commandsOpen, setSidebarOpen, setInspectorOpen]);
   const current = useRef<Snapshot | null>(null);
   const closing = useRef(false);
   const welcomed = useRef(false);
@@ -146,6 +192,7 @@ export default function App() {
       setPending((n) => n + 1);
       try {
         const reply = await mutate(action, latest);
+        if (action.kind === "correct_segment") setSelectedSegment(null);
         if (reply.snapshot) {
           const today = localDate(
             reply.snapshot.now,
@@ -194,39 +241,20 @@ export default function App() {
   }, [snapshot]);
   useEffect(() => {
     if (!isTauri()) return;
-    const quick = listen("quick-interrupt", () =>
-      setModal({ kind: "interrupt" }),
-    );
-    const close = getCurrentWindow().onCloseRequested(async (event) => {
+    const quick = listen("quick-interrupt", () => {
+      setCommandsOpen(false);
+      setModal({ kind: "interrupt" });
+    });
+    const close = getCurrentWindow().onCloseRequested((event) => {
       if (closing.current || !current.current?.active) return;
       event.preventDefault();
-      if (
-        window.confirm(
-          "Keep tracking in the background? Reopen Open Work or use your quick-capture binding to return.",
-        )
-      ) {
-        await getCurrentWindow().hide();
-        return;
-      }
-      if (window.confirm("Stop this activity and close Open Work?")) {
-        try {
-          await act({ kind: "stop" });
-          closing.current = true;
-          await getCurrentWindow().close();
-        } catch (e) {
-          notify(
-            e instanceof Error
-              ? e.message
-              : "Please resolve the timer gap first",
-          );
-        }
-      }
+      setCloseRequested(true);
     });
     return () => {
       void quick.then((unlisten) => unlisten());
       void close.then((unlisten) => unlisten());
     };
-  }, [act, notify]);
+  }, []);
   const replan = useCallback(async () => {
     try {
       const reply = await call({
@@ -333,6 +361,77 @@ export default function App() {
     (sum, f) => sum + f.remaining_seconds,
     0,
   );
+  const commands: Command[] = [
+    {
+      id: "interrupt",
+      title: "Capture interruption",
+      detail: "Keep the current task’s place",
+      shortcut: "Ctrl Shift I",
+      disabled: state.meta.recovery_required,
+      run: () => setModal({ kind: "interrupt" }),
+    },
+    { id: "new-task", title: "New task", run: createTask },
+    {
+      id: "new-project",
+      title: "New project",
+      run: () => setModal({ kind: "project" }),
+    },
+    {
+      id: "manual",
+      title: "Log past work",
+      run: () => setModal({ kind: "manual" }),
+    },
+    {
+      id: "review",
+      title: "Review schedule",
+      detail: "Preview changes before applying",
+      disabled: state.meta.recovery_required,
+      run: () => {
+        void replan();
+      },
+    },
+    {
+      id: "reports",
+      title: "Open daily report",
+      run: () => navigate("Reports"),
+    },
+    {
+      id: "today",
+      title: "Go to today",
+      run: () => {
+        navigate("Day plan");
+        setDate(localDate(now, timezone));
+      },
+    },
+    { id: "settings", title: "Open settings", run: () => navigate("Settings") },
+    {
+      id: "sidebar",
+      title: sidebarOpen ? "Hide sidebar" : "Show sidebar",
+      shortcut: "Ctrl B",
+      run: () => setSidebarOpen((open) => !open),
+    },
+    {
+      id: "inspector",
+      title: inspectorOpen ? "Hide task inspector" : "Show task inspector",
+      shortcut: "Ctrl Shift B",
+      run: () => {
+        setPage("Day plan");
+        setInspectorOpen((open) => !open);
+      },
+    },
+    ...state.tasks.map((task) => ({
+      id: `task-${task.id}`,
+      title: task.title,
+      detail:
+        state.projects.find((p) => p.id === task.project_id)?.name ?? "Task",
+      run: () => {
+        setProjectFilter(null);
+        setFilter("");
+        setPage("Day plan");
+        select(task);
+      },
+    })),
+  ];
   const layout = {
     "--sidebar-size": sidebarOpen
       ? `${Math.max(176, Math.min(300, sidebarWidth))}px`
@@ -349,36 +448,19 @@ export default function App() {
       className={`app-shell ${sidebarOpen ? "sidebar-open" : ""} ${showInspector ? "inspector-open" : ""}`}
       style={layout}
     >
-      <header className="window-chrome">
-        <div className="app-name">
-          <PanelsTopLeft size={16} />
-          <span>Open Work</span>
-        </div>
-        <button
-          className="icon-button"
-          aria-label={sidebarOpen ? "Hide sidebar" : "Show sidebar"}
-          title="Toggle sidebar"
-          onClick={() => setSidebarOpen(!sidebarOpen)}
-        >
-          <PanelLeft size={16} />
-        </button>
-        <span className="chrome-context">
-          {state.projects.find((p) => p.id === projectFilter)?.name ??
-            "Workspace"}
-        </span>
-        <div className="chrome-spacer" />
-        {workPage && (
-          <button
-            className="icon-button"
-            aria-label={
-              showInspector ? "Hide task inspector" : "Show task inspector"
-            }
-            onClick={() => setInspectorOpen(!inspectorOpen)}
-          >
-            <PanelRight size={16} />
-          </button>
-        )}
-      </header>
+      <WindowChrome
+        sidebarOpen={sidebarOpen}
+        inspectorOpen={showInspector}
+        inspectorAvailable={workPage}
+        toggleSidebar={() => setSidebarOpen((open) => !open)}
+        toggleInspector={() => setInspectorOpen((open) => !open)}
+        commands={() => setCommandsOpen(true)}
+        context={
+          state.projects.find((p) => p.id === projectFilter)?.name ??
+          "Workspace"
+        }
+        notify={notify}
+      />
       <div className="workspace-body">
         {sidebarOpen && (
           <Sidebar
@@ -627,7 +709,32 @@ export default function App() {
               />
             )}
             {page === "Settings" && (
-              <SettingsPanel snapshot={snapshot} act={act} notify={notify} />
+              <>
+                <section className="panel padded appearance-settings">
+                  <h2>Appearance</h2>
+                  <label>
+                    Theme
+                    <select
+                      aria-label="Theme"
+                      value={
+                        ["light", "dark"].includes(appearance)
+                          ? appearance
+                          : "system"
+                      }
+                      onChange={(event) => setAppearance(event.target.value)}
+                    >
+                      <option value="system">Follow system</option>
+                      <option value="light">Light</option>
+                      <option value="dark">Dark</option>
+                    </select>
+                  </label>
+                  <p className="hint">
+                    Pane sizes, visibility and selected task are remembered on
+                    this device.
+                  </p>
+                </section>
+                <SettingsPanel snapshot={snapshot} act={act} notify={notify} />
+              </>
             )}
           </div>
           <TimerStrip
@@ -726,6 +833,27 @@ export default function App() {
             });
             setProposal(null);
             notify("Revised plan applied. Commitments preserved.");
+          }}
+        />
+      )}
+      {commandsOpen && (
+        <CommandPalette
+          commands={commands}
+          close={() => setCommandsOpen(false)}
+        />
+      )}
+      {closeRequested && (
+        <CloseActivityDialog
+          close={() => setCloseRequested(false)}
+          recoveryRequired={state.meta.recovery_required}
+          background={async () => {
+            await getCurrentWindow().hide();
+            setCloseRequested(false);
+          }}
+          stop={async () => {
+            await act({ kind: "stop" });
+            closing.current = true;
+            await getCurrentWindow().close();
           }}
         />
       )}
