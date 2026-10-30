@@ -4,6 +4,7 @@ import type { PlannedBreak, Preview, Snapshot } from "./contracts";
 import { call, clock, duration, instant, localInput } from "./api";
 import { Dialog, Form } from "./components";
 import type { IntervalPosition } from "./timeline-layout";
+import { resizeEnd } from "./timeline-gestures";
 
 export const breakPresets = [
   { type: "coffee", title: "Coffee", minutes: 20, time: "11:30" },
@@ -31,12 +32,15 @@ export function BreakEditor({
     breakPresets.find((p) => p.type === (entry?.break_type ?? preset)) ??
     breakPresets[0];
   const next = localInput(Math.ceil(Date.now() / 300000) * 300000, zone);
+  const started = !!entry && entry.start <= Math.max(snapshot.now, Date.now());
   const wanted = entry
-    ? localInput(entry.preferred_start, zone)
+    ? localInput(started ? entry.start : entry.preferred_start, zone)
     : `${date}T${initial.time}`;
   const [type, setType] = useState(initial.type);
   const [title, setTitle] = useState(entry?.title ?? initial.title);
-  const [start, setStart] = useState(wanted < next ? next : wanted);
+  const [start, setStart] = useState(
+    entry ? wanted : wanted < next ? next : wanted,
+  );
   const [minutes, setMinutes] = useState(
     String(entry ? (entry.end - entry.start) / 60000 : initial.minutes),
   );
@@ -49,12 +53,21 @@ export function BreakEditor({
     close();
   };
   async function review(archived = false) {
-    const at = archived && entry ? entry.start : await instant(start);
+    const unchanged = !!entry && start === wanted;
+    const at =
+      entry && (archived || started)
+        ? entry.start
+        : unchanged
+          ? entry!.preferred_start
+          : await instant(start);
     const changed: PlannedBreak = {
       id: id.current,
       title,
       break_type: type,
-      preferred_start: at,
+      preferred_start:
+        entry && (archived || started || unchanged)
+          ? entry.preferred_start
+          : at,
       start: at,
       end: at + Number(minutes) * 60000,
       mode,
@@ -117,6 +130,7 @@ export function BreakEditor({
               type="number"
               min="1"
               max="480"
+              step="any"
               required
               value={minutes}
               onChange={(event) => setMinutes(event.target.value)}
@@ -132,10 +146,11 @@ export function BreakEditor({
           />
         </label>
         <label>
-          Preferred start · {zone}
+          {started ? "Started" : "Preferred start"} · {zone}
           <input
             type="datetime-local"
             required
+            disabled={started}
             value={start}
             onChange={(event) => setStart(event.target.value)}
           />
@@ -198,9 +213,16 @@ export function BreakChip({
     mode: "move" | "resize";
     delta: number;
   } | null>(null);
+  const shownStart = entry.start + (ghost?.mode === "move" ? ghost.delta : 0);
+  const shownEnd = entry.end + (ghost?.delta ?? 0);
   async function review(delta: number, mode: "move" | "resize") {
+    const now = Math.max(snapshot.now, Date.now());
+    if (mode === "move" && entry.start <= now) return;
     const start = entry.start + (mode === "move" ? delta : 0);
-    const end = entry.end + delta;
+    const end =
+      mode === "resize"
+        ? resizeEnd(start, entry.end, delta, now)
+        : entry.end + delta;
     if (end <= start) {
       notify("A break needs a positive duration.");
       return;
@@ -209,14 +231,20 @@ export function BreakChip({
       kind: "preview_timeline",
       edit: {
         kind: "break",
-        entry: { ...entry, preferred_start: start, start, end },
+        entry: {
+          ...entry,
+          preferred_start: mode === "move" ? start : entry.preferred_start,
+          start,
+          end,
+        },
       },
     });
     if (reply.preview) propose(reply.preview);
   }
   function begin(event: PointerEvent<HTMLElement>, mode: "move" | "resize") {
-    if (entry.start < snapshot.now) return;
     event.stopPropagation();
+    if (mode === "move" && entry.start <= Math.max(snapshot.now, Date.now()))
+      return;
     event.currentTarget.setPointerCapture(event.pointerId);
     drag.current = { y: event.clientY, mode, delta: 0 };
   }
@@ -225,8 +253,8 @@ export function BreakChip({
     <div
       role="button"
       tabIndex={0}
-      aria-label={`${entry.title} break, planned ${clock(entry.start, snapshot.state.meta.calendar.timezone)}, ${duration((entry.end - entry.start) / 1000)}. Enter to edit; arrow keys move five minutes.`}
-      title={`${entry.title} · ${clock(entry.start, snapshot.state.meta.calendar.timezone)}–${clock(entry.end, snapshot.state.meta.calendar.timezone)} · ${duration((entry.end - entry.start) / 1000)}${entry.start !== entry.preferred_start ? " · moved after work" : ""}`}
+      aria-label={`${entry.title} break, planned ${clock(entry.start, snapshot.state.meta.calendar.timezone)}, ${duration((entry.end - entry.start) / 1000)}. Enter to edit; arrow keys move five minutes; Shift and arrow keys resize.`}
+      title={`${entry.title} · ${clock(shownStart, snapshot.state.meta.calendar.timezone)}–${clock(shownEnd, snapshot.state.meta.calendar.timezone)} · ${duration((shownEnd - shownStart) / 1000)}${entry.start !== entry.preferred_start ? " · moved after work" : ""}`}
       className={`break-chip ${entry.break_type} ${ghost ? "dragging" : ""}`}
       style={{
         top:
@@ -242,8 +270,16 @@ export function BreakChip({
       onPointerDown={(event) => begin(event, "move")}
       onPointerMove={(event) => {
         if (!drag.current) return;
-        const delta =
+        let delta =
           Math.round(((event.clientY - drag.current.y) / scale) * 12) * 300000;
+        if (drag.current.mode === "resize")
+          delta =
+            resizeEnd(
+              entry.start,
+              entry.end,
+              delta,
+              Math.max(snapshot.now, Date.now()),
+            ) - entry.end;
         drag.current.delta = delta;
         setGhost({ mode: drag.current.mode, delta });
       }}
@@ -277,13 +313,14 @@ export function BreakChip({
         <span>{entry.title}</span>
       </strong>
       <small>
-        {duration((entry.end - entry.start) / 1000)}
+        {duration((shownEnd - shownStart) / 1000)}
         {!compact &&
-          ` · ${clock(entry.start, snapshot.state.meta.calendar.timezone)}`}
+          ` · ${clock(shownStart, snapshot.state.meta.calendar.timezone)}–${clock(shownEnd, snapshot.state.meta.calendar.timezone)}`}
       </small>
       <button
         className="resize-handle"
         aria-label={`Resize ${entry.title} break`}
+        title="Drag to adjust the end; cannot end before now"
         onPointerDown={(event) => begin(event, "resize")}
       >
         <GripHorizontal size={13} />

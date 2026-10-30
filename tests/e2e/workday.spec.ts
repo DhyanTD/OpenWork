@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { randomUUID } from "node:crypto";
-import type { Reply, Request } from "../../src/contracts";
+import type { Reply, Request, Preview } from "../../src/contracts";
 test("a workday keeps plans, interruptions, actual records and reports separate", async ({
   page,
 }, testInfo) => {
@@ -847,6 +847,8 @@ test("break chips and task duration changes are reviewed before saving", async (
     .getByRole("button", { name: "Apply schedule", exact: true })
     .click();
   const lunch = page.locator(".break-chip.lunch");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(lunch).toContainText("40m");
   const handle = lunch.getByRole("button", {
     name: "Resize Lunch break",
     exact: true,
@@ -865,6 +867,8 @@ test("break chips and task duration changes are reviewed before saving", async (
   await page
     .getByRole("button", { name: "Apply schedule", exact: true })
     .click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(lunch).toHaveAttribute("title", /13:00–14:10/);
   const lunchRect = await lunch.boundingBox();
   expect(lunchRect).not.toBeNull();
   await page.mouse.move(lunchRect!.x + lunchRect!.width / 2, lunchRect!.y + 10);
@@ -890,4 +894,224 @@ test("break chips and task duration changes are reviewed before saving", async (
   await page.screenshot({
     path: testInfo.outputPath("open-work-breaks-compact.png"),
   });
+});
+
+test("started task and break ends resize with a live lower bound", async ({
+  page,
+}, testInfo) => {
+  await page.goto("/");
+  const request = async (body: Request): Promise<Reply> => {
+    const response = await page.request.post("/__openwork", { data: body });
+    const reply: Reply = await response.json();
+    expect(reply.error).toBeNull();
+    return reply;
+  };
+  // Keep synthetic live gestures near midday on any machine clock/day.
+  let offset = 12 - new Date().getUTCHours();
+  if (offset > 12) offset -= 24;
+  const zone =
+    offset === 0
+      ? "UTC"
+      : `Etc/GMT${offset > 0 ? "-" : "+"}${Math.abs(offset)}`;
+  const date = new Intl.DateTimeFormat("en-CA", {
+    timeZone: zone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date());
+  const get = async () => (await request({ kind: "snapshot", date })).snapshot!;
+  const execute = async (
+    action: Extract<Request, { kind: "execute" }>["action"],
+  ) =>
+    request({
+      kind: "execute",
+      operation: randomUUID(),
+      expected: (await get()).state.meta.version,
+      action,
+    });
+  const calendar = (await get()).state.meta.calendar;
+  await execute({
+    kind: "save_calendar",
+    calendar: {
+      ...calendar,
+      timezone: zone,
+      workdays: [1, 2, 3, 4, 5, 6, 7],
+      start_minute: 0,
+      end_minute: 1440,
+      holidays: [],
+    },
+  });
+  const project = (await get()).state.projects[0];
+  await execute({
+    kind: "create_task",
+    project_id: project.id,
+    title: "Live resize work",
+    estimate_seconds: 3600,
+    deadline: null,
+    priority: "high",
+  });
+  const task = (await get()).state.tasks.find(
+    (t) => t.title === "Live resize work",
+  )!;
+  const start = Date.now() + 1800;
+  const scheduled = (
+    await request({ kind: "schedule_task", task_id: task.id, start })
+  ).preview!;
+  await execute({
+    kind: "apply_plan",
+    blocks: scheduled.blocks,
+    anchor: scheduled.anchor,
+    reason: "Live gesture fixture",
+  });
+  await expect.poll(() => Date.now()).toBeGreaterThan(start);
+  await execute({
+    kind: "start",
+    activity: {
+      task_id: task.id,
+      project_id: project.id,
+      title: task.title,
+      category: "focus",
+      notes: "",
+    },
+  });
+  await page.reload();
+  await page.getByLabel("Timeline date", { exact: true }).fill(date);
+  const block = page
+    .locator(".time-lane.planned")
+    .getByRole("button", { name: /Live resize work, planned/ })
+    .first();
+  const dragEnd = async (
+    handle: ReturnType<typeof page.getByRole>,
+    pixels: number,
+  ): Promise<Preview> => {
+    await handle.scrollIntoViewIfNeeded();
+    const rect = await handle.boundingBox();
+    expect(rect).not.toBeNull();
+    const reply = page.waitForResponse(
+      (response) =>
+        response.url().endsWith("/__openwork") &&
+        response.request().postDataJSON()?.kind === "preview_timeline",
+    );
+    await page.mouse.move(
+      rect!.x + rect!.width / 2,
+      rect!.y + rect!.height / 2,
+    );
+    await page.mouse.down();
+    await page.mouse.move(
+      rect!.x + rect!.width / 2,
+      rect!.y + rect!.height / 2 + pixels,
+      { steps: 6 },
+    );
+    await page.mouse.up();
+    const result: Reply = await (await reply).json();
+    expect(result.error).toBeNull();
+    await expect(
+      page.getByRole("heading", {
+        name: "Review your revised plan",
+        exact: true,
+      }),
+    ).toBeVisible();
+    return result.preview!;
+  };
+  const apply = async () => {
+    await page
+      .getByRole("button", { name: "Apply schedule", exact: true })
+      .click();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+  };
+  const actualTask = (await get()).state.segments;
+  const grow = await dragEnd(
+    block.getByRole("button", { name: "Resize Live resize work", exact: true }),
+    35,
+  );
+  expect(grow.edit!.kind).toBe("task_time");
+  if (grow.edit!.kind === "task_time")
+    expect(grow.edit!.block.end).toBe(start + 5_400_000);
+  await apply();
+  const shrink = await dragEnd(
+    block.getByRole("button", { name: "Resize Live resize work", exact: true }),
+    -200,
+  );
+  if (shrink.edit!.kind !== "task_time")
+    throw new Error("Expected task resize");
+  expect(shrink.edit!.block.end).toBeGreaterThanOrEqual(shrink.anchor);
+  expect(shrink.edit!.block.end).toBeLessThanOrEqual(shrink.anchor + 60_000);
+  expect(shrink.edit!.block.start).toBe(shrink.edit!.original.start);
+  await apply();
+  expect((await get()).state.segments).toEqual(actualTask);
+
+  const pauseStart = Date.now() + 1800;
+  const entry = {
+    id: `break-${randomUUID()}`,
+    title: "Live coffee",
+    break_type: "coffee",
+    preferred_start: pauseStart,
+    start: pauseStart,
+    end: pauseStart + 1_200_000,
+    mode: "at_time",
+    archived: false,
+  };
+  const edit = { kind: "break" as const, entry };
+  const proposed = (await request({ kind: "preview_timeline", edit })).preview!;
+  await execute({
+    kind: "apply_timeline",
+    edit,
+    anchor: proposed.anchor,
+    extend_deadlines: [],
+    reason: "Live break fixture",
+  });
+  await expect.poll(() => Date.now()).toBeGreaterThan(pauseStart);
+  await execute({
+    kind: "start",
+    activity: {
+      task_id: null,
+      project_id: null,
+      title: "Live coffee",
+      category: "break",
+      notes: "",
+    },
+  });
+  await page.reload();
+  await page.getByLabel("Timeline date", { exact: true }).fill(date);
+  const chip = page
+    .locator(".break-chip")
+    .getByRole("button", { name: "Resize Live coffee break", exact: true });
+  const actualBreak = (await get()).state.segments;
+  const longer = await dragEnd(chip, 35);
+  expect(longer.breaks.find((b) => b.id === entry.id)!.end).toBe(
+    entry.end + 1_800_000,
+  );
+  await apply();
+  const accepted = (await get()).state.breaks.find((b) => b.id === entry.id)!;
+  expect(accepted.start).toBe(pauseStart);
+  const shorter = await dragEnd(chip, -200);
+  const resized = shorter.breaks.find((b) => b.id === entry.id)!;
+  expect(resized.start).toBe(pauseStart);
+  expect(resized.end).toBeGreaterThanOrEqual(shorter.anchor);
+  expect(resized.end).toBeLessThanOrEqual(shorter.anchor + 60_000);
+  await page.getByRole("button", { name: "Close dialog", exact: true }).click();
+  expect((await get()).state.breaks.find((b) => b.id === entry.id)).toEqual(
+    accepted,
+  );
+  await dragEnd(chip, -200);
+  await apply();
+  expect((await get()).state.segments).toEqual(actualBreak);
+  await page.reload();
+  await page.getByLabel("Timeline date", { exact: true }).fill(date);
+  await chip.scrollIntoViewIfNeeded();
+  await page.screenshot({
+    path: testInfo.outputPath("open-work-live-resize.png"),
+  });
+  await chip.locator("..").dblclick();
+  await expect(page.getByLabel(/Started ·/)).toBeDisabled();
+  await page.keyboard.press("Escape");
+  await chip.locator("..").press("Shift+ArrowDown");
+  await expect(
+    page.getByRole("heading", {
+      name: "Review your revised plan",
+      exact: true,
+    }),
+  ).toBeVisible();
+  await page.keyboard.press("Escape");
+  expect((await get()).state.segments).toEqual(actualBreak);
 });

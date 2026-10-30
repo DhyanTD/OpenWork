@@ -24,6 +24,7 @@ import { call, clock, duration, instant, localInput } from "./api";
 import { Dialog, Form } from "./components";
 import { arrangeSegments, arrangeIntervals } from "./timeline-layout";
 import { BreakEditor, BreakChip, breakPresets } from "./Breaks";
+import { resizeEnd } from "./timeline-gestures";
 type Props = {
   snapshot: Snapshot;
   propose: (preview: Preview) => void;
@@ -114,8 +115,7 @@ export default function Timeline({
   ) {
     if (
       block.pinned ||
-      (block.start < snapshot.now && mode !== "resize") ||
-      block.end <= snapshot.now
+      (block.start <= Math.max(snapshot.now, Date.now()) && mode !== "resize")
     )
       return;
     e.stopPropagation();
@@ -124,8 +124,17 @@ export default function Timeline({
   }
   function move(e: PointerEvent<HTMLDivElement>) {
     if (!drag.current) return;
-    const delta =
+    let delta =
       Math.round(((e.clientY - drag.current.y) / scale) * 12) * 300000;
+    const block = plannedBlocks.find((b) => b.id === drag.current!.id);
+    if (block && drag.current.mode === "resize")
+      delta =
+        resizeEnd(
+          block.start,
+          block.end,
+          delta,
+          Math.max(snapshot.now, Date.now()),
+        ) - block.end;
     drag.current.delta = delta;
     setGhost({ id: drag.current.id, delta, mode: drag.current.mode });
   }
@@ -138,7 +147,15 @@ export default function Timeline({
     const next = {
       ...block,
       start: block.start + (gesture.mode === "move" ? gesture.delta : 0),
-      end: block.end + gesture.delta,
+      end:
+        gesture.mode === "resize"
+          ? resizeEnd(
+              block.start,
+              block.end,
+              gesture.delta,
+              Math.max(snapshot.now, Date.now()),
+            )
+          : block.end + gesture.delta,
     };
     void preview(next).catch((e: Error) => notify(e.message));
   }
@@ -289,7 +306,7 @@ export default function Timeline({
                   key={block.id}
                   role="button"
                   tabIndex={0}
-                  aria-label={`${item?.title}, planned ${clock(block.start, state.meta.calendar.timezone)}${part ? `, ${part}` : ""}. Enter to edit; arrow keys move five minutes.`}
+                  aria-label={`${item?.title}, planned ${clock(block.start, state.meta.calendar.timezone)}${part ? `, ${part}` : ""}. Enter to edit; arrow keys move five minutes; Shift and arrow keys resize.`}
                   className={`plan-block ${position(start, end).height < 65 ? "short-block" : ""} ${selectedTaskId === block.task_id ? "selected" : ""} ${block.pinned ? "pinned" : ""} ${ghost?.id === block.id ? "dragging" : ""}`}
                   title={`Planned: ${item?.title ?? "Task"}${part ? ` · ${part} · same task` : ""} · ${clock(start, state.meta.calendar.timezone)}–${clock(end, state.meta.calendar.timezone)}`}
                   style={{
@@ -315,11 +332,23 @@ export default function Timeline({
                       !block.pinned
                     ) {
                       e.preventDefault();
+                      if (
+                        !e.shiftKey &&
+                        block.start <= Math.max(snapshot.now, Date.now())
+                      )
+                        return;
                       const shift = (e.key === "ArrowUp" ? -1 : 1) * 300000;
                       void preview({
                         ...block,
                         start: block.start + (e.shiftKey ? 0 : shift),
-                        end: block.end + shift,
+                        end: e.shiftKey
+                          ? resizeEnd(
+                              block.start,
+                              block.end,
+                              shift,
+                              Math.max(snapshot.now, Date.now()),
+                            )
+                          : block.end + shift,
                       }).catch((e: Error) => notify(e.message));
                     }
                   }}
@@ -354,6 +383,7 @@ export default function Timeline({
                     <button
                       className="resize-handle"
                       aria-label={`Resize ${item?.title}`}
+                      title="Drag to adjust the end; cannot end before now"
                       onPointerDown={(e) => begin(e, block, "resize")}
                     >
                       <GripHorizontal size={16} />
@@ -654,14 +684,16 @@ function BlockEditor({
         }}
       >
         <p className="hint">
-          This edits future reservations. Recorded work and deadlines stay in
-          their own history.
+          Adjust the reserved end, including while work is in progress. The end
+          cannot be earlier than now. Recorded work and deadlines stay in their
+          own history.
         </p>
         <label>
           Start · {timezone}
           <input
             type="datetime-local"
             required
+            disabled={block.start <= Math.max(snapshot.now, Date.now())}
             value={start}
             onChange={(e) => setStart(e.target.value)}
           />
@@ -827,6 +859,13 @@ export function ScheduleReview({
         )}
         {preview.edit?.kind === "task_time" && (
           <section className="break-review">
+            <p>
+              Reserved end:{" "}
+              {clock(
+                preview.edit.block.end,
+                snapshot.state.meta.calendar.timezone,
+              )}
+            </p>
             <label className="checkbox">
               <input
                 type="checkbox"
@@ -847,6 +886,13 @@ export function ScheduleReview({
               the original estimate are preserved.
             </p>
           </section>
+        )}
+        {preview.edit && (
+          <p className="hint">
+            Only the end of a started block can be adjusted. It cannot be before
+            now; dragging stops at the next minute. Apply before that end
+            passes, or review a new change.
+          </p>
         )}
         {preview.task_changes.map((task) => (
           <p className="hint" key={task.id}>
