@@ -63,3 +63,7 @@ Use Schedule task to reserve remaining work from an explicit future start; previ
 Add Coffee (20 minutes), Lunch (40 minutes), short or custom breaks directly above the day timeline. Breaks have a separate labelled lane and support drag, resize and exact duration editing. The default moves an overlapping break after the task. Keeping the break at its requested time offers a revised plan and optional agreed-deadline extensions before Apply. Task duration edits can change reserved time alone or explicitly revise remaining effort. Original commitments and actual records are preserved. See [the guide](documentation/user-guide.md#add-and-adjust-breaks).
 
 Schema 1 workspaces receive a consistent backup before upgrading to schema 2; legacy lunch gaps become visible movable breaks for the next 90 calendar days. Native gesture and full release qualification gaps remain documented in [acceptance](documentation/acceptance.md).
+
+## Resize after starting (0.1.5)
+
+Drag the bottom handle of a started break or task to extend or shorten its reserved time. The end stops at the current time rounded up to the next minute. Started flexible breaks keep their accepted start, and the clock is checked again on Apply. Recorded work, estimates and commitments retain their existing review rules. No database migration is needed.
