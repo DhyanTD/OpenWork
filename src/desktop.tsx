@@ -324,3 +324,49 @@ export function CloseActivityDialog({
     </Dialog>
   );
 }
+
+export function ActionMenu({ actions }: { actions: Command[] }) {
+  const details = useRef<HTMLDetailsElement>(null);
+  useEffect(() => {
+    const outside = (event: globalThis.PointerEvent) => {
+      if (
+        event.target instanceof Node &&
+        !details.current?.contains(event.target)
+      )
+        details.current?.removeAttribute("open");
+    };
+    document.addEventListener("pointerdown", outside);
+    return () => document.removeEventListener("pointerdown", outside);
+  }, []);
+  return (
+    <details
+      className="toolbar-more"
+      ref={details}
+      onKeyDown={(event) => {
+        if (event.key === "Escape") {
+          event.preventDefault();
+          details.current?.removeAttribute("open");
+          details.current?.querySelector("summary")?.focus();
+        }
+      }}
+    >
+      <summary aria-label="More actions" title="More actions">
+        •••
+      </summary>
+      <div className="toolbar-menu">
+        {actions.map((action) => (
+          <button
+            key={action.id}
+            disabled={action.disabled}
+            onClick={() => {
+              details.current?.removeAttribute("open");
+              action.run();
+            }}
+          >
+            {action.title}
+          </button>
+        ))}
+      </div>
+    </details>
+  );
+}

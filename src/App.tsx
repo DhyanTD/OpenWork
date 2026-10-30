@@ -38,6 +38,7 @@ import {
   Welcome,
 } from "./components";
 import {
+  ActionMenu,
   CloseActivityDialog,
   CommandPalette,
   WindowChrome,
@@ -539,7 +540,7 @@ export default function App() {
             {page === "Day plan" && (
               <>
                 <button
-                  className="button small"
+                  className="button small secondary-tool"
                   onClick={() => setModal({ kind: "event" })}
                 >
                   Fixed event
@@ -563,14 +564,17 @@ export default function App() {
               </>
             )}
             <button
-              className="button small"
+              className="button small secondary-tool"
               onClick={() => setModal({ kind: "manual" })}
               title="Log past work"
             >
               <Clock3 size={13} />
               <span>Log past work</span>
             </button>
-            <button className="button small" onClick={createTask}>
+            <button
+              className="button small secondary-tool"
+              onClick={createTask}
+            >
               <Plus size={13} />
               New task
             </button>
@@ -581,6 +585,31 @@ export default function App() {
             >
               Capture
             </button>
+            <ActionMenu
+              actions={[
+                {
+                  id: "manual",
+                  title: "Log past work",
+                  run: () => setModal({ kind: "manual" }),
+                },
+                { id: "task", title: "New task", run: createTask },
+                {
+                  id: "event",
+                  title: "Fixed event",
+                  run: () => setModal({ kind: "event" }),
+                },
+                ...(changedPlan
+                  ? [
+                      {
+                        id: "undo",
+                        title: "Undo last schedule change",
+                        run: () =>
+                          run({ kind: "undo_plan", audit_id: changedPlan.id }),
+                      },
+                    ]
+                  : []),
+              ]}
+            />
           </header>
           {state.meta.recovery_required && (
             <div className="recovery-banner" role="alert">
@@ -626,7 +655,7 @@ export default function App() {
               <div className="toolbar-spacer" />
               {changedPlan && (
                 <button
-                  className="text-button"
+                  className="text-button schedule-undo"
                   onClick={() =>
                     run({ kind: "undo_plan", audit_id: changedPlan.id })
                   }

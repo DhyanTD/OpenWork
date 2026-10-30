@@ -1664,3 +1664,53 @@ kbd {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+
+.toolbar-more {
+  display: none;
+  position: relative;
+}
+.toolbar-more > summary {
+  list-style: none;
+  padding: 3px 8px;
+  min-height: 26px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--surface);
+  cursor: pointer;
+}
+.toolbar-more > summary::-webkit-details-marker {
+  display: none;
+}
+.toolbar-menu {
+  position: absolute;
+  z-index: 10;
+  right: 0;
+  top: calc(100% + 5px);
+  width: 195px;
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: var(--surface);
+  box-shadow: 0 5px 20px var(--shadow);
+}
+.toolbar-menu button {
+  display: block;
+  width: 100%;
+  padding: 8px;
+  text-align: left;
+  font-size: 12px;
+}
+@media (max-width: 1150px) {
+  .workspace-toolbar .secondary-tool,
+  .schedule-notice .schedule-undo {
+    display: none;
+  }
+  .toolbar-more {
+    display: block;
+  }
+}
+.toolbar-more > summary {
+  margin: 0;
+  color: var(--text);
+  font-size: 12px;
+}
