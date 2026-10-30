@@ -69,7 +69,7 @@ export function BreakEditor({
           ? entry.preferred_start
           : at,
       start: at,
-      end: at + Number(minutes) * 60000,
+      end: at + Math.round(Number(minutes) * 60000),
       mode,
       archived,
     };

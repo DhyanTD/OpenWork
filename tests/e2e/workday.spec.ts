@@ -1104,6 +1104,15 @@ test("started task and break ends resize with a live lower bound", async ({
   });
   await chip.locator("..").dblclick();
   await expect(page.getByLabel(/Started ·/)).toBeDisabled();
+  await page
+    .getByRole("button", { name: "Preview break", exact: true })
+    .click();
+  await expect(
+    page.getByRole("heading", {
+      name: "Review your revised plan",
+      exact: true,
+    }),
+  ).toBeVisible();
   await page.keyboard.press("Escape");
   await chip.locator("..").press("Shift+ArrowDown");
   await expect(
