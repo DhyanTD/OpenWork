@@ -12,3 +12,23 @@ export function resizeEnd(
     Math.ceil((now + 1) / 60_000) * 60_000,
   );
 }
+
+export type TimeRange = { start: number; end: number };
+
+// Recorded work stays in the past; moving preserves duration. Validation and
+// correction history are owned by Rust when the reviewed change is saved.
+export function recordedRange(
+  range: TimeRange,
+  delta: number,
+  mode: "move" | "resize",
+  now: number,
+): TimeRange {
+  if (mode === "move") {
+    const shift = Math.min(delta, now - range.end);
+    return { start: range.start + shift, end: range.end + shift };
+  }
+  return {
+    start: range.start,
+    end: Math.min(now, Math.max(range.start + 1, range.end + delta)),
+  };
+}

@@ -16,7 +16,8 @@ import type {
   Task,
 } from "./contracts";
 import { instant, localInput, duration, call } from "./api";
-export type Act = (action: Action) => Promise<void>;
+import type { TimeRange } from "./timeline-gestures";
+export type Act = (action: Action, expected?: number) => Promise<void>;
 export function Dialog({
   title,
   children,
@@ -464,24 +465,31 @@ export function CategorySelect({
 export function ManualForm({
   snapshot,
   segment,
+  proposed,
+  expected,
   act,
   close,
 }: {
   snapshot: Snapshot;
   segment?: Segment;
+  proposed?: TimeRange;
+  expected?: number;
   act: Act;
   close: () => void;
 }) {
   const tz = snapshot.state.meta.calendar.timezone;
+  const version = useRef(expected ?? snapshot.state.meta.version);
+  const originalStart = useRef(
+    proposed?.start ?? segment?.start ?? Date.now() - 1800000,
+  );
+  const originalEnd = useRef(proposed?.end ?? segment?.end ?? Date.now());
   const [title, setTitle] = useState(segment?.activity.title ?? "");
   const [category, setCategory] = useState(
     segment?.activity.category ?? "focus",
   );
   const [task, setTask] = useState(segment?.activity.task_id ?? "");
-  const [start, setStart] = useState(
-    localInput(segment?.start ?? Date.now() - 1800000, tz),
-  );
-  const [end, setEnd] = useState(localInput(segment?.end ?? Date.now(), tz));
+  const [start, setStart] = useState(localInput(originalStart.current, tz));
+  const [end, setEnd] = useState(localInput(originalEnd.current, tz));
   const [reason, setReason] = useState("");
   const [approx, setApprox] = useState(segment?.status === "approximate");
   const [replace, setReplace] = useState(false);
@@ -491,17 +499,23 @@ export function ManualForm({
       close={close}
     >
       <Form
-        label="Save record"
+        label={segment ? "Save correction" : "Save record"}
         submit={async () => {
           const activity: Activity = {
             title,
             category,
             task_id: task || null,
-            project_id: null,
+            project_id: segment?.activity.project_id ?? null,
             notes: segment?.activity.notes ?? "",
           };
-          const from = await instant(start);
-          const to = await instant(end);
+          const from =
+            segment && start === localInput(originalStart.current, tz)
+              ? originalStart.current
+              : await instant(start);
+          const to =
+            segment && end === localInput(originalEnd.current, tz)
+              ? originalEnd.current
+              : await instant(end);
           await act(
             segment
               ? {
@@ -522,10 +536,32 @@ export function ManualForm({
                   replace_overlaps: replace,
                   reason,
                 },
+            segment ? version.current : undefined,
           );
           close();
         }}
       >
+        {segment && proposed && (
+          <section className="actual-correction-review">
+            <h3>Review actual time</h3>
+            <p>
+              Recorded: {localInput(segment.start, tz).replace("T", " ")} →{" "}
+              {localInput(segment.end!, tz).replace("T", " ")} ·{" "}
+              {duration((segment.end! - segment.start) / 1000)}
+            </p>
+            <p>
+              Proposed: {start.replace("T", " ")} → {end.replace("T", " ")}
+              {start === localInput(proposed.start, tz) &&
+                end === localInput(proposed.end, tz) &&
+                ` · ${duration((proposed.end - proposed.start) / 1000)}`}
+            </p>
+            <p className="hint">
+              This corrects work already recorded. Totals and remaining effort
+              are recalculated. The accepted plan stays separate; overlapping
+              records must be resolved first.
+            </p>
+          </section>
+        )}
         <label>
           Activity
           <input

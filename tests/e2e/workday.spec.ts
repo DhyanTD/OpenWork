@@ -1040,6 +1040,26 @@ test("started task and break ends resize with a live lower bound", async ({
   await apply();
   expect((await get()).state.segments).toEqual(actualTask);
 
+  const liveHandle = page
+    .locator(".actual-block.recording")
+    .getByRole("button", {
+      name: "Adjust planned end for Live resize work",
+      exact: true,
+    });
+  const liveEnd = await dragEnd(liveHandle, 35);
+  if (liveEnd.edit?.kind !== "task_time")
+    throw new Error("Live handle should adjust the plan");
+  expect(liveEnd.edit.block.end).toBeGreaterThan(liveEnd.anchor + 29 * 60_000);
+  expect(liveEnd.edit.block.end).toBeLessThan(liveEnd.anchor + 31 * 60_000);
+  await apply();
+  expect((await get()).state.segments).toEqual(actualTask);
+  const liveShorter = await dragEnd(liveHandle, -100);
+  if (liveShorter.edit?.kind !== "task_time")
+    throw new Error("Expected a planned end");
+  expect(liveShorter.edit.block.end).toBeGreaterThanOrEqual(liveShorter.anchor);
+  await apply();
+  expect((await get()).state.segments).toEqual(actualTask);
+
   const pauseStart = Date.now() + 1800;
   const entry = {
     id: `break-${randomUUID()}`,
@@ -1123,4 +1143,198 @@ test("started task and break ends resize with a live lower bound", async ({
   ).toBeVisible();
   await page.keyboard.press("Escape");
   expect((await get()).state.segments).toEqual(actualBreak);
+});
+
+test("planned handles and recorded duration corrections work directly on the timeline", async ({
+  page,
+}, testInfo) => {
+  await page.goto("/");
+  const request = async (body: Request): Promise<Reply> => {
+    const response = await page.request.post("/__openwork", { data: body });
+    const reply: Reply = await response.json();
+    expect(reply.error).toBeNull();
+    return reply;
+  };
+  const past = new Date();
+  past.setUTCDate(past.getUTCDate() - 7);
+  const date = past.toISOString().slice(0, 10);
+  const future = new Date();
+  future.setUTCDate(future.getUTCDate() + 3);
+  const scheduledDate = future.toISOString().slice(0, 10);
+  const get = async () => (await request({ kind: "snapshot", date })).snapshot!;
+  const execute = async (
+    action: Extract<Request, { kind: "execute" }>["action"],
+  ) =>
+    request({
+      kind: "execute",
+      operation: randomUUID(),
+      expected: (await get()).state.meta.version,
+      action,
+    });
+  await execute({ kind: "stop" });
+  const project = (await get()).state.projects[0];
+  await execute({
+    kind: "create_task",
+    project_id: project.id,
+    title: "Timeline correction work",
+    estimate_seconds: 1800,
+    deadline: null,
+    priority: "normal",
+  });
+  const task = (await get()).state.tasks.find(
+    (t) => t.title === "Timeline correction work",
+  )!;
+  const start =
+    Number(
+      (await request({ kind: "local_instant", value: `${date}T09:00` })).output,
+    ) + 12_345;
+  const reserveAt = Number(
+    (await request({ kind: "local_instant", value: `${scheduledDate}T11:00` }))
+      .output,
+  );
+  const proposal = (
+    await request({ kind: "schedule_task", task_id: task.id, start: reserveAt })
+  ).preview!;
+  await execute({
+    kind: "apply_plan",
+    blocks: proposal.blocks,
+    anchor: proposal.anchor,
+    reason: "Visible short task handle fixture",
+  });
+  const record = async (from: number, to: number, title: string) =>
+    execute({
+      kind: "manual",
+      activity: {
+        task_id: task.id,
+        project_id: project.id,
+        title,
+        category: "focus",
+        notes: "",
+      },
+      start: from,
+      end: to,
+      approximate: false,
+      replace_overlaps: false,
+      reason: "Synthetic recorded interval",
+    });
+  await record(start, start + 1_800_000, task.title);
+  await record(
+    start + 3_600_000,
+    start + 5_400_000,
+    "Neighbouring recorded work",
+  );
+  await page.reload();
+  await page.getByLabel("Timeline date", { exact: true }).fill(scheduledDate);
+  const planned = page
+    .locator(".time-lane.planned")
+    .getByRole("button", { name: /Timeline correction work, planned/ })
+    .first();
+  const plannedHandle = planned.getByRole("button", {
+    name: "Resize Timeline correction work",
+    exact: true,
+  });
+  await plannedHandle.scrollIntoViewIfNeeded();
+  await expect(plannedHandle).toBeVisible();
+  expect((await plannedHandle.boundingBox())!.width).toBeGreaterThanOrEqual(30);
+  await planned.press("Shift+ArrowDown");
+  await expect(
+    page.getByRole("heading", {
+      name: "Review your revised plan",
+      exact: true,
+    }),
+  ).toBeVisible();
+  await page.keyboard.press("Escape");
+  await page.getByLabel("Timeline date", { exact: true }).fill(date);
+  const actual = page
+    .locator(".time-lane.actual")
+    .getByRole("button", { name: /^Timeline correction work, actual focus/ });
+  const handle = actual.getByRole("button", {
+    name: "Resize actual Timeline correction work",
+    exact: true,
+  });
+  const drag = async (
+    target: ReturnType<typeof page.getByRole>,
+    pixels: number,
+    body = false,
+  ) => {
+    await target.scrollIntoViewIfNeeded();
+    const rect = await target.boundingBox();
+    expect(rect).not.toBeNull();
+    const x = rect!.x + rect!.width / 2;
+    const y = body ? rect!.y + 6 : rect!.y + rect!.height / 2;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x, y + pixels, { steps: 5 });
+    await page.mouse.up();
+    await expect(
+      page.getByRole("heading", { name: "Correct recorded work", exact: true }),
+    ).toBeVisible();
+  };
+  const save = async (reason: string) => {
+    await page.getByLabel("Reason", { exact: true }).fill(reason);
+    await page
+      .getByRole("button", { name: "Save correction", exact: true })
+      .click();
+  };
+  const current = async () =>
+    (await get()).state.segments.find((s) => s.activity.title === task.title)!;
+  const original = await current();
+  const planBefore = (await get()).state.meta.plan;
+  await drag(handle, 17.5);
+  await expect(page.locator(".actual-correction-review")).toContainText("30m");
+  await expect(page.locator(".actual-correction-review")).toContainText("45m");
+  await page.keyboard.press("Escape");
+  expect(await current()).toEqual(original);
+  await drag(handle, 17.5);
+  await save("Reviewed extension from the timeline");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  const extended = await current();
+  expect(extended.start).toBe(start);
+  expect(extended.end).toBe(start + 2_700_000);
+  expect(extended.supersedes).toBe(original.id);
+  expect((await get()).state.meta.plan).toEqual(planBefore);
+  await drag(handle, -17.5);
+  await save("Reviewed contraction from the timeline");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  const contracted = await current();
+  expect(contracted.start).toBe(start);
+  expect(contracted.end).toBe(start + 1_800_000);
+  expect(contracted.supersedes).toBe(extended.id);
+  await drag(actual, 17.5, true);
+  await save("Moved recorded work by fifteen minutes");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  const moved = await current();
+  expect(moved.start).toBe(start + 900_000);
+  expect(moved.end).toBe(start + 2_700_000);
+  await drag(handle, 35);
+  await save("Overlapping correction must fail");
+  await expect(page.getByRole("alert")).toContainText("overlaps recorded work");
+  expect(await current()).toEqual(moved);
+  await page.keyboard.press("Escape");
+  await actual.press("Shift+ArrowDown");
+  await expect(
+    page.getByRole("heading", { name: "Correct recorded work", exact: true }),
+  ).toBeVisible();
+  await execute({
+    kind: "create_project",
+    name: "Concurrent correction fixture",
+    color: "#648ed6",
+  });
+  await save("Stale correction must fail");
+  await expect(page.getByRole("alert")).toContainText("workspace changed");
+  expect(await current()).toEqual(moved);
+  await page.keyboard.press("Escape");
+  await page.reload();
+  await page.getByLabel("Timeline date", { exact: true }).fill(date);
+  await handle.scrollIntoViewIfNeeded();
+  await page.screenshot({
+    path: testInfo.outputPath("open-work-actual-handles.png"),
+  });
+  await page.getByRole("button", { name: "Week", exact: true }).click();
+  await expect(
+    page.getByRole("button", {
+      name: "Resize actual Timeline correction work",
+      exact: true,
+    }),
+  ).toBeVisible();
 });

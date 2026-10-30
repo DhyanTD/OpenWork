@@ -1,0 +1,231 @@
+import { useRef, useState, type PointerEvent } from "react";
+import { CheckCircle2, CircleDot, GripHorizontal } from "lucide-react";
+import type { Block, Segment, Snapshot } from "./contracts";
+import { clock, duration } from "./api";
+import { recordedRange, resizeEnd, type TimeRange } from "./timeline-gestures";
+
+export type CorrectTime = (
+  segment: Segment,
+  proposed: TimeRange,
+  version: number,
+) => void;
+
+export function ActualBlock({
+  segment,
+  top,
+  height,
+  column,
+  columns,
+  snapshot,
+  scale,
+  compact,
+  plan,
+  inspect,
+  correct,
+  editPlan,
+  resizePlan,
+  schedule,
+  notify,
+}: {
+  segment: Segment;
+  top: number;
+  height: number;
+  column: number;
+  columns: number;
+  snapshot: Snapshot;
+  scale: number;
+  compact: boolean;
+  plan?: Block;
+  inspect: () => void;
+  correct: CorrectTime;
+  editPlan: (block: Block) => void;
+  resizePlan: (block: Block) => Promise<void>;
+  schedule?: () => void;
+  notify: (message: string) => void;
+}) {
+  const live = segment.end === null;
+  const zone = snapshot.state.meta.calendar.timezone;
+  const gesture = useRef<{
+    y: number;
+    at: number;
+    delta: number;
+    mode: "move" | "resize";
+  } | null>(null);
+  const suppressClick = useRef(false);
+  const [ghost, setGhost] = useState<TimeRange | null>(null);
+  const now = () => Math.max(snapshot.now, Date.now());
+  const original = { start: segment.start, end: segment.end ?? now() };
+  const range = (delta: number, mode: "move" | "resize", at = now()) =>
+    live && plan
+      ? { start: plan.start, end: resizeEnd(plan.start, at, delta, now()) }
+      : recordedRange(original, delta, mode, now());
+  const begin = (event: PointerEvent<HTMLElement>, mode: "move" | "resize") => {
+    event.stopPropagation();
+    if (
+      snapshot.state.meta.recovery_required ||
+      (live && (!plan || mode === "move"))
+    )
+      return;
+    event.currentTarget.setPointerCapture(event.pointerId);
+    gesture.current = { y: event.clientY, at: now(), delta: 0, mode };
+    suppressClick.current = false;
+  };
+  const review = (changed: TimeRange) => {
+    if (live && plan) {
+      void resizePlan({ ...plan, end: changed.end }).catch((error: Error) =>
+        notify(error.message),
+      );
+    } else if (!live) correct(segment, changed, snapshot.state.meta.version);
+  };
+  const edit = () => {
+    if (live) {
+      if (plan) editPlan(plan);
+      else schedule?.();
+    } else correct(segment, original, snapshot.state.meta.version);
+  };
+  const shown = !live && ghost ? ghost : original;
+  const shownTop =
+    !live && ghost
+      ? Math.max(0, ((shown.start - snapshot.view_start) / 3_600_000) * scale)
+      : top;
+  const shownHeight =
+    !live && ghost
+      ? Math.max(
+          compact ? 24 : 40,
+          ((Math.min(shown.end, snapshot.view_end) -
+            Math.max(shown.start, snapshot.view_start)) /
+            3_600_000) *
+            scale,
+        )
+      : height;
+  const width = {
+    left: `calc(${(column / columns) * 100}% + 3px)`,
+    right: `calc(${((columns - column - 1) / columns) * 100}% + 3px)`,
+  };
+  return (
+    <>
+      <div
+        role="button"
+        tabIndex={0}
+        className={`actual-block ${segment.activity.category} ${live ? "recording" : "editable-record"} ${shownHeight < 55 ? "short-record" : ""} ${ghost && !live ? "dragging" : ""}`}
+        aria-label={`${segment.activity.title}, actual ${segment.activity.category}, ${clock(segment.start, segment.timezone)}${segment.end ? ` to ${clock(segment.end, segment.timezone)}` : ", running"}, ${segment.status}`}
+        title={`Actual: ${segment.activity.title} · ${segment.activity.category} · ${segment.status} · ${clock(shown.start, zone)}–${clock(shown.end, zone)}${live ? " · recording now; handle adjusts planned end" : " · drag to correct; Shift and arrows resize"}`}
+        style={{ top: shownTop, height: shownHeight, ...width }}
+        onPointerDown={(event) => begin(event, "move")}
+        onPointerMove={(event) => {
+          if (!gesture.current) return;
+          const delta =
+            Math.round(((event.clientY - gesture.current.y) / scale) * 12) *
+            300_000;
+          gesture.current.delta = delta;
+          setGhost(range(delta, gesture.current.mode, gesture.current.at));
+        }}
+        onPointerUp={(event) => {
+          event.stopPropagation();
+          const movement = gesture.current;
+          gesture.current = null;
+          setGhost(null);
+          if (movement?.delta) {
+            suppressClick.current = true;
+            review(range(movement.delta, movement.mode, movement.at));
+          }
+        }}
+        onPointerCancel={() => {
+          gesture.current = null;
+          suppressClick.current = true;
+          setGhost(null);
+        }}
+        onClick={() => {
+          if (suppressClick.current) {
+            suppressClick.current = false;
+            return;
+          }
+          inspect();
+        }}
+        onDoubleClick={edit}
+        onKeyDown={(event) => {
+          if (event.key === "Enter") {
+            event.preventDefault();
+            edit();
+          }
+          if (
+            !["ArrowUp", "ArrowDown"].includes(event.key) ||
+            (live && (!event.shiftKey || !plan)) ||
+            snapshot.state.meta.recovery_required
+          )
+            return;
+          event.preventDefault();
+          const delta = (event.key === "ArrowUp" ? -1 : 1) * 300_000;
+          review(
+            live && plan
+              ? {
+                  start: plan.start,
+                  end: resizeEnd(plan.start, plan.end, delta, now()),
+                }
+              : range(delta, event.shiftKey ? "resize" : "move"),
+          );
+        }}
+      >
+        {shownHeight >= 55 && (
+          <span className="block-project">
+            {live ? "Recording now" : "Recorded"} · {segment.activity.category}
+            {segment.status !== "confirmed" && ` · ${segment.status}`}
+          </span>
+        )}
+        <strong className="block-title">
+          {live ? <CircleDot size={12} /> : <CheckCircle2 size={12} />}
+          <span>{segment.activity.title}</span>
+          {live && <em className="recording-label">Live</em>}
+        </strong>
+        {!compact && (
+          <span className="block-time">
+            {clock(shown.start, zone)}–{clock(shown.end, zone)} ·{" "}
+            {duration((shown.end - shown.start) / 1000)}
+          </span>
+        )}
+        <button
+          className="resize-handle"
+          aria-label={
+            live
+              ? `Adjust planned end for ${segment.activity.title}`
+              : `Resize actual ${segment.activity.title}`
+          }
+          title={
+            live
+              ? "Adjust planned finish; actual time keeps recording"
+              : "Drag to correct recorded duration"
+          }
+          disabled={
+            snapshot.state.meta.recovery_required ||
+            (live && !plan && !schedule)
+          }
+          onPointerDown={(event) => begin(event, "resize")}
+          onKeyDown={(event) => {
+            if (["Enter", " "].includes(event.key)) event.stopPropagation();
+          }}
+          onClick={(event) => {
+            event.stopPropagation();
+            if (suppressClick.current) {
+              suppressClick.current = false;
+              return;
+            }
+            edit();
+          }}
+        >
+          <GripHorizontal size={13} />
+        </button>
+      </div>
+      {live && ghost && (
+        <div
+          className="actual-plan-target"
+          style={{
+            top: ((ghost.end - snapshot.view_start) / 3_600_000) * scale,
+            ...width,
+          }}
+        >
+          <span>Planned end {clock(ghost.end, zone)}</span>
+        </div>
+      )}
+    </>
+  );
+}

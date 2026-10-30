@@ -3,7 +3,6 @@ import {
   ArrowUpRight,
   CalendarDays,
   CheckCircle2,
-  CircleDot,
   Coffee,
   GripHorizontal,
   LockKeyhole,
@@ -25,12 +24,14 @@ import { Dialog, Form } from "./components";
 import { arrangeSegments, arrangeIntervals } from "./timeline-layout";
 import { BreakEditor, BreakChip, breakPresets } from "./Breaks";
 import { resizeEnd } from "./timeline-gestures";
+import { ActualBlock, type CorrectTime } from "./ActualBlock";
 type Props = {
   snapshot: Snapshot;
   propose: (preview: Preview) => void;
   notify: (message: string) => void;
   task: (task: Task) => void;
   segment?: (segment: Segment) => void;
+  correct: CorrectTime;
   selectedTaskId?: string;
   compact?: boolean;
   editEvent?: (event: CalendarEvent) => void;
@@ -44,11 +45,13 @@ export default function Timeline({
   compact = false,
   editEvent,
   segment: inspectSegment,
+  correct,
   selectedTaskId,
   schedule,
 }: Props) {
   const { state, view_start: from, view_end: to } = snapshot;
   const [editor, setEditor] = useState<Block | null>(null);
+  const [liveSchedule, setLiveSchedule] = useState<Task | null>(null);
   const [breakEditor, setBreakEditor] = useState<{
     entry?: PlannedBreak;
     preset?: string;
@@ -79,12 +82,12 @@ export default function Timeline({
     to,
     snapshot.now,
     scale,
-    compact ? 16 : 31,
+    compact ? 24 : 40,
   );
   const position = (start: number, end: number) => ({
     top: Math.max(0, ((start - from) / 3600000) * scale),
     height: Math.max(
-      compact ? 16 : 31,
+      compact ? 24 : 40,
       ((Math.min(end, to) - Math.max(start, from)) / 3600000) * scale,
     ),
   });
@@ -169,7 +172,7 @@ export default function Timeline({
     to,
     state.meta.recovery_required ? state.meta.heartbeat : Date.now(),
     scale,
-    compact ? 18 : 24,
+    compact ? 24 : 40,
   );
   return (
     <>
@@ -460,59 +463,45 @@ export default function Timeline({
                 style={{ top: ((at - from) / 3600000) * scale }}
               />
             ))}
-            {actualPositions.map(
-              ({ segment, top, height, column, columns }) => (
-                <button
+            {actualPositions.map((position) => {
+              const { segment } = position;
+              const item = state.tasks.find(
+                (t) => t.id === segment.activity.task_id && t.status !== "done",
+              );
+              const related = plannedBlocks.filter(
+                (b) => b.task_id === segment.activity.task_id,
+              );
+              const now = Math.max(snapshot.now, Date.now());
+              const plan =
+                related.find((b) => b.start <= now && b.end > now) ??
+                related.find((b) => b.start > now) ??
+                related.at(-1);
+              return (
+                <ActualBlock
                   key={segment.id}
-                  className={`actual-block ${segment.activity.category} ${segment.end === null ? "recording" : ""} ${height < 55 ? "short-record" : ""}`}
-                  aria-label={`${segment.activity.title}, actual ${segment.activity.category}, ${clock(segment.start, segment.timezone)}${segment.end ? ` to ${clock(segment.end, segment.timezone)}` : ", running"}, ${segment.status}`}
-                  title={`Actual: ${segment.activity.title} · ${segment.activity.category} · ${segment.status} · ${clock(segment.start, segment.timezone)}${segment.end ? `–${clock(segment.end, segment.timezone)}` : " · recording now"}`}
-                  style={{
-                    top,
-                    height,
-                    left: `calc(${(column / columns) * 100}% + 3px)`,
-                    right: `calc(${((columns - column - 1) / columns) * 100}% + 3px)`,
+                  {...position}
+                  snapshot={snapshot}
+                  scale={scale}
+                  compact={compact}
+                  plan={plan}
+                  correct={correct}
+                  inspect={() => {
+                    if (inspectSegment) inspectSegment(segment);
+                    else if (item) task(item);
                   }}
-                  onClick={() => {
-                    if (inspectSegment) {
-                      inspectSegment(segment);
-                      return;
-                    }
-                    const item = state.tasks.find(
-                      (t) => t.id === segment.activity.task_id,
-                    );
-                    if (item) task(item);
+                  editPlan={setEditor}
+                  resizePlan={async (block) => {
+                    if (block.pinned)
+                      throw new Error(
+                        "Unpin the planned reservation before adjusting its end.",
+                      );
+                    await preview(block);
                   }}
-                >
-                  {height >= 55 && (
-                    <span className="block-project">
-                      {segment.end === null ? "Recording now" : "Recorded"} ·{" "}
-                      {segment.activity.category}
-                      {segment.status !== "confirmed" && ` · ${segment.status}`}
-                    </span>
-                  )}
-                  <strong className="block-title">
-                    {segment.end === null ? (
-                      <CircleDot size={12} />
-                    ) : (
-                      <CheckCircle2 size={12} />
-                    )}
-                    <span>{segment.activity.title}</span>
-                    {segment.end === null && (
-                      <em className="recording-label">Live</em>
-                    )}
-                  </strong>
-                  {height >= 55 && (
-                    <span className="block-time">
-                      {clock(segment.start, segment.timezone)} ·{" "}
-                      {duration(
-                        ((segment.end ?? snapshot.now) - segment.start) / 1000,
-                      )}
-                    </span>
-                  )}
-                </button>
-              ),
-            )}
+                  schedule={item ? () => setLiveSchedule(item) : undefined}
+                  notify={notify}
+                />
+              );
+            })}
             {state.segments.length === 0 && (
               <div className="lane-empty actual-empty">
                 No work recorded yet.
@@ -530,12 +519,30 @@ export default function Timeline({
             </div>
           )}
         </div>
+        {!compact && (
+          <p className="timeline-hint">
+            Drag task handles to resize. In Actual, closed records open a
+            correction review; a live task handle adjusts its planned end.
+          </p>
+        )}
         {actualPositions.some((item) => item.columns > 1) && (
           <p className="timeline-hint">
             Short records are staggered. Select a record for its exact times.
           </p>
         )}
       </div>
+      {liveSchedule && (
+        <ScheduleTaskForm
+          snapshot={snapshot}
+          task={liveSchedule}
+          date={localInput(from, state.meta.calendar.timezone).slice(0, 10)}
+          close={() => setLiveSchedule(null)}
+          propose={(preview) => {
+            setLiveSchedule(null);
+            propose(preview);
+          }}
+        />
+      )}
       {breakEditor && (
         <BreakEditor
           snapshot={snapshot}

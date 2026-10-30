@@ -45,6 +45,8 @@ import {
   type Command,
 } from "./desktop";
 import Timeline, { ScheduleReview, ScheduleTaskForm } from "./Timeline";
+import type { CorrectTime } from "./ActualBlock";
+import type { TimeRange } from "./timeline-gestures";
 import { ActivityPage, IntegrationsPage, ReportsPage } from "./pages";
 import {
   PaneDivider,
@@ -59,7 +61,12 @@ type Modal =
   | { kind: "task"; task?: Task }
   | { kind: "project" }
   | { kind: "interrupt" }
-  | { kind: "manual"; segment?: Segment }
+  | {
+      kind: "manual";
+      segment?: Segment;
+      proposed?: TimeRange;
+      expected?: number;
+    }
   | { kind: "welcome" }
   | { kind: "event"; event?: CalendarEvent }
   | { kind: "schedule"; task: Task };
@@ -717,6 +724,9 @@ export default function App() {
                     notify={notify}
                     task={select}
                     segment={inspectSegment}
+                    correct={(segment, proposed, expected) =>
+                      setModal({ kind: "manual", segment, proposed, expected })
+                    }
                     selectedTaskId={selected?.id}
                     schedule={
                       selected &&
@@ -733,6 +743,9 @@ export default function App() {
                     notify={notify}
                     task={select}
                     segment={inspectSegment}
+                    correct={(segment, proposed, expected) =>
+                      setModal({ kind: "manual", segment, proposed, expected })
+                    }
                     selectedTaskId={selected?.id}
                   />
                 )}
@@ -886,6 +899,8 @@ export default function App() {
         <ManualForm
           snapshot={snapshot}
           segment={modal.segment}
+          proposed={modal.proposed}
+          expected={modal.expected}
           act={act}
           close={() => setModal(null)}
         />
@@ -985,6 +1000,7 @@ function Week({
   notify,
   task,
   segment,
+  correct,
   selectedTaskId,
 }: {
   date: string;
@@ -992,6 +1008,7 @@ function Week({
   notify: (message: string) => void;
   task: (task: Task) => void;
   segment: (segment: Segment) => void;
+  correct: CorrectTime;
   selectedTaskId?: string;
 }) {
   const weekday = new Date(`${date}T12:00Z`).getUTCDay();
@@ -1021,6 +1038,7 @@ function Week({
               notify={notify}
               task={task}
               segment={segment}
+              correct={correct}
               selectedTaskId={selectedTaskId}
               compact
             />
