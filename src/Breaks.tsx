@@ -232,7 +232,7 @@ export function BreakChip({
         top:
           top + (ghost?.mode === "move" ? (ghost.delta / 3600000) * scale : 0),
         height: Math.max(
-          compact ? 18 : 30,
+          compact ? 18 : 40,
           height +
             (ghost?.mode === "resize" ? (ghost.delta / 3600000) * scale : 0),
         ),

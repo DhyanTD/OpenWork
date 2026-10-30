@@ -408,7 +408,7 @@ export default function Timeline({
               to,
               snapshot.now,
               scale,
-              compact ? 18 : 30,
+              compact ? 18 : 40,
             ).map((position) => (
               <BreakChip
                 key={position.item.id}
