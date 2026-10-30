@@ -1,0 +1,791 @@
+import { useRef, type KeyboardEvent, type PointerEvent } from "react";
+import {
+  CalendarDays,
+  Check,
+  Circle,
+  CircleDot,
+  FileText,
+  Folder,
+  FolderOpen,
+  History,
+  ListTodo,
+  MoreHorizontal,
+  Play,
+  Plug,
+  Plus,
+  RotateCcw,
+  Search,
+  Settings,
+  Square,
+  Zap,
+} from "lucide-react";
+import type { Action, Segment, Snapshot, Task } from "./contracts";
+import { clock, duration } from "./api";
+import { Empty } from "./components";
+
+export const navigation = [
+  { name: "Day plan", icon: CalendarDays },
+  { name: "Tasks", icon: ListTodo },
+  { name: "Reports", icon: FileText },
+  { name: "Activity", icon: History },
+  { name: "Integrations", icon: Plug },
+  { name: "Settings", icon: Settings },
+] as const;
+export type Page = (typeof navigation)[number]["name"];
+
+export function Sidebar({
+  snapshot,
+  page,
+  navigate,
+  selected,
+  select,
+  projectFilter,
+  project,
+  filter,
+  setFilter,
+  createProject,
+  createTask,
+  start,
+  demo,
+}: {
+  snapshot: Snapshot;
+  page: Page;
+  navigate: (page: Page) => void;
+  selected: string | null;
+  select: (task: Task) => void;
+  projectFilter: string | null;
+  project: (id: string) => void;
+  filter: string;
+  setFilter: (value: string) => void;
+  createProject: () => void;
+  createTask: () => void;
+  start: (task: Task) => void;
+  demo: () => void;
+}) {
+  const { state, active } = snapshot;
+  const matching = state.tasks
+    .filter(
+      (t) =>
+        (!projectFilter || t.project_id === projectFilter) &&
+        t.title.toLowerCase().includes(filter.toLowerCase()),
+    )
+    .slice(0, 100);
+  return (
+    <aside className="workspace-sidebar" aria-label="Workspace navigation">
+      <nav aria-label="Workspace views">
+        {navigation.slice(0, 4).map(({ name, icon: Icon }) => (
+          <button
+            key={name}
+            className={`nav-item ${page === name && !projectFilter ? "selected" : ""}`}
+            aria-label={name === "Day plan" ? "Day plan" : undefined}
+            aria-current={page === name && !projectFilter ? "page" : undefined}
+            onClick={() => navigate(name)}
+          >
+            <Icon size={16} />
+            <span>{name === "Day plan" ? "Today" : name}</span>
+            {name === "Tasks" && (
+              <small>
+                {state.tasks.filter((t) => t.status !== "done").length}
+              </small>
+            )}
+          </button>
+        ))}
+      </nav>
+      <div className="sidebar-section-title">
+        <span>Projects</span>
+        <div>
+          <button
+            className="icon-button"
+            aria-label="New task"
+            title="New task"
+            onClick={createTask}
+          >
+            <Plus size={14} />
+          </button>
+          <button
+            className="icon-button"
+            aria-label="Add project"
+            title="Add project"
+            onClick={createProject}
+          >
+            <Folder size={14} />
+          </button>
+        </div>
+      </div>
+      <div className="sidebar-search">
+        <Search size={13} />
+        <input
+          aria-label="Find a task"
+          placeholder="Find a task…"
+          value={filter}
+          onChange={(e) => setFilter(e.target.value)}
+        />
+      </div>
+      <div className="project-tree">
+        {state.projects
+          .filter((p) => !p.archived)
+          .map((p) => {
+            const items = matching.filter((t) => t.project_id === p.id);
+            return (
+              <section key={p.id} aria-label={`${p.name} project`}>
+                <button
+                  className={`project-item ${projectFilter === p.id ? "selected" : ""}`}
+                  onClick={() => project(p.id)}
+                >
+                  {projectFilter === p.id ? (
+                    <FolderOpen size={15} />
+                  ) : (
+                    <Folder size={15} />
+                  )}
+                  <span>{p.name}</span>
+                  <small>
+                    {
+                      state.tasks.filter(
+                        (t) => t.project_id === p.id && t.status !== "done",
+                      ).length
+                    }
+                  </small>
+                </button>
+                {items.map((t) => (
+                  <div
+                    className={`tree-task ${selected === t.id ? "selected" : ""}`}
+                    key={t.id}
+                  >
+                    <button
+                      className="tree-task-title"
+                      aria-pressed={selected === t.id}
+                      onClick={() => select(t)}
+                      title={t.title}
+                    >
+                      {t.status === "done" ? (
+                        <Check size={13} />
+                      ) : active?.activity.task_id === t.id ? (
+                        <CircleDot size={13} />
+                      ) : (
+                        <Circle size={13} />
+                      )}
+                      <span>{t.title}</span>
+                    </button>
+                    {t.status !== "done" && (
+                      <button
+                        className="tree-task-start icon-button"
+                        aria-label={`Start ${t.title}`}
+                        title={`Start ${t.title}`}
+                        disabled={state.meta.recovery_required}
+                        onClick={() => start(t)}
+                      >
+                        <Play size={12} />
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </section>
+            );
+          })}
+        {state.projects.length === 0 && (
+          <button className="text-button" onClick={createProject}>
+            <Plus size={14} />
+            Create a project
+          </button>
+        )}
+        {state.tasks.length > 100 && (
+          <p className="hint">Showing up to 100 matches. Refine your search.</p>
+        )}
+        {state.tasks.length === 0 && (
+          <button className="example-button" onClick={demo}>
+            Explore an example day
+          </button>
+        )}
+      </div>
+      <nav className="sidebar-utilities" aria-label="Workspace tools">
+        <button
+          className={`nav-item ${page === "Integrations" ? "selected" : ""}`}
+          onClick={() => navigate("Integrations")}
+        >
+          <Plug size={16} />
+          <span>Integrations</span>
+        </button>
+        <button
+          className={`nav-item ${page === "Settings" ? "selected" : ""}`}
+          onClick={() => navigate("Settings")}
+        >
+          <Settings size={16} />
+          <span>Settings</span>
+        </button>
+      </nav>
+    </aside>
+  );
+}
+
+export function PaneDivider({
+  side,
+  value,
+  min,
+  max,
+  change,
+}: {
+  side: "sidebar" | "inspector";
+  value: number;
+  min: number;
+  max: number;
+  change: (width: number) => void;
+}) {
+  const drag = useRef<{ x: number; value: number } | null>(null);
+  const update = (next: number) =>
+    change(Math.max(min, Math.min(max, Math.round(next))));
+  function begin(e: PointerEvent<HTMLDivElement>) {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    drag.current = { x: e.clientX, value };
+  }
+  function key(e: KeyboardEvent<HTMLDivElement>) {
+    if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) return;
+    e.preventDefault();
+    const direction = side === "sidebar" ? 1 : -1;
+    update(
+      e.key === "Home"
+        ? min
+        : e.key === "End"
+          ? max
+          : value + (e.key === "ArrowRight" ? 8 : -8) * direction,
+    );
+  }
+  return (
+    <div
+      role="separator"
+      tabIndex={0}
+      aria-label={`Resize ${side}`}
+      aria-orientation="vertical"
+      aria-valuemin={min}
+      aria-valuemax={max}
+      aria-valuenow={value}
+      className="pane-divider"
+      onPointerDown={begin}
+      onPointerMove={(e) => {
+        if (drag.current)
+          update(
+            drag.current.value +
+              (e.clientX - drag.current.x) * (side === "sidebar" ? 1 : -1),
+          );
+      }}
+      onPointerUp={() => {
+        drag.current = null;
+      }}
+      onPointerCancel={() => {
+        drag.current = null;
+      }}
+      onKeyDown={key}
+    />
+  );
+}
+
+function dateTime(at: number | null, timezone: string) {
+  return at === null
+    ? "Not set"
+    : new Intl.DateTimeFormat("en", {
+        timeZone: timezone,
+        month: "short",
+        day: "numeric",
+        hour: "2-digit",
+        minute: "2-digit",
+        hourCycle: "h23",
+      }).format(at);
+}
+function signed(seconds: number) {
+  return `${seconds < 0 ? "−" : seconds > 0 ? "+" : ""}${duration(Math.abs(seconds))}`;
+}
+
+export function TaskInspector({
+  snapshot,
+  task,
+  segment,
+  edit,
+  correct,
+  start,
+  report,
+  clearSegment,
+}: {
+  snapshot: Snapshot;
+  task: Task | null;
+  segment: Segment | null;
+  edit: (task: Task) => void;
+  correct: (segment: Segment) => void;
+  start: (task: Task) => void;
+  report: () => void;
+  clearSegment: () => void;
+}) {
+  const { state } = snapshot;
+  const timezone = state.meta.calendar.timezone;
+  if (segment) {
+    const incident = state.interruptions.find(
+      (i) => i.id === segment.interruption_id,
+    );
+    return (
+      <aside className="task-inspector" aria-label="Activity inspector">
+        <div className="inspector-heading">
+          <span>Recorded activity</span>
+          <button className="text-button" onClick={clearSegment}>
+            Task details
+          </button>
+        </div>
+        <div className="inspector-scroll">
+          <h2>{segment.activity.title}</h2>
+          <p className="hint">
+            {segment.activity.category} · {segment.status}
+          </p>
+          <dl className="properties">
+            <div>
+              <dt>Started</dt>
+              <dd>{dateTime(segment.start, segment.timezone)}</dd>
+            </div>
+            <div>
+              <dt>Ended</dt>
+              <dd>
+                {segment.end
+                  ? dateTime(segment.end, segment.timezone)
+                  : "Running"}
+              </dd>
+            </div>
+            <div>
+              <dt>Recorded zone</dt>
+              <dd>{segment.timezone}</dd>
+            </div>
+            <div>
+              <dt>Source</dt>
+              <dd>{segment.source}</dd>
+            </div>
+          </dl>
+          {incident && (
+            <section className="inspector-section">
+              <h3>Interruption context</h3>
+              <p>{incident.reason}</p>
+              <dl className="properties">
+                <div>
+                  <dt>Initial estimate</dt>
+                  <dd>{duration(incident.estimated_seconds)}</dd>
+                </div>
+                <div>
+                  <dt>Displaced task</dt>
+                  <dd>
+                    {state.tasks.find(
+                      (t) => t.id === incident.displaced_task_id,
+                    )?.title ?? "General activity"}
+                  </dd>
+                </div>
+              </dl>
+            </section>
+          )}
+          {segment.activity.notes && (
+            <section className="inspector-section">
+              <h3>Private notes</h3>
+              <p>{segment.activity.notes}</p>
+            </section>
+          )}
+          {segment.end !== null && (
+            <button className="button" onClick={() => correct(segment)}>
+              Correct record
+            </button>
+          )}
+        </div>
+        <button className="button inspector-report" onClick={report}>
+          <FileText size={14} />
+          Daily report
+        </button>
+      </aside>
+    );
+  }
+  if (!task)
+    return (
+      <aside className="task-inspector" aria-label="Task inspector">
+        <div className="inspector-heading">Task details</div>
+        <Empty
+          title="Select a task"
+          text="Its estimates, commitments and recorded schedule impact will appear here."
+        />
+      </aside>
+    );
+  const forecast = snapshot.forecast.forecasts.find(
+    (f) => f.task_id === task.id,
+  );
+  const project = state.projects.find((p) => p.id === task.project_id);
+  const impacts = state.impacts
+    .filter((i) => i.task_id === task.id)
+    .slice(-8)
+    .reverse();
+  return (
+    <aside className="task-inspector" aria-label="Task inspector">
+      <div className="inspector-heading">
+        <span>Task details</span>
+        <button
+          className="icon-button"
+          aria-label={`Edit ${task.title}`}
+          title="Edit task"
+          onClick={() => edit(task)}
+        >
+          <MoreHorizontal size={16} />
+        </button>
+      </div>
+      <div className="inspector-scroll">
+        <h2>{task.title}</h2>
+        <p className="hint">{project?.name}</p>
+        <dl className="properties">
+          <div>
+            <dt>Status</dt>
+            <dd>
+              {task.status === "done"
+                ? "Completed"
+                : snapshot.active?.activity.task_id === task.id
+                  ? "In progress"
+                  : "Open"}
+            </dd>
+          </div>
+          <div>
+            <dt>Priority</dt>
+            <dd className="capitalize">{task.priority}</dd>
+          </div>
+          <div>
+            <dt>Original estimate</dt>
+            <dd>{duration(task.original_seconds)}</dd>
+          </div>
+          <div>
+            <dt>Remaining</dt>
+            <dd>
+              {duration(forecast?.remaining_seconds ?? task.estimate_seconds)}
+            </dd>
+          </div>
+          <div>
+            <dt>Original due</dt>
+            <dd>{dateTime(task.original_deadline, timezone)}</dd>
+          </div>
+          <div>
+            <dt>Agreed due</dt>
+            <dd>{dateTime(task.deadline, timezone)}</dd>
+          </div>
+          <div>
+            <dt>Forecast</dt>
+            <dd>
+              {forecast?.finish
+                ? dateTime(forecast.finish, timezone)
+                : task.status === "done"
+                  ? "Completed"
+                  : "Needs review"}
+            </dd>
+          </div>
+          <div>
+            <dt>Working shift</dt>
+            <dd>{forecast ? signed(forecast.shift_seconds) : "—"}</dd>
+          </div>
+          {forecast && forecast.late_seconds > 0 && (
+            <div>
+              <dt>Beyond deadline</dt>
+              <dd className="warning-text">
+                {duration(forecast.late_seconds)} elapsed
+              </dd>
+            </div>
+          )}
+          {forecast?.low_finish !== null &&
+            forecast?.low_finish !== undefined && (
+              <div>
+                <dt>Low scenario</dt>
+                <dd>{dateTime(forecast.low_finish, timezone)}</dd>
+              </div>
+            )}
+          {forecast?.high_finish !== null &&
+            forecast?.high_finish !== undefined && (
+              <div>
+                <dt>High scenario</dt>
+                <dd>{dateTime(forecast.high_finish, timezone)}</dd>
+              </div>
+            )}
+        </dl>
+        {forecast?.remaining_seconds === 0 && task.status !== "done" && (
+          <p className="warning-text">
+            Estimate used. Complete or re-estimate this task.
+          </p>
+        )}
+        <div className="inspector-task-actions">
+          <button className="button" onClick={() => edit(task)}>
+            Edit task
+          </button>
+          {task.status !== "done" && (
+            <button
+              className="button"
+              disabled={state.meta.recovery_required}
+              onClick={() => start(task)}
+            >
+              <Play size={13} />
+              Start task
+            </button>
+          )}
+        </div>
+        <section className="inspector-section">
+          <h3>Why it moved</h3>
+          {impacts.length ? (
+            <ol className="impact-history">
+              {impacts.map((i) => (
+                <li key={i.id}>
+                  <time>{clock(i.at, timezone)}</time>
+                  <div>
+                    <strong>{i.reason}</strong>
+                    <small>
+                      {signed(i.work_seconds)} working ·{" "}
+                      {signed(i.wall_seconds)} elapsed
+                    </small>
+                    <small>
+                      {dateTime(i.before, timezone)} →{" "}
+                      {dateTime(i.after, timezone)}
+                    </small>
+                  </div>
+                </li>
+              ))}
+            </ol>
+          ) : (
+            <p className="hint">No recorded forecast changes for this task.</p>
+          )}
+          <p className="hint">
+            Recent recorded impacts. Original commitments stay separate.
+          </p>
+        </section>
+      </div>
+      <button className="button inspector-report" onClick={report}>
+        <FileText size={14} />
+        Daily report
+      </button>
+    </aside>
+  );
+}
+
+export function TaskTable({
+  snapshot,
+  tasks,
+  selected,
+  select,
+  edit,
+  start,
+  create,
+}: {
+  snapshot: Snapshot;
+  tasks: Task[];
+  selected: string | null;
+  select: (task: Task) => void;
+  edit: (task: Task) => void;
+  start: (task: Task) => void;
+  create: () => void;
+}) {
+  return (
+    <section className="task-table-panel" aria-label="Task list">
+      {tasks.length ? (
+        <table className="data-table task-table">
+          <thead>
+            <tr>
+              <th>Task</th>
+              <th>Project</th>
+              <th>Remaining</th>
+              <th>Forecast</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            {tasks.map((t) => {
+              const f = snapshot.forecast.forecasts.find(
+                (f) => f.task_id === t.id,
+              );
+              return (
+                <tr key={t.id} className={selected === t.id ? "selected" : ""}>
+                  <td>
+                    <button
+                      className="task-row-title"
+                      aria-pressed={selected === t.id}
+                      onClick={() => select(t)}
+                    >
+                      {t.status === "done" ? (
+                        <Check size={14} />
+                      ) : (
+                        <Circle size={14} />
+                      )}
+                      <span>{t.title}</span>
+                    </button>
+                  </td>
+                  <td>
+                    {
+                      snapshot.state.projects.find((p) => p.id === t.project_id)
+                        ?.name
+                    }
+                  </td>
+                  <td className="mono">
+                    {duration(f?.remaining_seconds ?? t.estimate_seconds)}
+                  </td>
+                  <td className="mono">
+                    {f?.finish
+                      ? dateTime(
+                          f.finish,
+                          snapshot.state.meta.calendar.timezone,
+                        )
+                      : "—"}
+                  </td>
+                  <td>
+                    <div className="actions">
+                      <button
+                        className="icon-button"
+                        aria-label={`Edit ${t.title} in task list`}
+                        onClick={() => edit(t)}
+                      >
+                        <MoreHorizontal size={15} />
+                      </button>
+                      {t.status !== "done" && (
+                        <button
+                          className="icon-button"
+                          aria-label={`Track ${t.title}`}
+                          disabled={snapshot.state.meta.recovery_required}
+                          onClick={() => start(t)}
+                        >
+                          <Play size={14} />
+                        </button>
+                      )}
+                    </div>
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      ) : (
+        <Empty
+          title="No matching tasks"
+          text="Create a task or adjust the project and search filters."
+          action={
+            <button className="button" onClick={create}>
+              <Plus size={14} />
+              New task
+            </button>
+          }
+        />
+      )}
+    </section>
+  );
+}
+
+export function TimerStrip({
+  snapshot,
+  now,
+  selected,
+  start,
+  capture,
+  run,
+}: {
+  snapshot: Snapshot;
+  now: number;
+  selected: Task | null;
+  start: (task: Task) => void;
+  capture: () => void;
+  run: (action: Action) => void;
+}) {
+  const active = snapshot.active;
+  const seconds = Math.floor(
+    Math.max(
+      0,
+      ((active?.end ??
+        (snapshot.state.meta.recovery_required
+          ? snapshot.state.meta.heartbeat
+          : now)) -
+        (active?.start ?? now)) /
+        1000,
+    ),
+  );
+  const timer = `${Math.floor(seconds / 3600) > 0 ? `${Math.floor(seconds / 3600)}:` : ""}${String(Math.floor(seconds / 60) % 60).padStart(2, "0")}:${String(seconds % 60).padStart(2, "0")}`;
+  return (
+    <section
+      className={`timer-strip ${active ? "active-bar" : ""}`}
+      aria-label="Activity timer"
+    >
+      {active ? (
+        <CircleDot
+          size={17}
+          className={
+            snapshot.state.meta.recovery_required
+              ? "warning-text"
+              : "tracking-icon"
+          }
+        />
+      ) : (
+        <Circle size={17} />
+      )}
+      <div className="timer-description">
+        <strong>{active?.activity.title ?? "Not tracking"}</strong>
+        <small>
+          {snapshot.state.meta.recovery_required
+            ? "Timer gap needs review"
+            : active
+              ? `${active.activity.category} · started ${clock(active.start, snapshot.state.meta.calendar.timezone)}`
+              : "Select a task or capture an interruption"}
+        </small>
+      </div>
+      {active ? (
+        <>
+          <time className="elapsed mono" aria-label="Elapsed activity time">
+            {timer}
+          </time>
+          {snapshot.state.meta.resume_stack.length > 0 && (
+            <button
+              className="button"
+              disabled={snapshot.state.meta.recovery_required}
+              onClick={() =>
+                run({ kind: "finish", resume: true, recovery: false })
+              }
+            >
+              <Play size={13} />
+              Resume previous
+            </button>
+          )}
+          {active.interruption_id &&
+            active.activity.category !== "recovery" && (
+              <button
+                className="button"
+                disabled={snapshot.state.meta.recovery_required}
+                onClick={() =>
+                  run({ kind: "finish", resume: false, recovery: true })
+                }
+              >
+                <RotateCcw size={13} />
+                Record recovery
+              </button>
+            )}
+          <button
+            className="button"
+            disabled={snapshot.state.meta.recovery_required}
+            onClick={capture}
+          >
+            <Zap size={13} />
+            Interrupt
+          </button>
+          <button
+            className="icon-button"
+            aria-label="Stop current activity"
+            disabled={snapshot.state.meta.recovery_required}
+            onClick={() => run({ kind: "stop" })}
+          >
+            <Square size={16} />
+          </button>
+        </>
+      ) : (
+        <>
+          {selected && selected.status !== "done" && (
+            <button
+              className="button"
+              aria-label="Start selected task"
+              onClick={() => start(selected)}
+            >
+              <Play size={13} />
+              Start task
+            </button>
+          )}
+          <button className="button" onClick={capture}>
+            <Plus size={13} />
+            Capture interruption
+          </button>
+        </>
+      )}
+    </section>
+  );
+}

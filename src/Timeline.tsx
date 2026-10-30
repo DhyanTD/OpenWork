@@ -12,6 +12,7 @@ import type {
   Snapshot,
   Task,
   CalendarEvent,
+  Segment,
 } from "./contracts";
 import { call, clock, duration, instant, localInput } from "./api";
 import { Dialog, Form } from "./components";
@@ -20,6 +21,8 @@ type Props = {
   propose: (preview: Preview) => void;
   notify: (message: string) => void;
   task: (task: Task) => void;
+  segment?: (segment: Segment) => void;
+  selectedTaskId?: string;
   compact?: boolean;
   editEvent?: (event: CalendarEvent) => void;
 };
@@ -30,6 +33,8 @@ export default function Timeline({
   task,
   compact = false,
   editEvent,
+  segment: inspectSegment,
+  selectedTaskId,
 }: Props) {
   const { state, view_start: from, view_end: to } = snapshot;
   const [editor, setEditor] = useState<Block | null>(null);
@@ -170,7 +175,7 @@ export default function Timeline({
                   role="button"
                   tabIndex={0}
                   aria-label={`${item?.title}, planned ${clock(block.start, state.meta.calendar.timezone)}. Enter to edit; arrow keys move five minutes.`}
-                  className={`plan-block ${block.pinned ? "pinned" : ""} ${ghost?.id === block.id ? "dragging" : ""}`}
+                  className={`plan-block ${selectedTaskId === block.task_id ? "selected" : ""} ${block.pinned ? "pinned" : ""} ${ghost?.id === block.id ? "dragging" : ""}`}
                   style={{
                     ...position(start, end),
                     borderLeftColor: project?.color ?? "#3e8069",
@@ -181,6 +186,9 @@ export default function Timeline({
                   onPointerCancel={() => {
                     drag.current = null;
                     setGhost(null);
+                  }}
+                  onClick={() => {
+                    if (item) task(item);
                   }}
                   onDoubleClick={() => setEditor(block)}
                   onKeyDown={(e) => {
@@ -274,6 +282,10 @@ export default function Timeline({
                         : Date.now()),
                   )}
                   onClick={() => {
+                    if (inspectSegment) {
+                      inspectSegment(segment);
+                      return;
+                    }
                     const t = state.tasks.find(
                       (t) => t.id === segment.activity.task_id,
                     );

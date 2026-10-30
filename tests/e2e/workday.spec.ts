@@ -56,26 +56,31 @@ test("a workday keeps plans, interruptions, actual records and reports separate"
       .getByRole("button", { name: "Apply schedule", exact: true })
       .click();
     await expect(page.getByRole("dialog")).toHaveCount(0);
-    const block = page.getByRole("button", {
-      name: /Build the authentication flow, planned/,
-    });
+    // A later queued task stays in the future regardless of the time of day.
+    const block = page
+      .getByRole("button", {
+        name: /Prepare deployment notes, planned/,
+      })
+      .last();
     await block.focus();
     await block.press("ArrowDown");
     await expect(page.getByRole("dialog")).toContainText(
       "Review your revised plan",
     );
     await page.getByRole("button", { name: "Close dialog" }).click();
-    const handle = page.getByRole("button", {
-      name: "Resize Build the authentication flow",
-      exact: true,
-    });
+    const handle = page
+      .getByRole("button", {
+        name: "Resize Prepare deployment notes",
+        exact: true,
+      })
+      .last();
     const rect = await handle.boundingBox();
     if (!rect) throw new Error("Resize handle missing");
     await page.mouse.move(rect.x + rect.width / 2, rect.y + rect.height / 2);
     await page.mouse.down();
     await page.mouse.move(
       rect.x + rect.width / 2,
-      rect.y + rect.height / 2 + 35,
+      rect.y + rect.height / 2 + 140,
       { steps: 5 },
     );
     await page.mouse.up();
