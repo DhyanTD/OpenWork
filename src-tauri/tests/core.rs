@@ -614,3 +614,27 @@ fn csv_does_not_export_an_open_or_unreviewed_timer_gap() {
     let report = open_work::reports::report(&s.state, "2026-10-30", time(18, 0)).unwrap();
     assert_eq!(report.totals[0].seconds, 1800);
 }
+
+#[test]
+fn applying_live_preview_preserves_subsecond_capacity_across_lunch() {
+    let (_d, mut store, _) = setup();
+    let anchor = time(12, 15) + 123;
+    let preview = planner::preview(&store.state, anchor, &[], "Live preview").unwrap();
+    assert!(preview.conflicts.is_empty());
+    assert_eq!(preview.blocks.len(), 2);
+    let finish = preview.forecasts[0].finish.unwrap();
+    assert_eq!(
+        planner::working_seconds(&store.state.meta.calendar, anchor, finish),
+        7200
+    );
+    apply(
+        &mut store,
+        Action::ApplyPlan {
+            blocks: preview.blocks,
+            anchor,
+            reason: "Apply live preview".into(),
+        },
+        anchor,
+    );
+    assert_eq!(store.state.meta.plan.len(), 2);
+}

@@ -73,11 +73,14 @@ pub fn windows(calendar: &Calendar, from: i64, days: i64) -> AppResult<Vec<(i64,
     Ok(result)
 }
 pub fn working_seconds(calendar: &Calendar, a: i64, b: i64) -> i64 {
+    working_millis(calendar, a, b) / 1000
+}
+fn working_millis(calendar: &Calendar, a: i64, b: i64) -> i64 {
     if a == b {
         return 0;
     }
     if a > b {
-        return -working_seconds(calendar, b, a);
+        return -working_millis(calendar, b, a);
     }
     let Ok(tz) = zone(calendar) else {
         return 0;
@@ -91,7 +94,7 @@ pub fn working_seconds(calendar: &Calendar, a: i64, b: i64) -> i64 {
     windows(calendar, a, days)
         .unwrap_or_default()
         .iter()
-        .map(|(s, e)| (e.min(&b) - s).max(0) / 1000)
+        .map(|(s, e)| (e.min(&b) - s).max(0))
         .sum()
 }
 pub fn remaining(task: &Task, segments: &[std::sync::Arc<Segment>], at: i64) -> i64 {
@@ -189,7 +192,7 @@ fn schedule(
         {
             conflicts.push("Planned reservations overlap".into());
         }
-        let capacity = working_seconds(&state.meta.calendar, block.start, block.end) * 1000;
+        let capacity = working_millis(&state.meta.calendar, block.start, block.end);
         if capacity < block.end - block.start {
             conflicts.push("A reservation falls outside working hours".into());
         }
@@ -269,9 +272,9 @@ fn schedule(
             .get(task.id.as_str())
             .cloned()
             .unwrap_or_default();
-        let reserved: i64 = task_blocks.iter().map(|b| (b.end - b.start) / 1000).sum();
-        let mut need = (left - reserved).max(0) * 1000;
-        if reserved > left {
+        let reserved: i64 = task_blocks.iter().map(|b| b.end - b.start).sum();
+        let mut need = (left * 1000 - reserved).max(0);
+        if reserved > left * 1000 {
             warnings.push(format!(
                 "{} has more reserved time than its remaining estimate",
                 task.title
