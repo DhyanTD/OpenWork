@@ -134,6 +134,116 @@ fn subtract(windows: Vec<(i64, i64)>, occupied: &[(i64, i64)]) -> Vec<(i64, i64)
     }
     free
 }
+fn interruption_end(state: &Workspace, anchor: i64) -> i64 {
+    state
+        .segments
+        .iter()
+        .find(|s| {
+            s.end.is_none()
+                && !s.superseded
+                && s.activity.category != "focus"
+                && s.activity.category != "recovery"
+        })
+        .and_then(|s| {
+            state
+                .interruptions
+                .iter()
+                .find(|i| Some(&i.id) == s.interruption_id.as_ref())
+                .map(|i| s.start + i.estimated_seconds * 1000)
+        })
+        .unwrap_or(anchor)
+        .max(anchor)
+}
+
+// Reserve the current remaining effort from an explicitly chosen start. This
+// is a pure preview; ApplyPlan remains the only persistence boundary.
+pub fn schedule_task(state: &Workspace, at: i64, task_id: &str, start: i64) -> AppResult<Preview> {
+    if state.meta.recovery_required {
+        return Err(AppError::new(
+            "recovery_required",
+            "Review the timer gap before scheduling work",
+        ));
+    }
+    let task = state
+        .tasks
+        .iter()
+        .find(|t| t.id == task_id && t.status != "done")
+        .ok_or_else(|| AppError::new("validation", "Choose an open task"))?;
+    let horizon = windows(&state.meta.calendar, at, 90)?
+        .last()
+        .map(|w| w.1)
+        .unwrap_or(at);
+    if start < at || start >= horizon {
+        return Err(AppError::new(
+            "validation",
+            "Choose a future start within the 90-day planning horizon",
+        ));
+    }
+    let mut need = remaining(task, &state.segments, at) * 1000;
+    if need == 0 {
+        return Err(AppError::new(
+            "validation",
+            "Re-estimate the remaining work before scheduling this task",
+        ));
+    }
+    if state
+        .meta
+        .plan
+        .iter()
+        .any(|b| b.task_id == task_id && b.pinned && b.end > at)
+    {
+        return Err(AppError::new(
+            "schedule_conflict",
+            "Unpin this task's future reservations before rescheduling it",
+        ));
+    }
+    let mut placements: Vec<_> = state
+        .meta
+        .plan
+        .iter()
+        .filter(|b| b.task_id != task_id && (b.pinned || b.manual) && b.end > at)
+        .cloned()
+        .collect();
+    let mut occupied: Vec<_> = placements.iter().map(|b| (b.start, b.end)).collect();
+    occupied.extend(
+        state
+            .events
+            .iter()
+            .filter(|e| !e.archived)
+            .map(|e| (e.start, e.end)),
+    );
+    occupied.push((at, interruption_end(state, at)));
+    let free = subtract(windows(&state.meta.calendar, start, 90)?, &occupied);
+    if free.first().map(|w| w.0) != Some(start) {
+        return Err(AppError::new(
+            "schedule_conflict",
+            "That start is outside working time or already reserved. Choose another start.",
+        ));
+    }
+    for (s, e) in free {
+        if s >= horizon || need == 0 {
+            break;
+        }
+        let used = (e.min(horizon) - s).min(need);
+        placements.push(Block {
+            id: id(),
+            task_id: task_id.into(),
+            start: s,
+            end: s + used,
+            pinned: false,
+            manual: true,
+        });
+        need -= used;
+    }
+    if need > 0 {
+        return Err(AppError::new(
+            "schedule_conflict",
+            "The remaining work exceeds the 90-day planning horizon",
+        ));
+    }
+    preview(state, at, &placements, "Scheduled task from selected start")
+}
+
 fn schedule(
     state: &Workspace,
     anchor: i64,
@@ -155,24 +265,7 @@ fn schedule(
         .map(|e| (e.start.max(anchor), e.end))
         .collect();
     let mut blocks = vec![];
-    let busy_end = state
-        .segments
-        .iter()
-        .find(|s| {
-            s.end.is_none()
-                && !s.superseded
-                && s.activity.category != "focus"
-                && s.activity.category != "recovery"
-        })
-        .and_then(|s| {
-            state
-                .interruptions
-                .iter()
-                .find(|i| Some(&i.id) == s.interruption_id.as_ref())
-                .map(|i| s.start + i.estimated_seconds * 1000)
-        })
-        .unwrap_or(anchor)
-        .max(anchor);
+    let busy_end = interruption_end(state, anchor);
     for block in placements.iter().filter(|b| b.end > anchor) {
         let mut shifted = block.clone();
         if !block.pinned && block.start < busy_end && block.end > anchor {

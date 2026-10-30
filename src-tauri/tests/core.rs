@@ -689,3 +689,205 @@ fn repeated_start_preserves_one_continuous_session_and_its_history() {
     assert_eq!(store.state.segments[1].end, Some(time(10, 15)));
     assert_eq!(actions::active(&store.state).unwrap().start, time(10, 15));
 }
+
+#[test]
+fn explicit_future_start_is_separate_from_due_date_and_persists_on_the_selected_day() {
+    let (_dir, mut store, _) = setup();
+    let monday = Utc
+        .with_ymd_and_hms(2026, 11, 2, 11, 0, 0)
+        .unwrap()
+        .timestamp_millis();
+    let project_id = store.state.projects[0].id.clone();
+    apply(
+        &mut store,
+        Action::ApplyPlan {
+            blocks: vec![],
+            anchor: time(9, 0),
+            reason: "Existing plan".into(),
+        },
+        time(9, 0),
+    );
+    apply(
+        &mut store,
+        Action::CreateTask {
+            project_id,
+            title: "Deploy feature".into(),
+            estimate_seconds: 1800,
+            deadline: Some(monday),
+            priority: "normal".into(),
+        },
+        time(9, 0),
+    );
+    let task = store.state.tasks[1].clone();
+    let automatic = planner::current(&store.state, time(9, 0), "Automatic").unwrap();
+    assert!(
+        automatic
+            .forecasts
+            .iter()
+            .find(|f| f.task_id == task.id)
+            .unwrap()
+            .finish
+            .unwrap()
+            < monday
+    );
+    let before = store.state.clone();
+    let preview = planner::schedule_task(&store.state, time(9, 0), &task.id, monday).unwrap();
+    assert_eq!(store.state, before); // Cancel/preview makes no durable changes.
+    let reservation = preview
+        .blocks
+        .iter()
+        .find(|b| b.task_id == task.id)
+        .unwrap();
+    assert_eq!(
+        (reservation.start, reservation.end),
+        (monday, monday + 1_800_000)
+    );
+    apply(
+        &mut store,
+        Action::ApplyPlan {
+            blocks: preview.blocks,
+            anchor: preview.anchor,
+            reason: preview.reason,
+        },
+        time(9, 0),
+    );
+    assert_eq!(store.state.tasks[1], task); // No deadline/estimate rewrite.
+    assert!(store.state.segments.is_empty());
+    let snapshot = store.snapshot("2026-11-02", time(9, 0)).unwrap();
+    let placed = snapshot
+        .state
+        .meta
+        .plan
+        .iter()
+        .find(|b| b.task_id == task.id)
+        .unwrap();
+    assert!(placed.start >= snapshot.view_start && placed.end <= snapshot.view_end);
+    let forecast = snapshot
+        .forecast
+        .forecasts
+        .iter()
+        .find(|f| f.task_id == task.id)
+        .unwrap();
+    assert_eq!(forecast.finish, Some(monday + 1_800_000));
+    assert_eq!(forecast.late_seconds, 1800); // A real finish-by deadline is still separate.
+    let reflow = planner::current(&store.state, time(10, 0), "Later forecast").unwrap();
+    assert_eq!(
+        reflow
+            .forecasts
+            .iter()
+            .find(|f| f.task_id == task.id)
+            .unwrap()
+            .finish,
+        Some(monday + 1_800_000)
+    );
+}
+
+#[test]
+fn scheduled_remaining_work_skips_breaks_fixed_events_and_other_manual_reservations() {
+    let (_dir, mut store, task) = setup();
+    let monday = Utc
+        .with_ymd_and_hms(2026, 11, 2, 12, 30, 0)
+        .unwrap()
+        .timestamp_millis();
+    let project_id = store.state.projects[0].id.clone();
+    apply(
+        &mut store,
+        Action::CreateTask {
+            project_id,
+            title: "Protected work".into(),
+            estimate_seconds: 1800,
+            deadline: None,
+            priority: "normal".into(),
+        },
+        time(9, 0),
+    );
+    let protected = Block {
+        id: id(),
+        task_id: store.state.tasks[1].id.clone(),
+        start: monday + 5_400_000,
+        end: monday + 7_200_000,
+        pinned: true,
+        manual: true,
+    };
+    apply(
+        &mut store,
+        Action::ApplyPlan {
+            blocks: vec![protected.clone()],
+            anchor: time(9, 0),
+            reason: "Protected placement".into(),
+        },
+        time(9, 0),
+    );
+    apply(
+        &mut store,
+        Action::SaveEvent {
+            id: None,
+            title: "Fixed meeting".into(),
+            start: monday + 9_000_000,
+            end: monday + 10_800_000,
+            archived: false,
+            reason: "Calendar event".into(),
+        },
+        time(9, 0),
+    );
+    let preview = planner::schedule_task(&store.state, time(9, 0), &task, monday).unwrap();
+    assert!(preview.conflicts.is_empty());
+    assert!(preview.blocks.contains(&protected));
+    let parts: Vec<_> = preview
+        .blocks
+        .iter()
+        .filter(|b| b.task_id == task)
+        .map(|b| (b.start - monday, b.end - monday))
+        .collect();
+    assert_eq!(
+        parts,
+        vec![
+            (0, 1_800_000),
+            (7_200_000, 9_000_000),
+            (10_800_000, 14_400_000)
+        ]
+    );
+    assert_eq!(
+        preview
+            .forecasts
+            .iter()
+            .find(|f| f.task_id == task)
+            .unwrap()
+            .finish,
+        Some(monday + 14_400_000)
+    );
+}
+
+#[test]
+fn explicit_schedule_rejects_unavailable_starts_and_preserves_task_pins() {
+    let (_dir, mut store, task) = setup();
+    let before = store.state.clone();
+    for start in [
+        time(8, 0),
+        time(13, 15),
+        time(20, 0),
+        time(9, 0) + 100 * 86_400_000,
+    ] {
+        assert!(planner::schedule_task(&store.state, time(9, 0), &task, start).is_err());
+    }
+    assert_eq!(store.state, before);
+    apply(
+        &mut store,
+        Action::ApplyPlan {
+            blocks: vec![Block {
+                id: id(),
+                task_id: task.clone(),
+                start: time(10, 0),
+                end: time(12, 0),
+                pinned: true,
+                manual: true,
+            }],
+            anchor: time(9, 0),
+            reason: "Pinned work".into(),
+        },
+        time(9, 0),
+    );
+    let pinned = store.state.clone();
+    assert!(planner::schedule_task(&store.state, time(9, 0), &task, time(15, 0)).is_err());
+    assert_eq!(store.state, pinned);
+}

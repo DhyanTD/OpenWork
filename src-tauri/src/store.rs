@@ -342,6 +342,9 @@ impl Store {
                 blocks,
                 reason,
             } => reply.preview = Some(planner::preview(&self.state, anchor, &blocks, &reason)?),
+            Request::ScheduleTask { task_id, start } => {
+                reply.preview = Some(planner::schedule_task(&self.state, at, &task_id, start)?);
+            }
             Request::Report { date } => {
                 reply.report = Some(reports::report(&self.state, &date, at)?)
             }

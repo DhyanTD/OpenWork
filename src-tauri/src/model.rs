@@ -424,6 +424,10 @@ pub enum Request {
         blocks: Vec<Block>,
         reason: String,
     },
+    ScheduleTask {
+        task_id: String,
+        start: i64,
+    },
     Report {
         date: String,
     },
