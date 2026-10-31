@@ -71,3 +71,7 @@ Drag the bottom handle of a started break or task to extend or shorten its reser
 ## Task handles in Planned and Actual (0.1.6)
 
 Task blocks have visible duration grips in both timeline lanes and the compact week view. Drag closed Actual records to move or resize them, then review and save a correction with a reason. Original records remain in history and overlapping/stale changes are rejected. A live task's Actual grip adjusts its planned end while the timer continues recording. See [the task-time controls](documentation/user-guide.md#adjust-task-time-directly-in-either-lane).
+
+## Optional deadline timers (0.1.7)
+
+Choose **Auto-stop at deadline** in New/Edit task to stop its running timer at the agreed due time. Tasks stay open for review; standard tasks keep manual stopping. A Rust background worker handles hidden windows, and restart/sleep gaps retain explicit review. Schema 3 preserves existing manual defaults and backs up modified/populated workspaces before upgrade. See [deadline timers](documentation/user-guide.md#stop-a-task-timer-at-its-deadline).

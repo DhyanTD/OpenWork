@@ -8,6 +8,10 @@ This app records a person's planned work and actual work across projects. It exp
 A piece of work with an intended outcome, a remaining effort estimate, and a completion state. A task can exist without a deadline or an external Zoho task.
 _Avoid_: Timer, time block
 
+**Auto-stop task**:
+A task whose running timer stops at its agreed deadline. Stopping the timer leaves the task open for review and does not mean the work is complete.
+_Avoid_: Automatic completion, forecast finish
+
 **Activity**:
 What the person is doing at a particular time, such as task work, junior support, a client hotfix, a meeting, recovery, or a break.
 _Avoid_: Task when there is no defined work outcome

@@ -77,4 +77,14 @@ For a completed Actual record, drag the bottom grip to extend or shorten it, or 
 
 For a running task, the Actual grip adjusts that task's **planned end** while its actual elapsed time continues recording. During the drag, a dashed line says **Planned end**; review and Apply to change the reservation. Shift+arrow adjusts the existing planned end by five minutes. If the task has no accepted reservation, click the grip to schedule it first. Stop recording before correcting the completed actual record. The live grip does not create future actual work.
 
+## Stop a task timer at its deadline
+
+In **New task** or **Edit task**, choose **Task type → Auto-stop at deadline**, enter a future **Due by** time and save. The timer stops at the latest agreed due time; the task stays open for you to review or complete. The timer bar shows its cutoff. Standard tasks keep manual stopping, and existing tasks remain standard after upgrade.
+
+Changing the agreed due time changes the cutoff. Extending a planned block or changing a forecast alone does not change it. After the deadline, extend Due by or switch back to **Standard task · manual stop** before starting again. If another activity interrupts the task, that activity continues normally; finishing it cannot automatically restart the expired task.
+
+The desktop worker checks deadlines even when the window is hidden. It records the exact cutoff when the check runs and writes an audit entry. A fully quit app cannot run its worker; restart, sleep or clock gaps still require review. Confirming work through a gap closes an expired auto-stop task at its deadline; stopping at the heartbeat or leaving the gap never resumes an expired task or invents work after the cutoff. The day timeline expands to show recorded work outside normal hours.
+
+Schema 3 upgrades preserve existing manual-stop behavior, commitments and actual history, with a consistent backup of modified/populated workspaces. Older Open Work builds do not support schema 3; use the new build or the documented backup recovery procedure.
+
 Upgrading from schema 1 creates a consistent backup before converting the previous lunch setting into visible movable breaks on working days for the next 90 calendar days. There is no hidden recurring lunch gap after upgrade. Future breaks beyond those dates can be added directly in the timeline. Break edits and removals are retained in local audit history. Undo is available only while no newer workspace change would be overwritten.
