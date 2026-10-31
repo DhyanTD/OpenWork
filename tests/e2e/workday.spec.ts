@@ -1338,3 +1338,140 @@ test("planned handles and recorded duration corrections work directly on the tim
     }),
   ).toBeVisible();
 });
+
+test("auto-stop task type stops at its agreed deadline and can switch back to manual", async ({
+  page,
+}, testInfo) => {
+  await page.goto("/");
+  const date = new Date().toISOString().slice(0, 10);
+  const request = async (body: Request): Promise<Reply> => {
+    const response = await page.request.post("/__openwork", { data: body });
+    const reply: Reply = await response.json();
+    expect(reply.error).toBeNull();
+    return reply;
+  };
+  const get = async () => (await request({ kind: "snapshot", date })).snapshot!;
+  const execute = async (
+    action: Extract<Request, { kind: "execute" }>["action"],
+  ) =>
+    request({
+      kind: "execute",
+      operation: randomUUID(),
+      expected: (await get()).state.meta.version,
+      action,
+    });
+  await page
+    .locator(".workspace-toolbar")
+    .getByRole("button", { name: "New task", exact: true })
+    .click();
+  await page
+    .getByLabel("Task name", { exact: true })
+    .fill("Deadline-controlled work");
+  await page
+    .getByLabel("Remaining effort · minutes", { exact: true })
+    .fill("1");
+  await page.getByLabel("Task type", { exact: true }).selectOption("deadline");
+  const dueInput = page.getByLabel(/Due by \(required\)/);
+  await expect(dueInput).toHaveAttribute("required", "");
+  const future = new Date(Date.now() + 2 * 86_400_000)
+    .toISOString()
+    .slice(0, 10);
+  await dueInput.fill(`${future}T12:00`);
+  await page.screenshot({
+    path: testInfo.outputPath("open-work-auto-stop-type.png"),
+  });
+  await page.getByRole("button", { name: "Create task", exact: true }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  const task = (await get()).state.tasks.find(
+    (t) => t.title === "Deadline-controlled work",
+  )!;
+  expect(task.timer_mode).toBe("deadline");
+  const due = Date.now() + 3500;
+  await execute({
+    kind: "edit_task",
+    id: task.id,
+    title: task.title,
+    estimate_seconds: 60,
+    low_seconds: null,
+    high_seconds: null,
+    deadline: due,
+    status: "open",
+    reason: "Short real-time deadline fixture",
+  });
+  await page.reload();
+  const sidebar = page.getByRole("complementary", {
+    name: "Workspace navigation",
+    exact: true,
+  });
+  await sidebar
+    .getByRole("button", { name: "Deadline-controlled work", exact: true })
+    .click();
+  await expect(
+    page.getByRole("complementary", { name: "Task inspector", exact: true }),
+  ).toContainText("Auto-stop at deadline");
+  await sidebar
+    .getByRole("button", {
+      name: "Start Deadline-controlled work",
+      exact: true,
+    })
+    .click();
+  await expect(
+    page.getByRole("region", { name: "Activity timer", exact: true }),
+  ).toContainText("auto-stops");
+  await expect
+    .poll(async () => (await get()).active, { timeout: 8000 })
+    .toBeNull();
+  await expect(page.locator(".active-bar")).toHaveCount(0);
+  const stopped = await get();
+  const segment = stopped.state.segments.find(
+    (s) => s.activity.task_id === task.id,
+  )!;
+  expect(segment.end).toBe(due);
+  expect(stopped.state.tasks.find((t) => t.id === task.id)!.status).toBe(
+    "open",
+  );
+  expect(
+    stopped.state.audit.filter((a) => a.kind === "task_auto_stopped"),
+  ).toHaveLength(1);
+  await page.reload();
+  await sidebar
+    .getByRole("button", { name: "Deadline-controlled work", exact: true })
+    .click();
+  await sidebar
+    .getByRole("button", {
+      name: "Start Deadline-controlled work",
+      exact: true,
+    })
+    .click();
+  await expect(page.getByRole("status")).toContainText(
+    "auto-stop deadline has passed",
+  );
+  await page
+    .getByRole("complementary", { name: "Task inspector", exact: true })
+    .getByRole("button", { name: "Edit task", exact: true })
+    .click();
+  await page.getByLabel("Task type", { exact: true }).selectOption("manual");
+  await page
+    .getByLabel("Reason for this change", { exact: true })
+    .fill("Allow manual overtime after review");
+  await page
+    .getByRole("button", { name: "Save revision", exact: true })
+    .click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  expect(
+    (await get()).state.tasks.find((t) => t.id === task.id)!.timer_mode,
+  ).toBe("manual");
+  await sidebar
+    .getByRole("button", {
+      name: "Start Deadline-controlled work",
+      exact: true,
+    })
+    .click();
+  await expect(page.locator(".active-bar")).toContainText(
+    "Deadline-controlled work",
+  );
+  await sidebar
+    .getByRole("button", { name: "Stop Deadline-controlled work", exact: true })
+    .click();
+  await expect(page.locator(".active-bar")).toHaveCount(0);
+});

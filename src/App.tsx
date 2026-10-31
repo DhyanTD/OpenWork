@@ -235,6 +235,28 @@ export default function App() {
     void act(action).catch((e: Error) => notify(e.message));
   };
   useEffect(() => {
+    const task = snapshot?.state.tasks.find(
+      (t) => t.id === snapshot.active?.activity.task_id,
+    );
+    if (
+      !task ||
+      task.timer_mode !== "deadline" ||
+      task.deadline === null ||
+      snapshot?.state.meta.recovery_required
+    )
+      return;
+    // Wake the view at its boundary; the Rust worker remains authoritative.
+    const wake = setTimeout(
+      () => {
+        void call({ kind: "heartbeat" })
+          .then(refresh)
+          .catch((error: Error) => notify(error.message));
+      },
+      Math.min(2_147_483_647, Math.max(0, task.deadline - Date.now())),
+    );
+    return () => clearTimeout(wake);
+  }, [snapshot, refresh, notify]);
+  useEffect(() => {
     const tick = setInterval(() => setNow(Date.now()), 1000);
     const heartbeat = setInterval(() => {
       void call({ kind: "heartbeat" })
@@ -267,11 +289,17 @@ export default function App() {
       event.preventDefault();
       setCloseRequested(true);
     });
+    const timerChanged = listen("timer-state-changed", refresh);
+    const timerError = listen<string>("timer-error", (event) =>
+      notify(event.payload),
+    );
     return () => {
       void quick.then((unlisten) => unlisten());
       void close.then((unlisten) => unlisten());
+      void timerChanged.then((unlisten) => unlisten());
+      void timerError.then((unlisten) => unlisten());
     };
-  }, []);
+  }, [refresh, notify]);
   const replan = useCallback(async () => {
     try {
       const reply = await call({

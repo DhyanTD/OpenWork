@@ -502,6 +502,14 @@ export function TaskInspector({
             <dd className="capitalize">{task.priority}</dd>
           </div>
           <div>
+            <dt>Task type</dt>
+            <dd>
+              {task.timer_mode === "deadline"
+                ? "Auto-stop at deadline"
+                : "Standard"}
+            </dd>
+          </div>
+          <div>
             <dt>Timer</dt>
             <dd
               className={trackingTask(snapshot, task) ? "tracking-status" : ""}
@@ -797,13 +805,20 @@ export function TimerStrip({
   run: (action: Action) => void;
 }) {
   const active = snapshot.active;
+  const activeTask = snapshot.state.tasks.find(
+    (t) => t.id === active?.activity.task_id,
+  );
+  const cutoff =
+    activeTask?.timer_mode === "deadline" ? activeTask.deadline : null;
   const seconds = Math.floor(
     Math.max(
       0,
       ((active?.end ??
         (snapshot.state.meta.recovery_required
           ? snapshot.state.meta.heartbeat
-          : now)) -
+          : cutoff === null
+            ? now
+            : Math.min(now, cutoff))) -
         (active?.start ?? now)) /
         1000,
     ),
@@ -832,7 +847,7 @@ export function TimerStrip({
           {snapshot.state.meta.recovery_required
             ? "Timer gap needs review"
             : active
-              ? `${active.activity.category} · started ${clock(active.start, snapshot.state.meta.calendar.timezone)}`
+              ? `${active.activity.category} · started ${clock(active.start, snapshot.state.meta.calendar.timezone)}${cutoff !== null ? ` · auto-stops ${clock(cutoff, snapshot.state.meta.calendar.timezone)}` : ""}`
               : "Select a task or capture an interruption"}
         </small>
       </div>

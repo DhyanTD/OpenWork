@@ -14,6 +14,7 @@ import type {
   Segment,
   Snapshot,
   Task,
+  TimerMode,
 } from "./contracts";
 import { instant, localInput, duration, call } from "./api";
 import type { TimeRange } from "./timeline-gestures";
@@ -145,6 +146,10 @@ export function TaskForm({
       : "",
   );
   const [priority, setPriority] = useState(task?.priority ?? "normal");
+  const [timerMode, setTimerMode] = useState<TimerMode>(
+    task?.timer_mode ?? "manual",
+  );
+  const version = useRef(snapshot.state.meta.version);
   const [status, setStatus] = useState(task?.status ?? "open");
   const [reason, setReason] = useState("");
   return (
@@ -155,7 +160,13 @@ export function TaskForm({
       <Form
         label={task ? "Save revision" : "Create task"}
         submit={async () => {
-          const at = deadline ? await instant(deadline) : null;
+          const at = deadline
+            ? task?.deadline &&
+              deadline ===
+                localInput(task.deadline, snapshot.state.meta.calendar.timezone)
+              ? task.deadline
+              : await instant(deadline)
+            : null;
           await act(
             task
               ? {
@@ -168,6 +179,7 @@ export function TaskForm({
                   deadline: at,
                   status,
                   reason,
+                  timer_mode: timerMode,
                 }
               : {
                   kind: "create_task",
@@ -176,7 +188,9 @@ export function TaskForm({
                   estimate_seconds: Number(minutes) * 60,
                   deadline: at,
                   priority,
+                  timer_mode: timerMode,
                 },
+            task ? version.current : undefined,
           );
           close();
         }}
@@ -219,13 +233,33 @@ export function TaskForm({
           </label>
         </div>
         <label>
-          Due by (optional) · {snapshot.state.meta.calendar.timezone}
+          Due by ({timerMode === "deadline" ? "required" : "optional"}) ·{" "}
+          {snapshot.state.meta.calendar.timezone}
           <input
             type="datetime-local"
+            required={timerMode === "deadline"}
             value={deadline}
             onChange={(e) => setDeadline(e.target.value)}
           />
         </label>
+        <label>
+          Task type
+          <select
+            aria-label="Task type"
+            value={timerMode}
+            onChange={(event) => setTimerMode(event.target.value as TimerMode)}
+          >
+            <option value="manual">Standard task · manual stop</option>
+            <option value="deadline">Auto-stop at deadline</option>
+          </select>
+        </label>
+        {timerMode === "deadline" && (
+          <p className="hint">
+            The timer stops at the agreed due time, even with the window hidden.
+            The task stays open for review. Extending its due time extends the
+            timer limit. Restart or sleep gaps still need review.
+          </p>
+        )}
         <p className="hint">
           A finish-by deadline, not a start time. To reserve a work slot, save
           the task and choose Schedule task. Your original commitment stays in
