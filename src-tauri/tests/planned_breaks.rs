@@ -37,6 +37,7 @@ fn setup(running: bool) -> (tempfile::TempDir, Store, Block) {
     apply(
         &mut store,
         Action::CreateTask {
+            timer_mode: None,
             project_id: project,
             title: "Feature work".into(),
             estimate_seconds: 3600,
@@ -508,7 +509,7 @@ fn hard_break_cannot_overwrite_pinned_work_or_silently_extend_unreviewed_deadlin
 
 fn make_v1(directory: &std::path::Path, fail: bool) {
     let conn = rusqlite::Connection::open(directory.join("open-work.sqlite")).unwrap();
-    conn.execute("DELETE FROM schema_versions WHERE version=2", [])
+    conn.execute("DELETE FROM schema_versions WHERE version>=2", [])
         .unwrap();
     let data: String = conn
         .query_row("SELECT data FROM metadata WHERE id=1", [], |r| r.get(0))
@@ -563,13 +564,22 @@ fn v1_upgrade_backs_up_and_preserves_original_records_and_calendar_baseline() {
             .query_row("SELECT max(version) FROM schema_versions", [], |r| r
                 .get::<_, i64>(0))
             .unwrap(),
-        2
+        3
     );
     let backup = std::fs::read_dir(directory.path().join("backups"))
         .unwrap()
         .filter_map(Result::ok)
         .map(|e| e.path())
-        .find(|p| p.extension().is_some_and(|e| e == "sqlite"))
+        .find(|p| {
+            p.extension().is_some_and(|e| e == "sqlite")
+                && rusqlite::Connection::open(p)
+                    .unwrap()
+                    .query_row("SELECT max(version) FROM schema_versions", [], |r| {
+                        r.get::<_, i64>(0)
+                    })
+                    .unwrap()
+                    == 1
+        })
         .unwrap();
     let source = rusqlite::Connection::open(&backup).unwrap();
     assert_eq!(

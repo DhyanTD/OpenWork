@@ -59,7 +59,18 @@ pub fn run() {
         .setup(|app| {
             let path = app.path().app_data_dir()?;
             let store = Store::open(&path).map_err(|e| std::io::Error::other(e.message))?;
-            app.manage(Arc::new(Mutex::new(store)));
+            let store = Arc::new(Mutex::new(store));
+            app.manage(store.clone());
+            let worker = Arc::downgrade(&store);
+            let handle = app.handle().clone();
+            crate::timer::spawn_worker(worker, move |outcome| match outcome {
+                Ok(()) => {
+                    let _ = handle.emit("timer-state-changed", ());
+                }
+                Err(error) => {
+                    let _ = handle.emit("timer-error", error);
+                }
+            });
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![dispatch])

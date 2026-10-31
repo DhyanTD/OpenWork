@@ -49,6 +49,7 @@ impl Store {
         };
         store.load()?;
         store.upgrade_planned_breaks()?;
+        store.upgrade_deadline_timers()?;
         if actions::active(&store.state).is_some() {
             let previous = store.state.clone();
             store.state.meta.recovery_required = true;
@@ -60,7 +61,7 @@ impl Store {
         let version: i64 =
             self.conn
                 .query_row("SELECT max(version) FROM schema_versions", [], |r| r.get(0))?;
-        if version == 2 {
+        if version >= 2 {
             return Ok(());
         }
         let has_metadata: i64 = self
@@ -164,6 +165,55 @@ impl Store {
         }
         Ok(())
     }
+    fn upgrade_deadline_timers(&mut self) -> AppResult<()> {
+        let version: i64 =
+            self.conn
+                .query_row("SELECT max(version) FROM schema_versions", [], |r| r.get(0))?;
+        if version >= 3 {
+            return Ok(());
+        }
+        let populated: bool =
+            self.conn
+                .query_row("SELECT EXISTS(SELECT 1 FROM entities)", [], |r| r.get(0))?;
+        if populated || self.state.meta.version > 1 {
+            self.backup()?;
+        }
+        let mut upgraded = self.state.clone();
+        upgraded.meta.version += 1;
+        let audit = Audit {
+            id: id(),
+            sequence: upgraded.audit.len() as u64 + 1,
+            at: now(),
+            kind: "schema_migration".into(),
+            reason: "Enabled optional deadline timers; existing tasks keep manual stop".into(),
+            before: "2".into(),
+            after: "3".into(),
+        };
+        if populated {
+            upgraded.audit.push(std::sync::Arc::new(audit.clone()));
+        }
+        let tx = self.conn.transaction()?;
+        for task in &upgraded.tasks {
+            tx.execute(
+                "UPDATE entities SET data=?1 WHERE id=?2 AND kind='task'",
+                params![serde_json::to_string(task)?, task.id],
+            )?;
+        }
+        if populated {
+            tx.execute(
+                "INSERT INTO entities(id,kind,data) VALUES(?1,'audit',?2)",
+                params![audit.id, serde_json::to_string(&audit)?],
+            )?;
+        }
+        tx.execute(
+            "UPDATE metadata SET data=?1 WHERE id=1",
+            [serde_json::to_string(&upgraded.meta)?],
+        )?;
+        tx.execute_batch(include_str!("../migrations/003-deadline-timers.sql"))?;
+        tx.commit()?;
+        self.state = upgraded;
+        Ok(())
+    }
     pub fn persist(
         &mut self,
         previous: &Workspace,
@@ -264,10 +314,35 @@ impl Store {
         let active = actions::active(&self.state).cloned();
         let tz = planner::zone(&state.meta.calendar)?;
         let day = planner::date_at(start, tz);
-        let view_start =
+        let mut view_start =
             planner::local_instant(day, state.meta.calendar.start_minute.saturating_sub(60), tz)?;
-        let view_end =
+        let mut view_end =
             planner::local_instant(day, (state.meta.calendar.end_minute + 60).min(1440), tz)?;
+        let ranges = state
+            .segments
+            .iter()
+            .map(|s| (s.start, s.end.unwrap_or(at)))
+            .chain(state.meta.plan.iter().map(|b| (b.start, b.end)))
+            .chain(
+                state
+                    .events
+                    .iter()
+                    .filter(|e| !e.archived)
+                    .map(|e| (e.start, e.end)),
+            )
+            .chain(
+                state
+                    .breaks
+                    .iter()
+                    .filter(|b| !b.archived)
+                    .map(|b| (b.start, b.end)),
+            );
+        for (from, to) in ranges.filter(|(from, to)| *from < end && *to > start) {
+            view_start = view_start.min(start + (from.max(start) - start) / 3_600_000 * 3_600_000);
+            view_end = view_end
+                .max(start + (to.min(end) - start + 3_599_999) / 3_600_000 * 3_600_000)
+                .min(end);
+        }
         Ok(Snapshot {
             state,
             now: at,
@@ -304,6 +379,23 @@ impl Store {
             )?;
         }
         Ok(())
+    }
+    pub fn service_timers(&mut self, at: i64) -> AppResult<bool> {
+        let before = (self.state.meta.version, self.state.meta.recovery_required);
+        if actions::active(&self.state).is_some() {
+            if at - self.state.meta.heartbeat >= 15_000
+                || self.last_tick.elapsed().as_secs() >= 15
+                || actions::due_deadline(&self.state, at).is_some()
+            {
+                self.heartbeat(at)?;
+            }
+            if !self.state.meta.recovery_required
+                && actions::due_deadline(&self.state, at).is_some()
+            {
+                self.execute_at(&id(), self.state.meta.version, Action::StopAtDeadline, at)?;
+            }
+        }
+        Ok(before != (self.state.meta.version, self.state.meta.recovery_required))
     }
     pub fn backup(&self) -> AppResult<String> {
         let dir = self.directory.join("backups");
@@ -351,6 +443,7 @@ impl Store {
         drop(backup);
         self.load()?;
         self.upgrade_planned_breaks()?;
+        self.upgrade_deadline_timers()?;
         let old = self.state.clone();
         self.state.meta.recovery_required = actions::active(&self.state).is_some();
         for allocation in &mut self.state.allocations {
@@ -382,6 +475,7 @@ impl Store {
     }
     fn handle_result(&mut self, request: Request) -> AppResult<Reply> {
         let at = now();
+        self.service_timers(at)?;
         let today = planner::date_at(at, planner::zone(&self.state.meta.calendar)?).to_string();
         let mut reply = Reply::default();
         match request {
@@ -527,7 +621,7 @@ fn check_schema(conn: &SqlConnection) -> AppResult<()> {
             [],
             |r| r.get(0),
         )?;
-        if ![1, 2].contains(&version) {
+        if ![1, 2, 3].contains(&version) {
             return Err(AppError::new(
                 "schema_version",
                 "This database belongs to an unsupported schema version. It has been preserved.",

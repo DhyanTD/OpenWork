@@ -36,6 +36,65 @@ pub fn close(state: &mut Workspace, at: i64) {
         segment.end = Some(at.max(segment.start));
     }
 }
+pub fn activity_deadline(state: &Workspace, activity: &Activity) -> Option<i64> {
+    state
+        .tasks
+        .iter()
+        .find(|t| Some(&t.id) == activity.task_id.as_ref() && t.timer_mode == TimerMode::Deadline)
+        .and_then(|t| t.deadline)
+}
+pub fn due_deadline(state: &Workspace, at: i64) -> Option<i64> {
+    active(state)
+        .and_then(|s| activity_deadline(state, &s.activity))
+        .filter(|due| *due <= at)
+}
+fn validate_start_time(state: &Workspace, activity: &Activity, at: i64) -> AppResult<()> {
+    if activity_deadline(state, activity).is_some_and(|due| due <= at) {
+        return Err(AppError::new("deadline_passed", "This task's auto-stop deadline has passed. Extend its due time or choose a standard task."));
+    }
+    Ok(())
+}
+fn validate_timer_mode(
+    mode: &TimerMode,
+    deadline: Option<i64>,
+    at: i64,
+    status: &str,
+) -> AppResult<()> {
+    if *mode == TimerMode::Deadline
+        && (deadline.is_none() || (status != "done" && deadline.is_some_and(|due| due <= at)))
+    {
+        return Err(AppError::new(
+            "validation",
+            "An auto-stop task needs a future due time.",
+        ));
+    }
+    Ok(())
+}
+fn stop_at_deadline(state: &mut Workspace, at: i64) -> AppResult<bool> {
+    let Some(due) = due_deadline(state, at) else {
+        return Ok(false);
+    };
+    let previous = active(state).unwrap().clone();
+    close(state, due);
+    state.meta.resume_stack.clear();
+    for incident in state.interruptions.iter_mut().filter(|i| i.end.is_none()) {
+        incident.end = Some(due.max(incident.start));
+    }
+    let closed = state.segments.iter().find(|s| s.id == previous.id).unwrap();
+    state.audit.push(Arc::new(Audit {
+        id: id(),
+        sequence: state.audit.len() as u64 + 1,
+        at,
+        kind: "task_auto_stopped".into(),
+        reason: format!(
+            "Stopped {} at its agreed deadline; task remains open",
+            previous.activity.title
+        ),
+        before: serde_json::to_string(&previous)?,
+        after: serde_json::to_string(closed)?,
+    }));
+    Ok(true)
+}
 fn start(
     state: &mut Workspace,
     mut activity: Activity,
@@ -43,6 +102,7 @@ fn start(
     interruption_id: Option<String>,
 ) -> AppResult<()> {
     validate_activity(state, &mut activity)?;
+    validate_start_time(state, &activity, at)?;
     close(state, at);
     state.segments.push(Arc::new(Segment {
         id: id(),
@@ -239,6 +299,7 @@ pub fn apply(state: &mut Workspace, action: Action, at: i64) -> AppResult<Option
                 high_seconds: None,
                 original_deadline: None,
                 deadline: None,
+                timer_mode: TimerMode::Manual,
                 priority: "normal".into(),
                 status: "open".into(),
                 order: state.tasks.len() as i64,
@@ -306,8 +367,11 @@ pub fn apply(state: &mut Workspace, action: Action, at: i64) -> AppResult<Option
             estimate_seconds,
             deadline,
             priority,
+            timer_mode,
         } => {
             text(&title, "Task title")?;
+            let timer_mode = timer_mode.unwrap_or_default();
+            validate_timer_mode(&timer_mode, deadline, at, "open")?;
             if estimate_seconds <= 0
                 || estimate_seconds > 31_536_000
                 || !state.projects.iter().any(|p| p.id == project_id)
@@ -328,6 +392,7 @@ pub fn apply(state: &mut Workspace, action: Action, at: i64) -> AppResult<Option
                 high_seconds: None,
                 original_deadline: deadline,
                 deadline,
+                timer_mode,
                 priority,
                 status: "open".into(),
                 order: state.tasks.len() as i64,
@@ -344,6 +409,7 @@ pub fn apply(state: &mut Workspace, action: Action, at: i64) -> AppResult<Option
             deadline,
             status,
             reason,
+            timer_mode,
         } => {
             text(&title, "Task title")?;
             text(&reason, "Change reason")?;
@@ -363,11 +429,14 @@ pub fn apply(state: &mut Workspace, action: Action, at: i64) -> AppResult<Option
                 .find(|t| t.id == id)
                 .ok_or_else(|| AppError::new("validation", "Task not found"))?;
             let old_remaining = planner::remaining(current, &state.segments, at);
+            let timer_mode = timer_mode.unwrap_or_else(|| current.timer_mode.clone());
+            validate_timer_mode(&timer_mode, deadline, at, &status)?;
             let old = serde_json::to_string(current)?;
             let task = state.tasks.iter_mut().find(|t| t.id == id).unwrap();
             task.title = title;
             task.status = status;
             task.deadline = deadline;
+            task.timer_mode = timer_mode;
             task.original_deadline = task.original_deadline.or(deadline);
             task.version += 1;
             if old_remaining != estimate_seconds
@@ -391,6 +460,7 @@ pub fn apply(state: &mut Workspace, action: Action, at: i64) -> AppResult<Option
         }
         Action::Start { mut activity } => {
             validate_activity(state, &mut activity)?;
+            validate_start_time(state, &activity, at)?;
             // A repeated start is not a switch. Preserve the running interval,
             // its start instant and history, even with a fresh operation ID.
             if active(state).is_some_and(|segment| {
@@ -471,7 +541,12 @@ pub fn apply(state: &mut Workspace, action: Action, at: i64) -> AppResult<Option
                     previous.interruption_id,
                 )?;
             } else if resume {
-                if let Some(activity) = state.meta.resume_stack.pop() {
+                if let Some(activity) = state
+                    .meta
+                    .resume_stack
+                    .pop()
+                    .filter(|a| validate_start_time(state, a, at).is_ok())
+                {
                     let parent = state
                         .interruptions
                         .iter()
@@ -479,6 +554,11 @@ pub fn apply(state: &mut Workspace, action: Action, at: i64) -> AppResult<Option
                         .find(|i| i.end.is_none())
                         .map(|i| i.id.clone());
                     start(state, activity, at, parent)?;
+                } else {
+                    state.meta.resume_stack.clear();
+                    for incident in state.interruptions.iter_mut().filter(|i| i.end.is_none()) {
+                        incident.end = Some(at);
+                    }
                 }
             } else {
                 state.meta.resume_stack.clear();
@@ -494,16 +574,29 @@ pub fn apply(state: &mut Workspace, action: Action, at: i64) -> AppResult<Option
                 i.end = Some(at);
             }
         }
+        Action::StopAtDeadline => {
+            if !stop_at_deadline(state, at)? {
+                return Ok(None);
+            }
+        }
         Action::ResolveGap { mode } => {
             if !["continue", "stop", "split"].contains(&mode.as_str()) {
                 return Err(AppError::new("validation", "Choose a gap resolution"));
             }
             let previous = active(state).cloned();
             if mode != "continue" {
-                close(state, state.meta.heartbeat);
+                let boundary = previous
+                    .as_ref()
+                    .and_then(|s| activity_deadline(state, &s.activity))
+                    .map_or(state.meta.heartbeat, |due| due.min(state.meta.heartbeat));
+                close(state, boundary);
                 if mode == "split" {
                     if let Some(s) = previous {
-                        start(state, s.activity, at, s.interruption_id)?;
+                        if validate_start_time(state, &s.activity, at).is_ok() {
+                            start(state, s.activity, at, s.interruption_id)?;
+                        } else {
+                            state.meta.resume_stack.clear();
+                        }
                     }
                 } else {
                     state.meta.resume_stack.clear();
@@ -511,6 +604,7 @@ pub fn apply(state: &mut Workspace, action: Action, at: i64) -> AppResult<Option
             }
             state.meta.recovery_required = false;
             state.meta.heartbeat = at;
+            stop_at_deadline(state, at)?;
         }
         Action::Manual {
             mut activity,
@@ -972,6 +1066,7 @@ fn demo(state: &mut Workspace, at: i64) -> AppResult<()> {
             high_seconds: None,
             original_deadline: Some(day + 6 * 3_600_000),
             deadline: Some(day + 6 * 3_600_000),
+            timer_mode: TimerMode::Manual,
             priority: priority.into(),
             status: "open".into(),
             order: index as i64,

@@ -8,3 +8,4 @@ pub mod reports;
 pub mod store;
 
 pub mod timeline;
+pub mod timer;

@@ -8,6 +8,13 @@ pub struct Project {
     pub color: String,
     pub archived: bool,
 }
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default, TS)]
+#[serde(rename_all = "snake_case")]
+pub enum TimerMode {
+    #[default]
+    Manual,
+    Deadline,
+}
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, TS)]
 pub struct Task {
     pub id: String,
@@ -20,6 +27,8 @@ pub struct Task {
     pub high_seconds: Option<i64>,
     pub original_deadline: Option<i64>,
     pub deadline: Option<i64>,
+    #[serde(default)]
+    pub timer_mode: TimerMode,
     pub priority: String,
     pub status: String,
     pub order: i64,
@@ -355,6 +364,9 @@ pub enum Action {
         estimate_seconds: i64,
         deadline: Option<i64>,
         priority: String,
+        #[serde(default)]
+        #[ts(optional)]
+        timer_mode: Option<TimerMode>,
     },
     EditTask {
         id: String,
@@ -365,6 +377,9 @@ pub enum Action {
         deadline: Option<i64>,
         status: String,
         reason: String,
+        #[serde(default)]
+        #[ts(optional)]
+        timer_mode: Option<TimerMode>,
     },
     Start {
         activity: Activity,
@@ -382,6 +397,7 @@ pub enum Action {
         recovery: bool,
     },
     Stop,
+    StopAtDeadline,
     ResolveGap {
         mode: String,
     },
@@ -534,6 +550,7 @@ mod bindings {
     #[test]
     fn generate_contracts() {
         let declarations = vec![
+            TimerMode::decl(),
             Project::decl(),
             Task::decl(),
             ExternalTask::decl(),
