@@ -34,6 +34,12 @@ For an optional Hyprland binding, configure your own executable path in the sugg
 
 Select a sidebar task to inspect its estimate, deadlines, current forecast and recorded impact. Its play button starts actual tracking. Selecting alone never logs time. The timer stays at the bottom when changing views.
 
+### Read the sidebar by scheduled date
+
+Each project groups its tasks by the first planned date on or after the date currently shown in the timeline. Move to another day with the date controls and the sidebar updates with it. An unscheduled task remains in **Unscheduled** until you reserve work for it.
+
+**Settled** contains completed tasks and tasks whose final planned block is before the day you are reviewing. It is a view grouping only: an open task stays open, can still be inspected, edited or started, and no planned or actual time is changed.
+
 Use Ctrl+K for commands and task search, Ctrl+Shift+I for interruption capture, Ctrl+B to show/hide the sidebar and Ctrl+Shift+B for task details. Escape dismisses dialogs. Resize panes with their dividers; the arrow keys also work when a divider has keyboard focus. Pane preferences are remembered on this device. Change the theme in Settings → Appearance.
 
 In the native app, drag the top bar to move the window and use its minimize/maximize/close controls. Closing while tracking offers a choice to keep recording in the background or stop first. Review an unexplained timer gap before choosing Stop and close. Browser previews omit these native window controls.

@@ -75,3 +75,7 @@ Task blocks have visible duration grips in both timeline lanes and the compact w
 ## Optional deadline timers (0.1.7)
 
 Choose **Auto-stop at deadline** in New/Edit task to stop its running timer at the agreed due time. Tasks stay open for review; standard tasks keep manual stopping. A Rust background worker handles hidden windows, and restart/sleep gaps retain explicit review. Schema 3 preserves existing manual defaults and backs up modified/populated workspaces before upgrade. See [deadline timers](documentation/user-guide.md#stop-a-task-timer-at-its-deadline).
+
+## Date-based task sidebar (0.1.8)
+
+The sidebar groups each project's tasks by their first scheduled date on or after the day you are reviewing. Change the timeline date to move the focus between date groups. Unscheduled tasks remain visible. **Settled** keeps completed tasks and tasks whose final planned block is before the reviewed day available without crowding current planned work; opening or starting one never changes its task status.
