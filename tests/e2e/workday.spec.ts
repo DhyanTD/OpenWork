@@ -15,6 +15,27 @@ test("a workday keeps plans, interruptions, actual records and reports separate"
       exact: true,
     }),
   ).toBeVisible();
+  await test.step("the sidebar follows the reviewed date and settles older planned work", async () => {
+    const sidebar = page.getByRole("complementary", {
+      name: "Workspace navigation",
+      exact: true,
+    });
+    await expect(
+      sidebar.getByRole("heading", { name: /Selected/, exact: false }),
+    ).toBeVisible();
+    await page.getByRole("button", { name: "Next day", exact: true }).click();
+    const settled = sidebar.getByRole("region", {
+      name: "Settled tasks",
+      exact: true,
+    });
+    await expect(
+      settled.getByRole("heading", { name: /^Settled/, exact: false }),
+    ).toBeVisible();
+    await expect(settled).toContainText("Build the authentication flow");
+    await page
+      .getByRole("button", { name: "Previous day", exact: true })
+      .click();
+  });
   await test.step("desktop panes, command search and presentation preferences", async () => {
     const inspector = page.getByRole("complementary", {
       name: "Task inspector",

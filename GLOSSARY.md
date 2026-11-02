@@ -20,6 +20,14 @@ _Avoid_: Task when there is no defined work outcome
 A reservation of future time for a task or activity. Moving a planned block changes a plan, not the history of actual work.
 _Avoid_: Time log, actual work
 
+**Scheduled date**:
+The first planned-work date for a task on or after the date being reviewed. It organizes the task list without changing the task's plan.
+_Avoid_: Deadline, forecast finish
+
+**Settled task**:
+A task placed in the past-work view because it is completed or all of its planned blocks are before the date being reviewed. Settling does not complete, archive or otherwise change the task.
+_Avoid_: Completed task when the task remains open
+
 **Work segment**:
 A recorded interval of actual activity. One person can have only one active activity at a time.
 _Avoid_: Planned block

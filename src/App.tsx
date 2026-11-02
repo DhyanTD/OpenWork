@@ -536,6 +536,7 @@ export default function App() {
             stop={() => run({ kind: "stop" })}
             busy={pending > 0}
             demo={() => run({ kind: "demo" })}
+            date={date}
           />
         )}
         {sidebarOpen && (

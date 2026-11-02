@@ -20,8 +20,8 @@ import {
   Square,
   Zap,
 } from "lucide-react";
-import type { Action, Segment, Snapshot, Task } from "./contracts";
-import { clock, duration } from "./api";
+import type { Action, Block, Segment, Snapshot, Task } from "./contracts";
+import { clock, duration, localDate } from "./api";
 import { Empty } from "./components";
 
 export const navigation = [
@@ -36,6 +36,78 @@ export type Page = (typeof navigation)[number]["name"];
 
 function trackingTask(snapshot: Snapshot, task: Task) {
   return snapshot.active?.activity.task_id === task.id;
+}
+
+export type SidebarTaskGroup = {
+  date: string;
+  tasks: Task[];
+};
+
+export type SidebarTaskGroups = {
+  scheduled: SidebarTaskGroup[];
+  unscheduled: Task[];
+  settled: Task[];
+};
+
+function taskOrder(a: Task, b: Task) {
+  return a.order - b.order || a.title.localeCompare(b.title);
+}
+
+// The sidebar follows the timeline's accepted-plan/forecast fallback. A task
+// with blocks on several days appears under its first remaining date only.
+export function sidebarTaskGroups(
+  snapshot: Snapshot,
+  tasks: Task[],
+  viewedDate: string,
+): SidebarTaskGroups {
+  const plan = snapshot.state.meta.plan.length
+    ? snapshot.state.meta.plan
+    : snapshot.forecast.blocks;
+  const blocksByTask = new Map<string, Block[]>();
+  for (const block of plan) {
+    const blocks = blocksByTask.get(block.task_id) ?? [];
+    blocks.push(block);
+    blocksByTask.set(block.task_id, blocks);
+  }
+  const scheduled = new Map<string, Task[]>();
+  const unscheduled: Task[] = [];
+  const settled: Task[] = [];
+  const timezone = snapshot.state.meta.calendar.timezone;
+
+  for (const task of tasks) {
+    const blocks = blocksByTask.get(task.id) ?? [];
+    const nextDate = blocks
+      .map((block) => localDate(block.start, timezone))
+      .filter((date) => date >= viewedDate)
+      .sort()[0];
+    if (task.status === "done" || (blocks.length > 0 && !nextDate)) {
+      settled.push(task);
+    } else if (nextDate) {
+      const group = scheduled.get(nextDate) ?? [];
+      group.push(task);
+      scheduled.set(nextDate, group);
+    } else {
+      unscheduled.push(task);
+    }
+  }
+
+  return {
+    scheduled: [...scheduled.entries()]
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([date, group]) => ({ date, tasks: group.sort(taskOrder) })),
+    unscheduled: unscheduled.sort(taskOrder),
+    settled: settled.sort(taskOrder),
+  };
+}
+
+export function sidebarDateLabel(date: string, viewedDate: string) {
+  const formatted = new Intl.DateTimeFormat("en", {
+    timeZone: "UTC",
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+  }).format(new Date(`${date}T12:00:00Z`));
+  return date === viewedDate ? `Selected · ${formatted}` : formatted;
 }
 
 function TaskTimerButton({
@@ -73,6 +145,56 @@ function TaskTimerButton({
   );
 }
 
+function SidebarTask({
+  snapshot,
+  task,
+  selected,
+  select,
+  start,
+  stop,
+  busy,
+}: {
+  snapshot: Snapshot;
+  task: Task;
+  selected: string | null;
+  select: (task: Task) => void;
+  start: (task: Task) => void;
+  stop: () => void;
+  busy: boolean;
+}) {
+  const active = snapshot.active;
+  return (
+    <div className={`tree-task ${selected === task.id ? "selected" : ""}`}>
+      <button
+        className="tree-task-title"
+        aria-pressed={selected === task.id}
+        onClick={() => select(task)}
+        title={task.title}
+      >
+        {task.status === "done" ? (
+          <Check size={13} />
+        ) : active?.activity.task_id === task.id ? (
+          <CircleDot size={13} />
+        ) : (
+          <Circle size={13} />
+        )}
+        <span>{task.title}</span>
+      </button>
+      {task.status !== "done" && (
+        <TaskTimerButton
+          snapshot={snapshot}
+          task={task}
+          start={start}
+          stop={stop}
+          busy={busy}
+          iconOnly
+          className="tree-task-start"
+        />
+      )}
+    </div>
+  );
+}
+
 export function Sidebar({
   snapshot,
   page,
@@ -89,6 +211,7 @@ export function Sidebar({
   stop,
   busy,
   demo,
+  date,
 }: {
   snapshot: Snapshot;
   page: Page;
@@ -105,8 +228,9 @@ export function Sidebar({
   stop: () => void;
   busy: boolean;
   demo: () => void;
+  date: string;
 }) {
-  const { state, active } = snapshot;
+  const { state } = snapshot;
   const matching = state.tasks
     .filter(
       (t) =>
@@ -114,6 +238,19 @@ export function Sidebar({
         t.title.toLowerCase().includes(filter.toLowerCase()),
     )
     .slice(0, 100);
+  const groups = sidebarTaskGroups(snapshot, matching, date);
+  const taskRow = (task: Task) => (
+    <SidebarTask
+      key={task.id}
+      snapshot={snapshot}
+      task={task}
+      selected={selected}
+      select={select}
+      start={start}
+      stop={stop}
+      busy={busy}
+    />
+  );
   return (
     <aside className="workspace-sidebar" aria-label="Workspace navigation">
       <nav aria-label="Workspace views">
@@ -169,7 +306,15 @@ export function Sidebar({
         {state.projects
           .filter((p) => !p.archived)
           .map((p) => {
-            const items = matching.filter((t) => t.project_id === p.id);
+            const scheduled = groups.scheduled
+              .map((group) => ({
+                ...group,
+                tasks: group.tasks.filter((task) => task.project_id === p.id),
+              }))
+              .filter((group) => group.tasks.length > 0);
+            const unscheduled = groups.unscheduled.filter(
+              (task) => task.project_id === p.id,
+            );
             return (
               <section key={p.id} aria-label={`${p.name} project`}>
                 <button
@@ -190,42 +335,55 @@ export function Sidebar({
                     }
                   </small>
                 </button>
-                {items.map((t) => (
-                  <div
-                    className={`tree-task ${selected === t.id ? "selected" : ""}`}
-                    key={t.id}
-                  >
-                    <button
-                      className="tree-task-title"
-                      aria-pressed={selected === t.id}
-                      onClick={() => select(t)}
-                      title={t.title}
-                    >
-                      {t.status === "done" ? (
-                        <Check size={13} />
-                      ) : active?.activity.task_id === t.id ? (
-                        <CircleDot size={13} />
-                      ) : (
-                        <Circle size={13} />
-                      )}
-                      <span>{t.title}</span>
-                    </button>
-                    {t.status !== "done" && (
-                      <TaskTimerButton
-                        snapshot={snapshot}
-                        task={t}
-                        start={start}
-                        stop={stop}
-                        busy={busy}
-                        iconOnly
-                        className="tree-task-start"
-                      />
-                    )}
+                {scheduled.map((group) => (
+                  <div className="sidebar-date-group" key={group.date}>
+                    <h3 className="sidebar-date-heading">
+                      <CalendarDays size={12} />
+                      <span>{sidebarDateLabel(group.date, date)}</span>
+                      <small>{group.tasks.length}</small>
+                    </h3>
+                    {group.tasks.map(taskRow)}
                   </div>
                 ))}
+                {unscheduled.length > 0 && (
+                  <div className="sidebar-date-group">
+                    <h3 className="sidebar-date-heading unscheduled-heading">
+                      <CalendarPlus size={12} />
+                      <span>Unscheduled</span>
+                      <small>{unscheduled.length}</small>
+                    </h3>
+                    {unscheduled.map(taskRow)}
+                  </div>
+                )}
               </section>
             );
           })}
+        {groups.settled.length > 0 && (
+          <section className="settled-section" aria-label="Settled tasks">
+            <h2>
+              <History size={14} />
+              <span>Settled</span>
+              <small>{groups.settled.length}</small>
+            </h2>
+            <p>
+              Completed or last scheduled before {sidebarDateLabel(date, date)}.
+            </p>
+            {state.projects
+              .filter((project) => !project.archived)
+              .map((project) => {
+                const tasks = groups.settled.filter(
+                  (task) => task.project_id === project.id,
+                );
+                if (!tasks.length) return null;
+                return (
+                  <div className="settled-project" key={project.id}>
+                    <h3>{project.name}</h3>
+                    {tasks.map(taskRow)}
+                  </div>
+                );
+              })}
+          </section>
+        )}
         {state.projects.length === 0 && (
           <button className="text-button" onClick={createProject}>
             <Plus size={14} />
