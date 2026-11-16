@@ -430,6 +430,9 @@ fn corrections_preserve_original_and_reject_overlap() {
 #[test]
 fn day_view_includes_after_hours_actual_work() {
     let (_d, mut store, task) = setup();
+    let empty = store.snapshot("2026-10-30", time(9, 0)).unwrap();
+    assert_eq!(empty.view_start, time(0, 0));
+    assert_eq!(empty.view_end, time(0, 0) + 86_400_000);
     apply(
         &mut store,
         Action::Manual {
@@ -443,9 +446,31 @@ fn day_view_includes_after_hours_actual_work() {
         time(23, 0),
     );
     let view = store.snapshot("2026-10-30", time(23, 0)).unwrap();
-    assert!(view.view_start <= time(22, 0));
-    assert!(view.view_end >= time(22, 30));
+    assert_eq!(view.view_start, empty.view_start);
+    assert_eq!(view.view_end, empty.view_end);
     assert_eq!(view.state.segments.len(), 1);
+}
+#[test]
+fn full_day_views_follow_local_midnight_on_empty_days_and_clock_change_days() {
+    let (_dir, mut store, _) = setup();
+    for (zone, date, start, hours) in [
+        ("Asia/Kolkata", "2026-11-21", "2026-11-20T18:30:00Z", 24),
+        ("America/New_York", "2026-03-08", "2026-03-08T05:00:00Z", 23),
+        ("America/New_York", "2026-11-01", "2026-11-01T04:00:00Z", 25),
+    ] {
+        store.state.meta.calendar.timezone = zone.into();
+        store.state.meta.calendar.start_minute = 630;
+        store.state.meta.calendar.end_minute = 1170;
+        let before = store.state.clone();
+        let expected = chrono::DateTime::parse_from_rfc3339(start)
+            .unwrap()
+            .timestamp_millis();
+        let view = store.snapshot(date, expected).unwrap();
+        assert_eq!(view.view_start, expected);
+        assert_eq!(view.view_end, expected + hours * 3_600_000);
+        assert_eq!(store.state, before);
+        assert_eq!(view.state.meta.calendar, before.meta.calendar);
+    }
 }
 #[test]
 fn timeline_actual_duration_corrections_recompute_credit_and_reports_and_keep_plans() {

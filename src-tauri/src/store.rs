@@ -446,42 +446,11 @@ impl Store {
         state.impacts.reverse();
         state.meta.checkpoint.clear();
         let active = actions::active(&self.state).cloned();
-        let tz = planner::zone(&state.meta.calendar)?;
-        let day = planner::date_at(start, tz);
-        let mut view_start =
-            planner::local_instant(day, state.meta.calendar.start_minute.saturating_sub(60), tz)?;
-        let mut view_end =
-            planner::local_instant(day, (state.meta.calendar.end_minute + 60).min(1440), tz)?;
-        let ranges = state
-            .segments
-            .iter()
-            .map(|s| (s.start, s.end.unwrap_or(at)))
-            .chain(state.meta.plan.iter().map(|b| (b.start, b.end)))
-            .chain(
-                state
-                    .events
-                    .iter()
-                    .filter(|e| !e.archived)
-                    .map(|e| (e.start, e.end)),
-            )
-            .chain(
-                state
-                    .breaks
-                    .iter()
-                    .filter(|b| !b.archived)
-                    .map(|b| (b.start, b.end)),
-            );
-        for (from, to) in ranges.filter(|(from, to)| *from < end && *to > start) {
-            view_start = view_start.min(start + (from.max(start) - start) / 3_600_000 * 3_600_000);
-            view_end = view_end
-                .max(start + (to.min(end) - start + 3_599_999) / 3_600_000 * 3_600_000)
-                .min(end);
-        }
         Ok(Snapshot {
             state,
             now: at,
-            view_start,
-            view_end,
+            view_start: start,
+            view_end: end,
             active,
             forecast: match &self.forecast_cache {
                 Some((version, instant, forecast))

@@ -281,7 +281,7 @@ export default function Timeline({
           <div className="time-axis">
             {rows.map((at) => (
               <span key={at} style={{ top: ((at - from) / 3600000) * scale }}>
-                {clock(at, state.meta.calendar.timezone)}
+                {at === to ? "24:00" : clock(at, state.meta.calendar.timezone)}
               </span>
             ))}
           </div>
