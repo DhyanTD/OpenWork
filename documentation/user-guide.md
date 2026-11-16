@@ -22,6 +22,8 @@ Choose **Resume previous**, **Record recovery** or stop when finished. Recovery 
 
 After restart or a detected timer gap, review whether to stop at the last heartbeat, leave an unclassified gap and resume now, or confirm that you worked continuously. Do not use continuous confirmation to fill unknown time.
 
+During review, the Actual card and bottom timer freeze at the last confirmed heartbeat and show **Paused · gap review**. They do not show the current clock as recorded work. The banner names the affected activity. If its auto-stop deadline has passed, the label becomes **Deadline reached · gap review** and resuming is disabled. Choose **Discard gap & stop** to end at the confirmed boundary, or **I worked until the deadline** only if you did; confirmation never records time beyond the agreed deadline. The task stays open. Review the gap before changing its due time or starting again.
+
 ## Explain the day
 
 Reports show recorded time, interruption titles and the current task outlook. Review and edit the text before copying or exporting. Save a snapshot to retain exactly what you shared. The app never sends a manager report automatically. Current forecasts are identified as current; saved report snapshots retain their original wording/cutoff.

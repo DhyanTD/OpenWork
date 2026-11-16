@@ -95,3 +95,7 @@ Adjacent automatic remainder pieces now join into one planned card, including ex
 ## Visible task resizing (0.1.14)
 
 Dragging either task handle now visibly resizes its Planned card and retains the proposed size during review. Apply saves that size; Cancel restores the accepted plan. A live Actual handle starts from the planned finish, while its green record continues to show only elapsed time. Rescheduling preserves an ongoing reservation's visible start without counting its past portion as remaining capacity.
+
+## Timer gap and deadline clarity (0.1.15)
+
+A timer awaiting gap review now shows a frozen confirmed range and a paused label across the timeline, inspector, activity list and timer bar. After an auto-stop deadline passes, the banner offers **Discard gap & stop** or **I worked until the deadline**, and disables resuming an expired task. Unknown time is still excluded until reviewed. Auto-stop follows **Agreed due**; a planned resize changes that cutoff only when the deadline is also explicitly revised.
