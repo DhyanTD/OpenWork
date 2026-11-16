@@ -91,3 +91,7 @@ In New/Edit task, Due by and Remaining effort sit together. Changing either upda
 ## Continuous resizing and rescheduling (0.1.13)
 
 Adjacent automatic remainder pieces now join into one planned card, including existing fragments when a reviewed schedule is applied. Repeated live reviews retain millisecond precision and do not create rounding fragments. Moving/extending a task replaces its derived remainder; deliberate splits, moved reservations, pinned boundaries and real calendar gaps stay separate. Review shows the resulting block count and explains effort that still needs later time. Enter opens the task-time editor without submitting it. Original actual work, commitments and saved reports remain preserved; schema stays at 5.
+
+## Visible task resizing (0.1.14)
+
+Dragging either task handle now visibly resizes its Planned card and retains the proposed size during review. Apply saves that size; Cancel restores the accepted plan. A live Actual handle starts from the planned finish, while its green record continues to show only elapsed time. Rescheduling preserves an ongoing reservation's visible start without counting its past portion as remaining capacity.

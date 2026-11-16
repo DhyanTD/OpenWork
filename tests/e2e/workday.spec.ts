@@ -2769,6 +2769,7 @@ test("a live task visibly grows from its planned finish through drag review appl
     initialHeight + 35,
     0,
   );
+  await planned.scrollIntoViewIfNeeded();
   await page.screenshot({
     path: testInfo.outputPath("open-work-visible-resize-applied.png"),
   });
