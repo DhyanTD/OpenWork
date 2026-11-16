@@ -520,7 +520,23 @@ pub enum Action {
 }
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[serde(tag = "kind", rename_all = "snake_case")]
+pub enum TaskTimingChange {
+    Effort { seconds: i64 },
+    Deadline { value: String },
+}
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+pub struct TaskTiming {
+    pub from: i64,
+    pub deadline: String,
+    pub remaining_seconds: i64,
+}
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Request {
+    TaskTiming {
+        start: Option<String>,
+        change: TaskTimingChange,
+    },
     ExportReport {
         date: String,
         text: String,
@@ -572,6 +588,7 @@ pub enum Request {
 }
 #[derive(Debug, Clone, Serialize, Deserialize, Default, TS)]
 pub struct Reply {
+    pub task_timing: Option<TaskTiming>,
     pub allocation_preview: Option<AllocationPreview>,
     pub snapshot: Option<Snapshot>,
     pub preview: Option<Preview>,
@@ -632,6 +649,8 @@ mod bindings {
             Snapshot::decl(),
             AppError::decl(),
             Action::decl(),
+            TaskTimingChange::decl(),
+            TaskTiming::decl(),
             Request::decl(),
             Reply::decl(),
         ];

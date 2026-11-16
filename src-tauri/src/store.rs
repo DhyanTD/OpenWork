@@ -651,6 +651,14 @@ impl Store {
         let today = planner::date_at(at, planner::zone(&self.state.meta.calendar)?).to_string();
         let mut reply = Reply::default();
         match request {
+            Request::TaskTiming { start, change } => {
+                reply.task_timing = Some(crate::task_timing::calculate(
+                    &self.state.meta.calendar,
+                    at,
+                    start.as_deref(),
+                    &change,
+                )?);
+            }
             Request::ExportReport { date, text } => {
                 planner::day_bounds(&date, &self.state.meta.calendar)?;
                 if text.len() > 1_000_000 {
@@ -705,19 +713,8 @@ impl Store {
                 reply.report = Some(reports::report(&self.state, &date, at)?)
             }
             Request::LocalInstant { value } => {
-                let datetime = chrono::NaiveDateTime::parse_from_str(&value, "%Y-%m-%dT%H:%M")
-                    .map_err(|_| AppError::new("validation", "Invalid local date and time"))?;
-                use chrono::TimeZone;
-                let value = planner::zone(&self.state.meta.calendar)?
-                    .from_local_datetime(&datetime)
-                    .single()
-                    .ok_or_else(|| {
-                        AppError::new(
-                            "validation",
-                            "This local time is ambiguous or does not exist",
-                        )
-                    })?;
-                reply.output = Some(value.timestamp_millis().to_string());
+                reply.output =
+                    Some(planner::parse_local(&value, &self.state.meta.calendar)?.to_string());
             }
             Request::Heartbeat => self.heartbeat(at)?,
             Request::Backup => reply.artifact = Some(self.backup()?),

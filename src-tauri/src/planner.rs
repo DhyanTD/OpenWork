@@ -8,6 +8,20 @@ pub fn zone(calendar: &Calendar) -> AppResult<Tz> {
         .parse()
         .map_err(|_| AppError::new("validation", "Choose a valid IANA timezone"))
 }
+pub fn parse_local(value: &str, calendar: &Calendar) -> AppResult<i64> {
+    let datetime = chrono::NaiveDateTime::parse_from_str(value, "%Y-%m-%dT%H:%M")
+        .map_err(|_| AppError::new("validation", "Invalid local date and time"))?;
+    zone(calendar)?
+        .from_local_datetime(&datetime)
+        .single()
+        .map(|d| d.timestamp_millis())
+        .ok_or_else(|| {
+            AppError::new(
+                "validation",
+                "This local time is ambiguous or does not exist",
+            )
+        })
+}
 pub fn local_instant(date: NaiveDate, minute: u32, tz: Tz) -> AppResult<i64> {
     if minute > 1440 {
         return Err(AppError::new("validation", "Invalid local time"));
