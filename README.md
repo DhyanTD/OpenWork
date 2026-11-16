@@ -103,3 +103,7 @@ A timer awaiting gap review now shows a frozen confirmed range and a paused labe
 ## Full-day timelines (0.1.16)
 
 Day and Week show the full local day from 00:00 to 24:00, including empty and non-working days. Scroll through all hours in the center pane while the activity timer stays visible. Working hours still govern automatic scheduling and forecasts; existing plans, actual records and calendar settings are preserved.
+
+## Open at the current hour (0.1.17)
+
+Today's timeline opens with the current time visible in Day and Week. Today and Go to today recenter the view. Regular clock updates and background refreshes preserve manual scrolling, while the complete midnight-to-midnight range stays available.
