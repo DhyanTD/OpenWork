@@ -2191,3 +2191,54 @@ kbd {
   color: var(--muted);
   font-size: 11px;
 }
+.project-actions {
+  display: flex;
+  flex-shrink: 0;
+}
+.project-fields {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+  display: grid;
+  gap: 12px;
+}
+.workday-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+}
+.project-manager-list {
+  margin-top: 20px;
+}
+.project-manager-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--line);
+}
+.project-manager-row small {
+  display: block;
+  color: var(--muted);
+  font-size: 11px;
+  margin-top: 4px;
+}
+.project-manager-row i {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  margin-right: 8px;
+}
+.project-review {
+  overflow-x: auto;
+}
+.project-review .data-table {
+  font-size: 11px;
+}
+.project-review td small {
+  display: block;
+}

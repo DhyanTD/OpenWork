@@ -3019,3 +3019,251 @@ test("opening today reveals the current hour without pulling away from manual sc
   await expect(marker).toBeInViewport();
   await expect(page.locator(".time-axis > span")).toHaveCount(25);
 });
+
+test("project hours review late work and projects archive and restore with history", async ({
+  page,
+}, testInfo) => {
+  const request = async (body: Request): Promise<Reply> => {
+    const response = await page.request.post("/__openwork", { data: body });
+    const reply: Reply = await response.json();
+    expect(reply.error).toBeNull();
+    return reply;
+  };
+  const next = new Date();
+  next.setUTCDate(next.getUTCDate() + 65);
+  const date = next.toISOString().slice(0, 10);
+  const get = async () => (await request({ kind: "snapshot", date })).snapshot!;
+  const execute = async (
+    action: Extract<Request, { kind: "execute" }>["action"],
+  ) =>
+    request({
+      kind: "execute",
+      operation: randomUUID(),
+      expected: (await get()).state.meta.version,
+      action,
+    });
+  const initial = await get();
+  await execute({
+    kind: "save_calendar",
+    calendar: { ...initial.state.meta.calendar, accepted: true },
+  });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Add project", exact: true }).click();
+  let dialog = page.getByRole("dialog");
+  await dialog
+    .getByLabel("Project name", { exact: true })
+    .fill("Evening fixture");
+  await dialog
+    .getByLabel("Working hours", { exact: true })
+    .selectOption("custom");
+  await dialog.getByLabel("Work period starts").fill("09:00");
+  await dialog.getByLabel("Work period ends").fill("17:00");
+  for (const day of [
+    "Monday",
+    "Tuesday",
+    "Wednesday",
+    "Thursday",
+    "Friday",
+    "Saturday",
+    "Sunday",
+  ])
+    await dialog.getByLabel(day, { exact: true }).check();
+  await dialog
+    .getByRole("button", { name: "Review project changes", exact: true })
+    .click();
+  expect(
+    (await get()).state.projects.some((p) => p.name === "Evening fixture"),
+  ).toBe(false);
+  await dialog
+    .getByRole("button", { name: "Apply project changes", exact: true })
+    .click();
+  await expect(dialog).toHaveCount(0);
+  const project = (await get()).state.projects.find(
+    (p) => p.name === "Evening fixture",
+  )!;
+  expect(project.hours?.end_minute).toBe(1020);
+  const start = Number(
+    (await request({ kind: "local_instant", value: `${date}T22:40` })).output,
+  );
+  await execute({
+    kind: "create_task",
+    project_id: project.id,
+    title: "Late evening fixture",
+    estimate_seconds: 180,
+    deadline: start + 180000,
+    planned_start: start,
+    auto_start: true,
+    timer_mode: "deadline",
+    priority: "normal",
+  });
+  const before = await get();
+  const task = before.state.tasks.find((t) => t.project_id === project.id)!;
+  expect(
+    before.state.meta.plan.find((b) => b.task_id === task.id)!.start,
+  ).toBeGreaterThan(start);
+  await page.reload();
+  await page.getByLabel("Timeline date", { exact: true }).fill(date);
+  const sidebar = page.getByRole("complementary", {
+    name: "Workspace navigation",
+  });
+  const projectMenu = () =>
+    sidebar
+      .getByRole("button", {
+        name: "Project actions for Evening fixture",
+        exact: true,
+      })
+      .first();
+  await projectMenu().focus();
+  await projectMenu().press("ArrowDown");
+  await expect(
+    page.getByRole("menuitem", { name: "Edit project & working hours" }),
+  ).toBeFocused();
+  await page.keyboard.press("Enter");
+  dialog = page.getByRole("dialog");
+  await dialog
+    .getByLabel("Working hours", { exact: true })
+    .selectOption("all_day");
+  await expect(
+    dialog.getByLabel("Rebuild this project's future schedule"),
+  ).toBeChecked();
+  await dialog
+    .getByRole("button", { name: "Review project changes", exact: true })
+    .click();
+  await expect(
+    dialog.locator("tbody tr").filter({ hasText: "Late evening fixture" }),
+  ).toContainText(`${date} 22:43`);
+  expect((await get()).state.meta.plan).toEqual(before.state.meta.plan);
+  await dialog.getByRole("button", { name: "Close dialog" }).click();
+  expect((await get()).state.projects.find((p) => p.id === project.id)).toEqual(
+    project,
+  );
+  await projectMenu().click();
+  await page
+    .getByRole("menuitem", { name: "Edit project & working hours" })
+    .click();
+  await dialog
+    .getByLabel("Working hours", { exact: true })
+    .selectOption("all_day");
+  await dialog
+    .getByRole("button", { name: "Review project changes", exact: true })
+    .click();
+  await page.screenshot({
+    path: testInfo.outputPath("open-work-project-hours-review.png"),
+  });
+  await dialog
+    .getByRole("button", { name: "Apply project changes", exact: true })
+    .click();
+  await expect(dialog).toHaveCount(0);
+  const applied = await get();
+  expect(
+    applied.state.meta.plan.find((b) => b.task_id === task.id)!.start,
+  ).toBe(start);
+  expect(applied.state.tasks.find((t) => t.id === task.id)?.auto_start_at).toBe(
+    start,
+  );
+  expect(applied.state.tasks.find((t) => t.id === task.id)?.deadline).toBe(
+    task.deadline,
+  );
+  expect(applied.state.meta.baseline_project_calendars).toEqual(
+    before.state.meta.baseline_project_calendars,
+  );
+  expect(applied.state.segments).toEqual(before.state.segments);
+  await page.reload();
+  await page.getByLabel("Timeline date", { exact: true }).fill(date);
+  await sidebar
+    .getByRole("button", { name: "Late evening fixture", exact: true })
+    .click();
+  const inspector = page.getByRole("complementary", {
+    name: "Task inspector",
+    exact: true,
+  });
+  await expect(inspector).toContainText("Every day · 00:00–24:00");
+  await inspector
+    .getByRole("button", { name: "Edit project hours", exact: true })
+    .click();
+  await dialog
+    .getByLabel("Project name", { exact: true })
+    .fill("Evening renamed");
+  await dialog.getByLabel("Project color", { exact: true }).fill("#8044bb");
+  await dialog
+    .getByLabel("Working hours", { exact: true })
+    .selectOption("custom");
+  await dialog.getByLabel("Work period starts").fill("22:00");
+  await dialog.getByLabel("Work period ends").fill("02:00");
+  await expect(dialog).toContainText("continues into the next day");
+  await dialog.getByLabel("Rebuild this project's future schedule").uncheck();
+  await dialog
+    .getByRole("button", { name: "Review project changes", exact: true })
+    .click();
+  await dialog
+    .getByRole("button", { name: "Apply project changes", exact: true })
+    .click();
+  await expect(dialog).toHaveCount(0);
+  await page
+    .getByRole("button", { name: "Manage projects", exact: true })
+    .click();
+  await expect(dialog).toContainText("22:00–02:00 next day");
+  await dialog
+    .getByRole("button", { name: "Archive Evening renamed", exact: true })
+    .click();
+  await expect(dialog).toContainText("1 tasks");
+  await dialog
+    .getByRole("button", { name: "Review project changes", exact: true })
+    .click();
+  await dialog
+    .getByRole("button", { name: "Apply project changes", exact: true })
+    .click();
+  await expect(dialog).toHaveCount(0);
+  const archived = await get();
+  expect(
+    archived.state.projects.find((p) => p.id === project.id)?.archived,
+  ).toBe(true);
+  expect(
+    archived.state.tasks.find((t) => t.id === task.id)?.auto_start_at,
+  ).toBeNull();
+  expect(archived.state.meta.plan.some((b) => b.task_id === task.id)).toBe(
+    false,
+  );
+  expect(archived.state.segments).toEqual(before.state.segments);
+  await expect(
+    sidebar.getByRole("button", { name: "Late evening fixture", exact: true }),
+  ).toHaveCount(0);
+  await page.reload();
+  await page
+    .getByRole("button", { name: "Manage projects", exact: true })
+    .click();
+  await page.setViewportSize({ width: 1000, height: 700 });
+  await dialog
+    .getByRole("heading", { name: "Archived projects", exact: true })
+    .scrollIntoViewIfNeeded();
+  await expect(
+    dialog.getByRole("button", {
+      name: "Restore Evening renamed",
+      exact: true,
+    }),
+  ).toBeVisible();
+  await page.screenshot({
+    path: testInfo.outputPath("open-work-project-archive.png"),
+  });
+  await dialog
+    .getByRole("button", { name: "Restore Evening renamed", exact: true })
+    .click();
+  await dialog
+    .getByRole("button", { name: "Review project changes", exact: true })
+    .click();
+  await dialog
+    .getByRole("button", { name: "Apply project changes", exact: true })
+    .click();
+  await expect(dialog).toHaveCount(0);
+  const restored = await get();
+  expect(
+    restored.state.projects.find((p) => p.id === project.id)?.archived,
+  ).toBe(false);
+  expect(
+    restored.state.tasks.find((t) => t.id === task.id)?.auto_start_at,
+  ).toBeNull();
+  expect(restored.active).toEqual(archived.active);
+  expect(
+    restored.state.tasks.find((t) => t.id === task.id)?.original_deadline,
+  ).toBe(task.original_deadline);
+});

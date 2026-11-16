@@ -5,6 +5,7 @@ import {
   type ReactNode,
   type FormEvent,
 } from "react";
+import { projectHours } from "./project-hours";
 import { X, Plus, ArrowUpRight, Check, Download } from "lucide-react";
 import type {
   Action,
@@ -133,7 +134,9 @@ export function TaskForm({
   );
   const [title, setTitle] = useState(task?.title ?? "");
   const [project, setProject] = useState(
-    task?.project_id ?? snapshot.state.projects[0]?.id ?? "",
+    task?.project_id ??
+      snapshot.state.projects.find((p) => !p.archived)?.id ??
+      "",
   );
   const [minutes, setMinutes] = useState(
     String(
@@ -340,13 +343,22 @@ export function TaskForm({
             onChange={(e) => setProject(e.target.value)}
             disabled={!!task}
           >
-            {snapshot.state.projects.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name}
-              </option>
-            ))}
+            {snapshot.state.projects
+              .filter((p) => !p.archived || p.id === task?.project_id)
+              .map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name}
+                </option>
+              ))}
           </select>
         </label>
+        <p className="hint">
+          {projectHours(
+            snapshot.state.projects.find((p) => p.id === project),
+            snapshot,
+          )}
+          . Starts outside this period use the next available time.
+        </p>
         <label className="checkbox">
           <input
             type="checkbox"
@@ -562,39 +574,6 @@ export function DeleteTaskDialog({
           reservations. Its recorded work, reports and audit history are
           retained. A running timer for this task will stop.
         </p>
-      </Form>
-    </Dialog>
-  );
-}
-export function ProjectForm({ act, close }: { act: Act; close: () => void }) {
-  const [name, setName] = useState("");
-  const [color, setColor] = useState("#3e8069");
-  return (
-    <Dialog title="Create a project" close={close}>
-      <Form
-        submit={async () => {
-          await act({ kind: "create_project", name, color });
-          close();
-        }}
-      >
-        <label>
-          Project name
-          <input
-            autoFocus
-            required
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            placeholder="Platform, client work, internal…"
-          />
-        </label>
-        <label>
-          Project color
-          <input
-            type="color"
-            value={color}
-            onChange={(e) => setColor(e.target.value)}
-          />
-        </label>
       </Form>
     </Dialog>
   );
@@ -1052,10 +1031,12 @@ export function SettingsPanel({
   snapshot,
   act,
   notify,
+  manageProjects,
 }: {
   snapshot: Snapshot;
   act: Act;
   notify: (message: string) => void;
+  manageProjects: () => void;
 }) {
   const [restore, setRestore] = useState("");
   const [confirmed, setConfirmed] = useState(false);
@@ -1064,6 +1045,9 @@ export function SettingsPanel({
       <section className="panel padded">
         <h2>Your work calendar</h2>
         <CalendarForm value={snapshot.state.meta.calendar} act={act} />
+        <button className="button" onClick={manageProjects}>
+          Manage project working hours
+        </button>
       </section>
       <section className="panel padded">
         <h2>Local data & recovery</h2>

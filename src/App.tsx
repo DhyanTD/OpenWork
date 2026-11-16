@@ -26,6 +26,7 @@ import type {
   Segment,
   Snapshot,
   Task,
+  Project,
 } from "./contracts";
 import { call, clock, duration, localDate, mutate } from "./api";
 import { timerDisplay } from "./timer-display";
@@ -33,12 +34,12 @@ import {
   EventForm,
   InterruptForm,
   ManualForm,
-  ProjectForm,
   SettingsPanel,
   TaskForm,
   Welcome,
   DeleteTaskDialog,
 } from "./components";
+import { ProjectForm, ProjectManager, type ProjectMode } from "./Projects";
 import {
   ActionMenu,
   CloseActivityDialog,
@@ -62,7 +63,8 @@ import {
 type Modal =
   | { kind: "task"; task?: Task }
   | { kind: "delete-task"; task: Task }
-  | { kind: "project" }
+  | { kind: "project"; project?: Project; mode?: ProjectMode }
+  | { kind: "projects" }
   | { kind: "interrupt" }
   | {
       kind: "manual";
@@ -368,6 +370,7 @@ export default function App() {
       (t) =>
         (!projectFilter || t.project_id === projectFilter) &&
         t.deleted_at == null &&
+        state.projects.some((p) => p.id === t.project_id && !p.archived) &&
         t.title.toLowerCase().includes(filter.toLowerCase()),
     )
     .slice(0, 100);
@@ -388,7 +391,11 @@ export default function App() {
     inspectorOpen &&
     (workPage || (page === "Activity" && inspectedSegment !== null));
   const createTask = () =>
-    setModal(state.projects.length ? { kind: "task" } : { kind: "project" });
+    setModal(
+      state.projects.some((p) => !p.archived)
+        ? { kind: "task" }
+        : { kind: "project" },
+    );
   const start = (task: Task) =>
     run({
       kind: "start",
@@ -563,6 +570,10 @@ export default function App() {
             filter={filter}
             setFilter={setFilter}
             createProject={() => setModal({ kind: "project" })}
+            manageProjects={() => setModal({ kind: "projects" })}
+            editProject={(project, mode) =>
+              setModal({ kind: "project", project, mode })
+            }
             createTask={createTask}
             start={start}
             stop={() => run({ kind: "stop" })}
@@ -901,7 +912,12 @@ export default function App() {
                     this device.
                   </p>
                 </section>
-                <SettingsPanel snapshot={snapshot} act={act} notify={notify} />
+                <SettingsPanel
+                  snapshot={snapshot}
+                  act={act}
+                  notify={notify}
+                  manageProjects={() => setModal({ kind: "projects" })}
+                />
               </>
             )}
           </div>
@@ -935,6 +951,7 @@ export default function App() {
               schedule={(task) => setModal({ kind: "schedule", task })}
               report={() => setPage("Reports")}
               clearSegment={() => setSelectedSegment(null)}
+              editProject={(project) => setModal({ kind: "project", project })}
             />
           </>
         )}
@@ -947,7 +964,12 @@ export default function App() {
         <span>
           {
             state.tasks.filter(
-              (t) => t.status !== "done" && t.deleted_at == null,
+              (t) =>
+                t.status !== "done" &&
+                t.deleted_at == null &&
+                state.projects.some(
+                  (p) => p.id === t.project_id && !p.archived,
+                ),
             ).length
           }{" "}
           open tasks
@@ -988,7 +1010,21 @@ export default function App() {
         />
       )}
       {modal?.kind === "project" && (
-        <ProjectForm act={act} close={() => setModal(null)} />
+        <ProjectForm
+          snapshot={snapshot}
+          project={modal.project}
+          mode={modal.mode}
+          act={act}
+          close={() => setModal(null)}
+        />
+      )}
+      {modal?.kind === "projects" && (
+        <ProjectManager
+          snapshot={snapshot}
+          create={() => setModal({ kind: "project" })}
+          edit={(project, mode) => setModal({ kind: "project", project, mode })}
+          close={() => setModal(null)}
+        />
       )}
       {modal?.kind === "interrupt" && (
         <InterruptForm

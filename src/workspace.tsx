@@ -34,6 +34,8 @@ import { Empty } from "./components";
 import { SidebarDisclosure } from "./SidebarDisclosure";
 import { TaskMenu } from "./TaskMenu";
 import { timerDisplay } from "./timer-display";
+import { ProjectMenu, type ProjectMode } from "./Projects";
+import { projectHours } from "./project-hours";
 
 export const navigation = [
   { name: "Day plan", icon: CalendarDays },
@@ -289,6 +291,8 @@ export function Sidebar({
   filter,
   setFilter,
   createProject,
+  manageProjects,
+  editProject,
   createTask,
   start,
   stop,
@@ -310,6 +314,8 @@ export function Sidebar({
   filter: string;
   setFilter: (value: string) => void;
   createProject: () => void;
+  manageProjects: () => void;
+  editProject: (project: Project, mode: ProjectMode) => void;
   createTask: () => void;
   start: (task: Task) => void;
   stop: () => void;
@@ -327,6 +333,7 @@ export function Sidebar({
       (t) =>
         (!projectFilter || t.project_id === projectFilter) &&
         t.deleted_at == null &&
+        state.projects.some((p) => p.id === t.project_id && !p.archived) &&
         t.title.toLowerCase().includes(filter.toLowerCase()),
     )
     .slice(0, 100);
@@ -393,23 +400,30 @@ export function Sidebar({
           title={
             <>
               {projectFilter === item.id ? (
-                <FolderOpen size={14} />
+                <FolderOpen size={14} style={{ color: item.color }} />
               ) : (
-                <Folder size={14} />
+                <Folder size={14} style={{ color: item.color }} />
               )}
               <span>{item.name}</span>
               <small>{count}</small>
             </>
           }
           action={
-            <button
-              className="icon-button project-filter-action"
-              aria-label={`Show ${item.name} tasks`}
-              title={`Show ${item.name} tasks`}
-              onClick={() => project(item.id)}
-            >
-              <ListTodo size={13} />
-            </button>
+            <span className="project-actions">
+              <button
+                className="icon-button project-filter-action"
+                aria-label={`Show ${item.name} tasks`}
+                title={`Show ${item.name} tasks`}
+                onClick={() => project(item.id)}
+              >
+                <ListTodo size={13} />
+              </button>
+              <ProjectMenu
+                project={item}
+                busy={busy || state.meta.recovery_required}
+                edit={editProject}
+              />
+            </span>
           }
         >
           <SidebarDisclosure
@@ -489,7 +503,12 @@ export function Sidebar({
               <small>
                 {
                   state.tasks.filter(
-                    (t) => t.status !== "done" && t.deleted_at == null,
+                    (t) =>
+                      t.status !== "done" &&
+                      t.deleted_at == null &&
+                      state.projects.some(
+                        (p) => p.id === t.project_id && !p.archived,
+                      ),
                   ).length
                 }
               </small>
@@ -500,6 +519,14 @@ export function Sidebar({
       <div className="sidebar-section-title">
         <span>Projects</span>
         <div>
+          <button
+            className="icon-button"
+            aria-label="Manage projects"
+            title="Manage projects"
+            onClick={manageProjects}
+          >
+            <Settings size={14} />
+          </button>
           <button
             className="icon-button"
             aria-label="New task"
@@ -714,6 +741,7 @@ export function TaskInspector({
   schedule,
   report,
   clearSegment,
+  editProject,
 }: {
   snapshot: Snapshot;
   task: Task | null;
@@ -726,6 +754,7 @@ export function TaskInspector({
   schedule: (task: Task) => void;
   report: () => void;
   clearSegment: () => void;
+  editProject: (project: Project) => void;
 }) {
   const { state } = snapshot;
   const timezone = state.meta.calendar.timezone;
@@ -982,6 +1011,22 @@ export function TaskInspector({
           Due is a finish-by deadline. Scheduled start reserves work; forecast
           finish is an estimate.
         </p>
+        {project && (
+          <section className="inspector-section">
+            <h3>Working hours</h3>
+            <p className="hint">
+              {projectHours(project, snapshot)}. Work outside these hours moves
+              to the next available period.
+            </p>
+            <button
+              className="button"
+              disabled={busy || state.meta.recovery_required}
+              onClick={() => editProject(project)}
+            >
+              Edit project hours
+            </button>
+          </section>
+        )}
         {task.timer_mode === "deadline" && (
           <p className="hint">
             Auto-stop follows Agreed due. Resizing planned time changes this
