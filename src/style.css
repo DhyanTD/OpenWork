@@ -429,6 +429,48 @@ textarea {
   min-height: 26px;
   opacity: 0.75;
 }
+.tree-task-menu {
+  width: 22px;
+  min-height: 26px;
+  color: var(--muted);
+}
+.task-context-menu {
+  position: fixed;
+  z-index: 100;
+  min-width: 180px;
+  max-height: calc(100vh - 16px);
+  overflow-y: auto;
+  padding: 5px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  box-shadow: 0 8px 30px var(--shadow);
+}
+.task-context-menu button {
+  width: 100%;
+  min-height: 28px;
+  display: flex;
+  justify-content: space-between;
+  padding: 5px 8px;
+  font-size: 11px;
+  text-align: left;
+}
+.task-context-menu [role="separator"] {
+  border-top: 1px solid var(--line);
+  margin: 4px 0;
+}
+.task-menu-label {
+  display: block;
+  color: var(--muted);
+  font-size: 10px;
+  padding: 3px 8px;
+}
+.danger-text {
+  color: var(--red);
+}
+.unsettled-section h2 {
+  color: var(--orange);
+}
 .sidebar-utilities {
   margin-top: 10px;
   border-top: 1px solid var(--line);

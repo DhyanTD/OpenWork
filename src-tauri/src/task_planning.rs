@@ -152,6 +152,12 @@ pub fn reserve(state: &mut Workspace, task_id: &str, requested: i64, at: i64) ->
         entry.end = start + duration;
         busy.push((entry.start, entry.end));
     }
+    if state.meta.baseline.is_empty() {
+        let initial = planner::current(state, at, "First automatic reservation")?;
+        state.meta.baseline_blocks = state.meta.plan.clone();
+        state.meta.baseline = initial.forecasts;
+        state.meta.baseline_calendar = Some(state.meta.calendar.clone());
+    }
     state.audit.push(Arc::new(Audit {
         id: id(),
         sequence: state.audit.len() as u64 + 1,

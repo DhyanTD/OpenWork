@@ -79,6 +79,8 @@ fn saving_a_start_reserves_once_without_starting_timer_or_changing_existing_work
     let (_dir, mut store) = setup();
     let first = create(&mut store, Some(at(11, 0)));
     let existing = store.state.meta.plan.clone();
+    assert_eq!(store.state.meta.baseline_blocks, existing);
+    let baseline = store.state.meta.baseline.clone();
     let second = create(&mut store, Some(at(11, 0)));
     assert_eq!(store.state.meta.plan[0], existing[0]);
     let block = store
@@ -91,6 +93,8 @@ fn saving_a_start_reserves_once_without_starting_timer_or_changing_existing_work
     assert_eq!((block.start, block.end), (at(11, 30), at(12, 0)));
     assert_eq!(store.state.tasks[1].planned_start, Some(at(11, 0)));
     assert_eq!(store.state.tasks[0], first);
+    assert_eq!(store.state.meta.baseline, baseline);
+    assert_eq!(store.state.meta.baseline_blocks, existing);
     assert!(store.state.segments.is_empty());
     let before = store.state.clone();
     assert!(!task_planning::reserve_today(&mut store.state, at(9, 0)).unwrap());

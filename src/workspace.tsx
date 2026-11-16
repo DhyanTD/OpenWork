@@ -31,6 +31,7 @@ import type {
 import { clock, duration } from "./api";
 import { Empty } from "./components";
 import { SidebarDisclosure } from "./SidebarDisclosure";
+import { TaskMenu } from "./TaskMenu";
 
 export const navigation = [
   { name: "Day plan", icon: CalendarDays },
@@ -57,10 +58,16 @@ export type SidebarTaskGroups = {
   settled: Task[];
   settledScheduled: SidebarTaskGroup[];
   settledUnscheduled: Task[];
+  unsettledScheduled: SidebarTaskGroup[];
+  unsettledUnscheduled: SidebarTaskGroup[];
 };
 
 function taskOrder(a: Task, b: Task) {
-  return a.order - b.order || a.title.localeCompare(b.title);
+  return (
+    (a.planned_start ?? Infinity) - (b.planned_start ?? Infinity) ||
+    a.order - b.order ||
+    a.title.localeCompare(b.title)
+  );
 }
 
 // The sidebar follows the timeline's accepted-plan/forecast fallback. A task
@@ -70,9 +77,7 @@ export function sidebarTaskGroups(
   tasks: Task[],
   viewedDate: string,
 ): SidebarTaskGroups {
-  const plan = snapshot.state.meta.plan.length
-    ? snapshot.state.meta.plan
-    : snapshot.forecast.blocks;
+  const plan = snapshot.state.meta.plan;
   const blocksByTask = new Map<string, Block[]>();
   for (const block of plan) {
     const blocks = blocksByTask.get(block.task_id) ?? [];
@@ -81,6 +86,8 @@ export function sidebarTaskGroups(
   }
   const scheduled = new Map<string, Task[]>();
   const settledScheduled = new Map<string, Task[]>();
+  const unsettledScheduled = new Map<string, Task[]>();
+  const unsettledUnscheduled = new Map<string, Task[]>();
   const unscheduled: Task[] = [];
   const settled: Task[] = [];
   const settledUnscheduled: Task[] = [];
@@ -93,12 +100,18 @@ export function sidebarTaskGroups(
   });
 
   for (const task of tasks) {
+    if (task.deleted_at != null) continue;
     const blocks = blocksByTask.get(task.id) ?? [];
     const dates = blocks.map((block) => formatDate.format(block.start)).sort();
-    const nextDate = dates.find((date) => date >= viewedDate);
-    if (task.status === "done" || (blocks.length > 0 && !nextDate)) {
+    const intendedDate =
+      task.planned_start != null
+        ? formatDate.format(task.planned_start)
+        : formatDate.format(task.created_at || task.estimate_at);
+    const nextDate = task.planned_start != null ? intendedDate : undefined;
+    if (task.status === "done" || task.settled_at != null) {
       settled.push(task);
-      const lastDate = dates.at(-1);
+      const lastDate =
+        dates.at(-1) ?? (task.planned_start != null ? intendedDate : undefined);
       if (lastDate) {
         const group = settledScheduled.get(lastDate) ?? [];
         group.push(task);
@@ -106,6 +119,12 @@ export function sidebarTaskGroups(
       } else {
         settledUnscheduled.push(task);
       }
+    } else if (intendedDate < viewedDate) {
+      const target =
+        task.planned_start != null ? unsettledScheduled : unsettledUnscheduled;
+      const group = target.get(intendedDate) ?? [];
+      group.push(task);
+      target.set(intendedDate, group);
     } else if (nextDate) {
       const group = scheduled.get(nextDate) ?? [];
       group.push(task);
@@ -125,6 +144,12 @@ export function sidebarTaskGroups(
       .sort(([a], [b]) => b.localeCompare(a))
       .map(([date, group]) => ({ date, tasks: group.sort(taskOrder) })),
     settledUnscheduled: settledUnscheduled.sort(taskOrder),
+    unsettledScheduled: [...unsettledScheduled.entries()]
+      .sort(([a], [b]) => b.localeCompare(a))
+      .map(([date, tasks]) => ({ date, tasks: tasks.sort(taskOrder) })),
+    unsettledUnscheduled: [...unsettledUnscheduled.entries()]
+      .sort(([a], [b]) => b.localeCompare(a))
+      .map(([date, tasks]) => ({ date, tasks: tasks.sort(taskOrder) })),
   };
 }
 
@@ -164,7 +189,15 @@ function TaskTimerButton({
       className={`${iconOnly ? "icon-button" : "button"} task-timer-action ${running ? "is-running" : ""} ${className}`}
       aria-label={iconOnly ? label : undefined}
       title={label}
-      disabled={busy || snapshot.state.meta.recovery_required}
+      disabled={
+        busy ||
+        snapshot.state.meta.recovery_required ||
+        (!running &&
+          (task.status === "blocked" ||
+            task.status === "done" ||
+            task.deleted_at != null ||
+            task.settled_at != null))
+      }
       onClick={() => (running ? stop() : start(task))}
     >
       {running ? <Square size={13} /> : <Play size={13} />}
@@ -181,6 +214,10 @@ function SidebarTask({
   start,
   stop,
   busy,
+  edit,
+  schedule,
+  update,
+  remove,
 }: {
   snapshot: Snapshot;
   task: Task;
@@ -189,6 +226,10 @@ function SidebarTask({
   start: (task: Task) => void;
   stop: () => void;
   busy: boolean;
+  edit: (task: Task) => void;
+  schedule: (task: Task) => void;
+  update: (action: Action) => void;
+  remove: (task: Task) => void;
 }) {
   const active = snapshot.active;
   return (
@@ -208,7 +249,7 @@ function SidebarTask({
         )}
         <span>{task.title}</span>
       </button>
-      {task.status !== "done" && (
+      {task.status !== "done" && task.status !== "blocked" && (
         <TaskTimerButton
           snapshot={snapshot}
           task={task}
@@ -219,6 +260,14 @@ function SidebarTask({
           className="tree-task-start"
         />
       )}
+      <TaskMenu
+        task={task}
+        busy={busy || snapshot.state.meta.recovery_required}
+        edit={() => edit(task)}
+        schedule={() => schedule(task)}
+        update={update}
+        remove={() => remove(task)}
+      />
     </div>
   );
 }
@@ -240,6 +289,10 @@ export function Sidebar({
   busy,
   demo,
   date,
+  edit,
+  schedule,
+  update,
+  remove,
 }: {
   snapshot: Snapshot;
   page: Page;
@@ -257,12 +310,17 @@ export function Sidebar({
   busy: boolean;
   demo: () => void;
   date: string;
+  edit: (task: Task) => void;
+  schedule: (task: Task) => void;
+  update: (action: Action) => void;
+  remove: (task: Task) => void;
 }) {
   const { state } = snapshot;
   const matching = state.tasks
     .filter(
       (t) =>
         (!projectFilter || t.project_id === projectFilter) &&
+        t.deleted_at == null &&
         t.title.toLowerCase().includes(filter.toLowerCase()),
     )
     .slice(0, 100);
@@ -277,13 +335,18 @@ export function Sidebar({
       start={start}
       stop={stop}
       busy={busy}
+      edit={edit}
+      schedule={schedule}
+      update={update}
+      remove={remove}
     />
   );
   const projectSection = (
     item: Project,
     scheduledGroups: SidebarTaskGroup[],
     unscheduledTasks: Task[],
-    settled = false,
+    scope: "active" | "settled" | "unsettled" = "active",
+    unscheduledDateGroups: SidebarTaskGroup[] = [],
   ) => {
     const scheduled = scheduledGroups
       .map((group) => ({
@@ -294,19 +357,27 @@ export function Sidebar({
     const unscheduled = unscheduledTasks.filter(
       (task) => task.project_id === item.id,
     );
+    const unscheduledDates = unscheduledDateGroups
+      .map((group) => ({
+        ...group,
+        tasks: group.tasks.filter((task) => task.project_id === item.id),
+      }))
+      .filter((group) => group.tasks.length);
     const scheduledCount = scheduled.reduce(
       (sum, group) => sum + group.tasks.length,
       0,
     );
-    const count = scheduledCount + unscheduled.length;
-    if ((settled || filter.trim()) && count === 0) return null;
-    const scope = settled ? "settled" : "active";
+    const unscheduledCount =
+      unscheduled.length +
+      unscheduledDates.reduce((sum, group) => sum + group.tasks.length, 0);
+    const count = scheduledCount + unscheduledCount;
+    if ((scope !== "active" || filter.trim()) && count === 0) return null;
     const preference = `${scope}.${item.id}`;
     return (
       <section
         key={item.id}
         className="sidebar-project"
-        aria-label={`${settled ? "Settled " : ""}${item.name} project`}
+        aria-label={`${scope === "active" ? "" : scope === "settled" ? "Settled " : "Unsettled "}${item.name} project`}
       >
         <SidebarDisclosure
           label={`${item.name} project`}
@@ -372,12 +443,22 @@ export function Sidebar({
               <>
                 <CalendarPlus size={12} />
                 <span>Unscheduled</span>
-                <small>{unscheduled.length}</small>
+                <small>{unscheduledCount}</small>
               </>
             }
           >
             {unscheduled.map(taskRow)}
-            {unscheduled.length === 0 && (
+            {unscheduledDates.map((group) => (
+              <div className="sidebar-date-group" key={group.date}>
+                <h3 className="sidebar-date-heading">
+                  <span>{sidebarDateLabel(group.date, "")}</span>
+                  <i aria-hidden="true" />
+                  <small>{group.tasks.length}</small>
+                </h3>
+                {group.tasks.map(taskRow)}
+              </div>
+            ))}
+            {unscheduledCount === 0 && (
               <p className="sidebar-empty">No unscheduled tasks</p>
             )}
           </SidebarDisclosure>
@@ -400,7 +481,11 @@ export function Sidebar({
             <span>{name === "Day plan" ? "Today" : name}</span>
             {name === "Tasks" && (
               <small>
-                {state.tasks.filter((t) => t.status !== "done").length}
+                {
+                  state.tasks.filter(
+                    (t) => t.status !== "done" && t.deleted_at == null,
+                  ).length
+                }
               </small>
             )}
           </button>
@@ -440,6 +525,36 @@ export function Sidebar({
         {state.projects
           .filter((p) => !p.archived)
           .map((p) => projectSection(p, groups.scheduled, groups.unscheduled))}
+        {(groups.unsettledScheduled.length > 0 ||
+          groups.unsettledUnscheduled.length > 0) && (
+          <section
+            className="settled-section unsettled-section"
+            aria-label="Unsettled tasks"
+          >
+            <h2>
+              <History size={14} />
+              <span>Unsettled</span>
+              <small>
+                {[
+                  ...groups.unsettledScheduled,
+                  ...groups.unsettledUnscheduled,
+                ].reduce((sum, group) => sum + group.tasks.length, 0)}
+              </small>
+            </h2>
+            <p>Unfinished work from earlier dates.</p>
+            {state.projects
+              .filter((p) => !p.archived)
+              .map((p) =>
+                projectSection(
+                  p,
+                  groups.unsettledScheduled,
+                  [],
+                  "unsettled",
+                  groups.unsettledUnscheduled,
+                ),
+              )}
+          </section>
+        )}
         {groups.settled.length > 0 && (
           <section className="settled-section" aria-label="Settled tasks">
             <h2>
@@ -447,9 +562,7 @@ export function Sidebar({
               <span>Settled</span>
               <small>{groups.settled.length}</small>
             </h2>
-            <p>
-              Completed or last scheduled before {sidebarDateLabel(date, "")}.
-            </p>
+            <p>Completed tasks.</p>
             {state.projects
               .filter((project) => !project.archived)
               .map((project) =>
@@ -457,7 +570,7 @@ export function Sidebar({
                   project,
                   groups.settledScheduled,
                   groups.settledUnscheduled,
-                  true,
+                  "settled",
                 ),
               )}
           </section>
@@ -730,7 +843,11 @@ export function TaskInspector({
                 ? "Completed"
                 : snapshot.active?.activity.task_id === task.id
                   ? "In progress"
-                  : "Open"}
+                  : task.status === "blocked"
+                    ? "Blocked"
+                    : task.status === "in_progress"
+                      ? "In progress"
+                      : "Open"}
             </dd>
           </div>
           <div>
@@ -830,7 +947,7 @@ export function TaskInspector({
           finish is an estimate.
         </p>
         <div className="inspector-task-actions">
-          {task.status !== "done" && (
+          {task.status !== "done" && task.status !== "blocked" && (
             <button
               className="button"
               disabled={busy || state.meta.recovery_required}

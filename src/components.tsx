@@ -16,7 +16,7 @@ import type {
   Task,
   TimerMode,
 } from "./contracts";
-import { instant, localInput, duration, call } from "./api";
+import { instant, localInput, localDate, duration, call } from "./api";
 import type { TimeRange } from "./timeline-gestures";
 export type Act = (action: Action, expected?: number) => Promise<void>;
 export function Dialog({
@@ -114,11 +114,13 @@ export function TaskForm({
   task,
   act,
   close,
+  date,
 }: {
   snapshot: Snapshot;
   task?: Task;
   act: Act;
   close: () => void;
+  date?: string;
 }) {
   const forecast = snapshot.forecast.forecasts.find(
     (f) => f.task_id === task?.id,
@@ -146,6 +148,25 @@ export function TaskForm({
       : "",
   );
   const [priority, setPriority] = useState(task?.priority ?? "normal");
+  const timezone = snapshot.state.meta.calendar.timezone;
+  const today = localDate(snapshot.now, timezone);
+  const targetDate = date ?? today;
+  const minute = snapshot.state.meta.calendar.start_minute;
+  const beginning = `${targetDate}T${String(Math.floor(minute / 60)).padStart(2, "0")}:${String(minute % 60).padStart(2, "0")}`;
+  const nextStart = localInput(
+    Math.ceil(snapshot.now / 300000) * 300000,
+    timezone,
+  );
+  const [scheduled, setScheduled] = useState(
+    task ? task.planned_start != null : true,
+  );
+  const [start, setStart] = useState(
+    task?.planned_start != null
+      ? localInput(task.planned_start, timezone)
+      : targetDate === today && nextStart > beginning
+        ? nextStart
+        : beginning,
+  );
   const [timerMode, setTimerMode] = useState<TimerMode>(
     task?.timer_mode ?? "manual",
   );
@@ -160,6 +181,16 @@ export function TaskForm({
       <Form
         label={task ? "Save revision" : "Create task"}
         submit={async () => {
+          const plannedStart = scheduled
+            ? task?.planned_start != null &&
+              start === localInput(task.planned_start, timezone)
+              ? task.planned_start
+              : await instant(start)
+            : undefined;
+          const scheduleChanged =
+            task &&
+            (scheduled !== (task.planned_start != null) ||
+              (scheduled && plannedStart !== task.planned_start));
           const at = deadline
             ? task?.deadline &&
               deadline ===
@@ -180,6 +211,12 @@ export function TaskForm({
                   status,
                   reason,
                   timer_mode: timerMode,
+                  priority,
+                  schedule: scheduleChanged
+                    ? plannedStart === undefined
+                      ? { kind: "backlog" }
+                      : { kind: "start", at: plannedStart }
+                    : undefined,
                 }
               : {
                   kind: "create_task",
@@ -189,6 +226,7 @@ export function TaskForm({
                   deadline: at,
                   priority,
                   timer_mode: timerMode,
+                  planned_start: plannedStart,
                 },
             task ? version.current : undefined,
           );
@@ -209,6 +247,7 @@ export function TaskForm({
           <label>
             Project
             <select
+              aria-label="Project"
               value={project}
               onChange={(e) => setProject(e.target.value)}
               disabled={!!task}
@@ -232,6 +271,31 @@ export function TaskForm({
             />
           </label>
         </div>
+        <label className="checkbox">
+          <input
+            type="checkbox"
+            checked={scheduled}
+            onChange={(event) => setScheduled(event.target.checked)}
+          />
+          Schedule automatically
+        </label>
+        {scheduled && (
+          <label>
+            Start at · {timezone}
+            <input
+              type="datetime-local"
+              required
+              value={start}
+              onChange={(event) => setStart(event.target.value)}
+            />
+          </label>
+        )}
+        <p className="hint">
+          Saving reserves available time from this start. Existing work and
+          fixed events keep their times; flexible breaks follow continuous work.
+          If the start has passed today, the next available slot is used. The
+          timer starts only when you press Start.
+        </p>
         <label>
           Due by ({timerMode === "deadline" ? "required" : "optional"}) ·{" "}
           {snapshot.state.meta.calendar.timezone}
@@ -261,9 +325,8 @@ export function TaskForm({
           </p>
         )}
         <p className="hint">
-          A finish-by deadline, not a start time. To reserve a work slot, save
-          the task and choose Schedule task. Your original commitment stays in
-          the history.
+          Due by is a finish-by deadline. Start at reserves planned work
+          independently. Your original commitment stays in the history.
         </p>
         {task ? (
           <>
@@ -315,6 +378,8 @@ export function TaskForm({
                 onChange={(e) => setStatus(e.target.value)}
               >
                 <option value="open">Open</option>
+                <option value="in_progress">In progress</option>
+                <option value="blocked">Blocked</option>
                 <option value="done">Completed</option>
               </select>
             </label>
@@ -328,19 +393,57 @@ export function TaskForm({
               />
             </label>
           </>
-        ) : (
-          <label>
-            Priority
-            <select
-              value={priority}
-              onChange={(e) => setPriority(e.target.value)}
-            >
-              <option value="normal">Normal</option>
-              <option value="high">High</option>
-              <option value="low">Low</option>
-            </select>
-          </label>
-        )}
+        ) : null}
+        <label>
+          Priority
+          <select
+            value={priority}
+            onChange={(e) => setPriority(e.target.value)}
+          >
+            <option value="normal">Normal</option>
+            <option value="high">High</option>
+            <option value="low">Low</option>
+          </select>
+        </label>
+      </Form>
+    </Dialog>
+  );
+}
+export function DeleteTaskDialog({
+  task,
+  snapshot,
+  act,
+  close,
+}: {
+  task: Task;
+  snapshot: Snapshot;
+  act: Act;
+  close: () => void;
+}) {
+  const expected = useRef(snapshot.state.meta.version);
+  return (
+    <Dialog title="Delete task" close={close}>
+      <Form
+        label="Delete task"
+        submit={async () => {
+          await act(
+            {
+              kind: "update_task",
+              id: task.id,
+              deleted: true,
+              reason: "Task deleted after confirmation",
+            },
+            expected.current,
+          );
+          close();
+        }}
+      >
+        <h3>{task.title}</h3>
+        <p>
+          This removes the task from active lists and releases future
+          reservations. Its recorded work, reports and audit history are
+          retained. A running timer for this task will stop.
+        </p>
       </Form>
     </Dialog>
   );
@@ -448,7 +551,12 @@ export function InterruptForm({
             <select value={task} onChange={(e) => setTask(e.target.value)}>
               <option value="">General activity</option>
               {snapshot.state.tasks
-                .filter((t) => t.status !== "done")
+                .filter(
+                  (t) =>
+                    t.status !== "done" &&
+                    t.status !== "blocked" &&
+                    t.deleted_at == null,
+                )
                 .map((t) => (
                   <option key={t.id} value={t.id}>
                     {t.title}

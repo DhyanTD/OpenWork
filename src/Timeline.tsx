@@ -69,9 +69,7 @@ export default function Timeline({
   } | null>(null);
   const scale = compact ? 35 : 70;
   const height = ((to - from) / 3600000) * scale;
-  const plannedBlocks = (
-    state.meta.plan.length ? state.meta.plan : snapshot.forecast.blocks
-  )
+  const plannedBlocks = state.meta.plan
     .slice()
     .sort((a, b) => a.start - b.start || a.id.localeCompare(b.id));
   const blocks = plannedBlocks.filter((b) => b.start < to && b.end > from);
@@ -205,12 +203,7 @@ export default function Timeline({
               {taskCount} {taskCount === 1 ? "task" : "tasks"} · {blocks.length}{" "}
               {blocks.length === 1 ? "block" : "blocks"}
             </small>
-            <small>
-              {state.meta.plan.length
-                ? "Accepted schedule"
-                : "Forecast schedule"}{" "}
-              · draggable
-            </small>
+            <small>Accepted schedule · draggable</small>
           </span>
           <span className="break-heading">
             <b>

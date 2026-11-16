@@ -24,6 +24,8 @@ Confirmed in the design interview:
 
 The product details below form the approved specification. Implementation progress and test evidence belong in documentation/acceptance.md; this document is not evidence that a requirement already passes.
 
+Approved follow-up: save a chosen planned start with automatic reservation enabled by default; preserve other accepted reservations and keep actual timers manual. Earlier unfinished tasks belong in dated Unsettled groups. Sidebar task menus support status/priority edits, confirmed deletion and explicit Settle, which marks completed and moves to Settled. Preserve recorded work and reports through these actions. Unsettled and Settled share the existing collapsible project/date/section layout.
+
 ### First-release capabilities
 
 - Local projects and tasks with priorities, original/remaining estimates, optional deadlines, and explicit completion.

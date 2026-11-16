@@ -2,7 +2,7 @@
 
 ## Plan a day
 
-Review your timezone, working days, hours and holidays in Settings. Create a project and tasks with remaining effort and an agreed deadline. An example workspace is available only while the database is empty.
+Review your timezone, working days, hours and holidays in Settings. Create a project and tasks with remaining effort, a **Start at** time and an optional **Due by** deadline. **Schedule automatically** is on by default: saving immediately reserves available work time from the chosen start, without another schedule dialog or starting the timer. Existing reservations and fixed events keep their times; flexible breaks follow continuous work. If today's chosen start has passed, the next available slot is used. Turn off Schedule automatically to keep a task in Unscheduled. An example workspace is available only while the database is empty.
 
 Use **Review schedule**, inspect the revised finish times, then **Apply schedule**. Original deadlines and the first accepted plan stay available. Drag future blocks to move them, use the bottom handle to reserve more/less time, or press Enter to use date/time fields and split a block. Arrow keys move five minutes; Shift+arrow resizes. Review and apply every proposal. Resize changes reserved capacity by default. In the review, select **Also change remaining effort** when the extra or reduced time is a revised effort estimate.
 
@@ -36,13 +36,15 @@ Select a sidebar task to inspect its estimate, deadlines, current forecast and r
 
 ### Read the sidebar by scheduled date
 
-Each project groups its tasks by the first planned date on or after the date currently shown in the timeline. Move to another day with the date controls and the sidebar updates with it. An unscheduled task remains in **Unscheduled** until you reserve work for it.
+Each project groups tasks by their intended start date in the workspace timezone. The actual reservation may be later when that time is occupied. Move to another day with the date controls and the sidebar updates with it. Unscheduled tasks use their creation date. Forecasts alone do not count as reservations in the sidebar or Planned lane.
 
 Click a project name or its chevron to collapse or expand it. Inside, **Scheduled** opens by default with a line separating each date's tasks; **Unscheduled** starts collapsed. Both sections can also be collapsed independently. The list icon beside the project name opens that project's task table. Use Tab to focus a disclosure control and Enter or Space to toggle it.
 
-**Settled** contains completed tasks and tasks whose final planned block is before the day you are reviewing. It is a view grouping only: an open task stays open, can still be inspected, edited or started, and no planned or actual time is changed.
+**Unsettled** contains unfinished tasks from dates before the day you are reviewing, with their original work dates separated by lines. They stay open until you explicitly settle or reschedule them; they are not silently carried forward into tomorrow's plan. When the app stays open across midnight while viewing today, it follows the new day automatically.
 
-Settled uses the same collapsible projects and Scheduled/Unscheduled sections. Its scheduled tasks are grouped by their last reserved date, most recent first; completed tasks without a reservation remain under Unscheduled. Collapse choices are remembered separately for each project in active work and Settled. Search reveals matching tasks inside collapsed sections, and clearing the search restores your browsing choices.
+**Settled** contains completed tasks. Unsettled and Settled use the same collapsible projects and Scheduled/Unscheduled sections. Settled scheduled tasks use their last reserved date, most recent first; completed tasks without reservations stay in Unscheduled. Collapse choices are remembered independently in active work, Unsettled and Settled. Search reveals matching collapsed groups; clearing it restores browsing choices.
+
+Every sidebar task has a **three-dot menu**. Choose Edit, Reschedule, Settle, status (Open, In progress, Blocked, Completed), priority or Delete. **Settle marks the task completed and moves it to Settled**; Reopen clears settlement. Blocking, settling or deleting releases future reservations and stops only that task's timer. Choosing In progress changes status without starting a timer. Delete asks for confirmation, hides the task from current lists, and preserves recorded time, reports and audit evidence. An earlier reopened task remains Unsettled until rescheduled. The menu supports arrow keys, Home/End and Escape.
 
 Use Ctrl+K for commands and task search, Ctrl+Shift+I for interruption capture, Ctrl+B to show/hide the sidebar and Ctrl+Shift+B for task details. Escape dismisses dialogs. Resize panes with their dividers; the arrow keys also work when a divider has keyboard focus. Pane preferences are remembered on this device. Change the theme in Settings → Appearance.
 
@@ -59,6 +61,8 @@ Two planned blocks with the same title can be two parts of one task, for example
 Due by means “finish by”; it is not a scheduled start. A future due date can therefore coexist with an earlier automatic forecast and no reserved block on the due-date day.
 
 To work on a task at November 2, 11:00:
+
+For a new task, leave **Schedule automatically** selected, enter November 2 at 11:00 in **Start at**, and save. For an existing task, edit Start at or use its three-dot **Reschedule…** option. The separate reviewed scheduling workflow is still available:
 
 1. Select the task and choose **Schedule task** in the right inspector. An empty day also offers **Schedule selected task**.
 2. Set **Scheduled start** to November 2 at 11:00 in your workspace timezone.
@@ -95,6 +99,6 @@ Changing the agreed due time changes the cutoff. Extending a planned block or ch
 
 The desktop worker checks deadlines even when the window is hidden. It records the exact cutoff when the check runs and writes an audit entry. A fully quit app cannot run its worker; restart, sleep or clock gaps still require review. Confirming work through a gap closes an expired auto-stop task at its deadline; stopping at the heartbeat or leaving the gap never resumes an expired task or invents work after the cutoff. The day timeline expands to show recorded work outside normal hours.
 
-Schema 3 upgrades preserve existing manual-stop behavior, commitments and actual history, with a consistent backup of modified/populated workspaces. Older Open Work builds do not support schema 3; use the new build or the documented backup recovery procedure.
+Schema 4 adds planned starts, creation dates and explicit settlement/deletion dates. Existing accepted reservations provide the initial work date. Legacy tasks without reservations use their latest estimate checkpoint because older databases did not record creation separately; those dated today are automatically reserved when the calendar has room. Existing completed tasks become Settled; earlier unfinished tasks remain Unsettled. Modified/populated workspaces receive a consistent pre-upgrade backup. Older builds do not support schema 4; use the new build or the documented backup recovery procedure.
 
 Upgrading from schema 1 creates a consistent backup before converting the previous lunch setting into visible movable breaks on working days for the next 90 calendar days. There is no hidden recurring lunch gap after upgrade. Future breaks beyond those dates can be added directly in the timeline. Break edits and removals are retained in local audit history. Undo is available only while no newer workspace change would be overwritten.

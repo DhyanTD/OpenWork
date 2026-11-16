@@ -36,6 +36,7 @@ import {
   SettingsPanel,
   TaskForm,
   Welcome,
+  DeleteTaskDialog,
 } from "./components";
 import {
   ActionMenu,
@@ -59,6 +60,7 @@ import {
 
 type Modal =
   | { kind: "task"; task?: Task }
+  | { kind: "delete-task"; task: Task }
   | { kind: "project" }
   | { kind: "interrupt" }
   | {
@@ -107,6 +109,7 @@ export default function App() {
   const [page, setPage] = useState<Page>("Day plan");
   const [date, setDate] = useState(localDate());
   const [view, setView] = useState<"day" | "week">("day");
+  const previousToday = useRef<string | null>(null);
   const [modal, setModal] = useState<Modal | null>(null);
   const [proposal, setProposal] = useState<Preview | null>(null);
   const [proposalDate, setProposalDate] = useState<string | null>(null);
@@ -197,6 +200,17 @@ export default function App() {
     },
   });
   const snapshot = workspace.data;
+  useEffect(() => {
+    if (!snapshot) return;
+    const today = localDate(now, snapshot.state.meta.calendar.timezone);
+    if (
+      previousToday.current &&
+      previousToday.current !== today &&
+      date === previousToday.current
+    )
+      setDate(today);
+    previousToday.current = today;
+  }, [now, date, snapshot]);
   if (snapshot) current.current = snapshot;
   const refresh = useCallback(() => {
     void client.invalidateQueries({ queryKey: ["workspace"] });
@@ -345,6 +359,7 @@ export default function App() {
     .filter(
       (t) =>
         (!projectFilter || t.project_id === projectFilter) &&
+        t.deleted_at == null &&
         t.title.toLowerCase().includes(filter.toLowerCase()),
     )
     .slice(0, 100);
@@ -423,7 +438,10 @@ export default function App() {
       title: "Schedule selected task",
       detail: "Reserve remaining work from a specific start",
       disabled:
-        !selected || selected.status === "done" || state.meta.recovery_required,
+        !selected ||
+        selected.status === "done" ||
+        selected.status === "blocked" ||
+        state.meta.recovery_required,
       run: () => {
         if (selected) setModal({ kind: "schedule", task: selected });
       },
@@ -476,18 +494,20 @@ export default function App() {
         setInspectorOpen((open) => !open);
       },
     },
-    ...state.tasks.map((task) => ({
-      id: `task-${task.id}`,
-      title: task.title,
-      detail:
-        state.projects.find((p) => p.id === task.project_id)?.name ?? "Task",
-      run: () => {
-        setProjectFilter(null);
-        setFilter("");
-        setPage("Day plan");
-        select(task);
-      },
-    })),
+    ...state.tasks
+      .filter((t) => t.deleted_at == null)
+      .map((task) => ({
+        id: `task-${task.id}`,
+        title: task.title,
+        detail:
+          state.projects.find((p) => p.id === task.project_id)?.name ?? "Task",
+        run: () => {
+          setProjectFilter(null);
+          setFilter("");
+          setPage("Day plan");
+          select(task);
+        },
+      })),
   ];
   const layout = {
     "--sidebar-size": sidebarOpen
@@ -537,6 +557,10 @@ export default function App() {
             busy={pending > 0}
             demo={() => run({ kind: "demo" })}
             date={date}
+            edit={(task) => setModal({ kind: "task", task })}
+            schedule={(task) => setModal({ kind: "schedule", task })}
+            update={run}
+            remove={(task) => setModal({ kind: "delete-task", task })}
           />
         )}
         {sidebarOpen && (
@@ -760,6 +784,7 @@ export default function App() {
                     schedule={
                       selected &&
                       selected.status !== "done" &&
+                      selected.status !== "blocked" &&
                       !state.meta.recovery_required
                         ? () => setModal({ kind: "schedule", task: selected })
                         : undefined
@@ -886,7 +911,12 @@ export default function App() {
           {pending > 0 ? "Saving…" : "Saved locally"}
         </span>
         <span>
-          {state.tasks.filter((t) => t.status !== "done").length} open tasks
+          {
+            state.tasks.filter(
+              (t) => t.status !== "done" && t.deleted_at == null,
+            ).length
+          }{" "}
+          open tasks
         </span>
         <span>Remaining {duration(remaining)}</span>
         <span className={risks ? "warning-text" : ""}>
@@ -910,6 +940,15 @@ export default function App() {
         <TaskForm
           snapshot={snapshot}
           task={modal.task}
+          act={act}
+          close={() => setModal(null)}
+          date={date}
+        />
+      )}
+      {modal?.kind === "delete-task" && (
+        <DeleteTaskDialog
+          task={modal.task}
+          snapshot={snapshot}
           act={act}
           close={() => setModal(null)}
         />

@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { randomUUID } from "node:crypto";
 import type { Reply, Request, Preview } from "../../src/contracts";
+import { localDate, localInput } from "../../src/api";
 test("a workday keeps plans, interruptions, actual records and reports separate", async ({
   page,
 }, testInfo) => {
@@ -15,7 +16,7 @@ test("a workday keeps plans, interruptions, actual records and reports separate"
       exact: true,
     }),
   ).toBeVisible();
-  await test.step("the sidebar follows the reviewed date and settles older planned work", async () => {
+  await test.step("the sidebar follows the reviewed date and keeps older unfinished work unsettled", async () => {
     const sidebar = page.getByRole("complementary", {
       name: "Workspace navigation",
       exact: true,
@@ -25,11 +26,11 @@ test("a workday keeps plans, interruptions, actual records and reports separate"
     ).toBeVisible();
     await page.getByRole("button", { name: "Next day", exact: true }).click();
     const settled = sidebar.getByRole("region", {
-      name: "Settled tasks",
+      name: "Unsettled tasks",
       exact: true,
     });
     await expect(
-      settled.getByRole("heading", { name: /^Settled/, exact: false }),
+      settled.getByRole("heading", { name: /^Unsettled/, exact: false }),
     ).toBeVisible();
     await expect(settled).toContainText("Build the authentication flow");
     await page
@@ -1506,13 +1507,9 @@ test("auto-stop task type stops at its agreed deadline and can switch back to ma
 test("project and task-section disclosures persist independently in active and settled work", async ({
   page,
 }, testInfo) => {
-  const date = new Date(Date.now() + 30 * 86_400_000)
-    .toISOString()
-    .slice(0, 10);
-  const next = new Date(Date.now() + 31 * 86_400_000)
-    .toISOString()
-    .slice(0, 10);
-  const later = new Date(Date.now() + 32 * 86_400_000)
+  const date = new Date().toISOString().slice(0, 10);
+  const next = new Date(Date.now() + 1 * 86_400_000).toISOString().slice(0, 10);
+  const later = new Date(Date.now() + 2 * 86_400_000)
     .toISOString()
     .slice(0, 10);
   const request = async (body: Request): Promise<Reply> => {
@@ -1570,7 +1567,7 @@ test("project and task-section disclosures persist independently in active and s
     [finished, next],
   ] as const) {
     const start = Number(
-      (await request({ kind: "local_instant", value: `${day}T11:00` })).output,
+      (await request({ kind: "local_instant", value: `${day}T23:00` })).output,
     );
     const preview = (
       await request({ kind: "schedule_task", task_id: task.id, start })
@@ -1700,10 +1697,15 @@ test("project and task-section disclosures persist independently in active and s
     settled.getByRole("button", { name: "Unscheduled", exact: true }),
   ).toHaveAttribute("aria-expanded", "true");
   await page.getByLabel("Timeline date", { exact: true }).fill(later);
+  const unsettled = sidebar.getByRole("region", {
+    name: "Unsettled Sidebar controls project",
+    exact: true,
+  });
   await expect(
-    settled.getByRole("button", { name: scheduled.title, exact: true }),
+    unsettled.getByRole("button", { name: scheduled.title, exact: true }),
   ).toBeVisible();
-  await expect(settled.getByRole("heading")).toHaveCount(2);
+  await expect(settled.getByRole("heading")).toHaveCount(1);
+  await expect(unsettled.getByRole("heading")).toHaveCount(1);
   await expect(
     sidebar.getByRole("button", { name: scheduled.title, exact: true }),
   ).toHaveCount(1);
@@ -1737,4 +1739,221 @@ test("project and task-section disclosures persist independently in active and s
   expect(after.meta.plan).toEqual(before.meta.plan);
   expect(after.segments).toEqual(before.segments);
   expect(after.audit).toEqual(before.audit);
+});
+
+test("new tasks reserve their start automatically and sidebar menus preserve work history", async ({
+  page,
+}, testInfo) => {
+  await page.goto("/");
+  const request = async (body: Request): Promise<Reply> => {
+    const response = await page.request.post("/__openwork", { data: body });
+    const reply: Reply = await response.json();
+    expect(reply.error).toBeNull();
+    return reply;
+  };
+  let date = new Date().toISOString().slice(0, 10);
+  const get = async () => (await request({ kind: "snapshot", date })).snapshot!;
+  const execute = async (
+    action: Extract<Request, { kind: "execute" }>["action"],
+  ) =>
+    request({
+      kind: "execute",
+      operation: randomUUID(),
+      expected: (await get()).state.meta.version,
+      action,
+    });
+  await execute({ kind: "stop" });
+  await execute({
+    kind: "save_calendar",
+    calendar: {
+      ...(await get()).state.meta.calendar,
+      timezone: "UTC",
+      start_minute: 0,
+      end_minute: 1440,
+      break_start: 0,
+      break_end: 0,
+      workdays: [1, 2, 3, 4, 5, 6, 7],
+      holidays: [],
+    },
+  });
+  await execute({
+    kind: "create_project",
+    name: "Daily planning",
+    color: "#648ed6",
+  });
+  let snapshot = await get();
+  const project = snapshot.state.projects.find(
+    (p) => p.name === "Daily planning",
+  )!;
+  date = localDate(snapshot.now, "UTC");
+  const chosenStart = Math.ceil((snapshot.now + 600_000) / 60_000) * 60_000;
+  const beforeSegments = snapshot.state.segments;
+  await page.reload();
+  await page.getByLabel("Timeline date", { exact: true }).fill(date);
+  const create = async (title: string) => {
+    await page
+      .locator(".workspace-toolbar")
+      .getByRole("button", { name: "New task", exact: true })
+      .click();
+    await page.getByLabel("Task name", { exact: true }).fill(title);
+    await page.getByLabel("Project", { exact: true }).selectOption(project.id);
+    await page
+      .getByLabel("Remaining effort · minutes", { exact: true })
+      .fill("10");
+    await expect(
+      page.getByLabel("Schedule automatically", { exact: true }),
+    ).toBeChecked();
+    await page
+      .getByLabel("Start at · UTC", { exact: true })
+      .fill(localInput(chosenStart, "UTC"));
+    await page
+      .getByRole("button", { name: "Create task", exact: true })
+      .click();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    return (await get()).state.tasks.find((t) => t.title === title)!;
+  };
+  const task = await create("Today's automatic reservation");
+  const first = (await get()).state.meta.plan.find(
+    (b) => b.task_id === task.id,
+  )!;
+  expect(first.start).toBeGreaterThanOrEqual(chosenStart);
+  await create("Today's second reservation");
+  snapshot = await get();
+  expect(snapshot.active).toBeNull();
+  expect(snapshot.state.segments).toEqual(beforeSegments);
+  expect(snapshot.state.meta.plan.find((b) => b.task_id === task.id)).toEqual(
+    first,
+  );
+  const sidebar = page.getByRole("complementary", {
+    name: "Workspace navigation",
+    exact: true,
+  });
+  await sidebar.getByLabel("Find a task", { exact: true }).fill("Today's");
+  const actionsButton = sidebar.getByRole("button", {
+    name: `Task actions for ${task.title}`,
+    exact: true,
+  });
+  await actionsButton.press("ArrowDown");
+  const menu = page.getByRole("menu", {
+    name: `Actions for ${task.title}`,
+    exact: true,
+  });
+  await expect(
+    menu.getByRole("menuitem", { name: "Edit task…", exact: true }),
+  ).toBeFocused();
+  await menu.press("Escape");
+  await expect(actionsButton).toBeFocused();
+  await actionsButton.click();
+  await menu.getByRole("menuitemradio", { name: "High", exact: true }).click();
+  await expect
+    .poll(
+      async () =>
+        (await get()).state.tasks.find((t) => t.id === task.id)!.priority,
+    )
+    .toBe("high");
+  await actionsButton.click();
+  await menu
+    .getByRole("menuitemradio", { name: "In progress", exact: true })
+    .click();
+  await expect
+    .poll(
+      async () =>
+        (await get()).state.tasks.find((t) => t.id === task.id)!.status,
+    )
+    .toBe("in_progress");
+  expect((await get()).active).toBeNull();
+  await page
+    .locator(".time-lane.planned")
+    .getByRole("button", { name: /^Today's automatic reservation, planned/ })
+    .scrollIntoViewIfNeeded();
+  await actionsButton.click();
+  await page.screenshot({
+    path: testInfo.outputPath("open-work-task-menu.png"),
+  });
+  await page.setViewportSize({ width: 1000, height: 700 });
+  await actionsButton.click(); // Resizing dismisses a positioned menu.
+  await expect(menu).toBeVisible();
+  await page.screenshot({
+    path: testInfo.outputPath("open-work-task-menu-compact.png"),
+  });
+  await menu.press("Escape");
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await sidebar
+    .getByRole("button", { name: `Start ${task.title}`, exact: true })
+    .click();
+  await expect(
+    sidebar.getByRole("button", { name: `Stop ${task.title}`, exact: true }),
+  ).toBeVisible();
+  await actionsButton.click();
+  await menu
+    .getByRole("menuitem", { name: "Settle task", exact: true })
+    .click();
+  await expect
+    .poll(
+      async () =>
+        (await get()).state.tasks.find((t) => t.id === task.id)!.status,
+    )
+    .toBe("done");
+  snapshot = await get();
+  expect(snapshot.active).toBeNull();
+  expect(
+    snapshot.state.tasks.find((t) => t.id === task.id)!.settled_at,
+  ).not.toBeNull();
+  const records = snapshot.state.segments.filter(
+    (s) => s.activity.task_id === task.id,
+  );
+  expect(records).toHaveLength(1);
+  expect(records[0].end).not.toBeNull();
+  const settled = sidebar.getByRole("region", {
+    name: "Settled tasks",
+    exact: true,
+  });
+  await expect(
+    settled.getByRole("button", { name: task.title, exact: true }),
+  ).toBeVisible();
+  const tomorrow = localDate(chosenStart + 86_400_000, "UTC");
+  await page.getByLabel("Timeline date", { exact: true }).fill(tomorrow);
+  const unsettled = sidebar.getByRole("region", {
+    name: "Unsettled tasks",
+    exact: true,
+  });
+  await expect(
+    unsettled.getByRole("button", {
+      name: "Today's second reservation",
+      exact: true,
+    }),
+  ).toBeVisible();
+  await expect(unsettled.getByRole("heading", { level: 3 })).toContainText(
+    new Intl.DateTimeFormat("en-US", {
+      month: "short",
+      timeZone: "UTC",
+    }).format(chosenStart),
+  );
+  await actionsButton.click();
+  await menu
+    .getByRole("menuitem", { name: "Delete task…", exact: true })
+    .click();
+  await page.getByRole("button", { name: "Close dialog", exact: true }).click();
+  expect(
+    (await get()).state.tasks.find((t) => t.id === task.id)!.deleted_at,
+  ).toBeNull();
+  await actionsButton.click();
+  await menu
+    .getByRole("menuitem", { name: "Delete task…", exact: true })
+    .click();
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: "Delete task", exact: true })
+    .click();
+  await expect(actionsButton).toHaveCount(0);
+  snapshot = await get();
+  expect(
+    snapshot.state.tasks.find((t) => t.id === task.id)!.deleted_at,
+  ).not.toBeNull();
+  expect(
+    snapshot.state.segments.filter((s) => s.activity.task_id === task.id),
+  ).toEqual(records);
+  await page.screenshot({
+    path: testInfo.outputPath("open-work-unsettled.png"),
+  });
 });
