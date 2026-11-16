@@ -59,3 +59,7 @@ The banner names the affected activity and confirmed boundary. After its auto-st
 ## Full-day timelines (0.1.16)
 
 Day snapshots now span local midnight through the next local midnight, independent of working hours or existing records. Day and Week render all those hours, with 00:00 at the start and 24:00 at the closing boundary. The center pane scrolls through the range while the bottom timer remains visible. Scheduling availability, forecasts, calendar settings, plan geometry and actual timestamps are unchanged. Local daylight-saving days retain their real 23/25 elapsed hours rather than clipping or extending into an adjacent date. Schema remains 5.
+
+## Open at the current hour (0.1.17)
+
+When today's timeline mounts or the viewed date changes back to today, its current-time marker is brought into view before painting. This works in Day and today's Week column, including horizontal week scrolling when needed. Today and the Go to today command explicitly request recentering even when today's date is already selected. Clock ticks, workspace refreshes and schedule proposal updates do not repeat this focus, so manual browsing keeps its scroll position. Historical/future days without a current-time marker are not moved by this behavior. The full-day range and persisted work stay unchanged.
