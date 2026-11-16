@@ -79,3 +79,7 @@ Choose **Auto-stop at deadline** in New/Edit task to stop its running timer at t
 ## Date-based task sidebar (0.1.8)
 
 The sidebar groups each project's tasks by their first scheduled date on or after the day you are reviewing. Change the timeline date to move the focus between date groups. Unscheduled tasks remain visible. **Settled** keeps completed tasks and tasks whose final planned block is before the reviewed day available without crowding current planned work; opening or starting one never changes its task status.
+
+## Collapsible projects and task sections (0.1.9)
+
+Click a project name or chevron to expand or collapse it. Each project has **Scheduled**, open by default with date dividers, and **Unscheduled**, initially collapsed. Settled has the same structure, with scheduled dates ordered most recent first. Each project's collapse choices are remembered separately in active work and Settled. Search reveals matching tasks in collapsed groups. The list icon beside a project opens its task table.
