@@ -4,6 +4,14 @@ This app records a person's planned work and actual work across projects. It exp
 
 ## Language
 
+**Project working hours**:
+The days and daily work period when a project's tasks may be scheduled. A project can inherit the workspace working hours or use its own period, including all-day or overnight work.
+_Avoid_: Task deadline, timeline display range
+
+**Archived project**:
+A project set aside from active work while retaining its tasks, recorded work and history. Restoring it makes it available again without automatically restarting its tasks.
+_Avoid_: Deleted project, completed project
+
 **Task**:
 A piece of work with an intended outcome, a remaining effort estimate, and a completion state. A task can exist without a deadline or an external Zoho task.
 _Avoid_: Timer, time block

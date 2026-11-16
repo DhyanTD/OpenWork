@@ -527,3 +527,7 @@ The first complete release is done only when all of the following are true:
 - No unresolved critical data-loss, overlap, duplicate-submission or credential-disclosure defect remains. The handoff lists known nonblocking limitations and deferred scope.
 
 Stop after delivering and verifying this agreed scope. Further integrations, platforms and product expansion require a new decision; they are not a reason to leave the first release indefinitely unfinished.
+
+## Approved follow-up: project working periods and lifecycle
+
+The user requested project-specific working periods and project add/edit/remove controls after late-evening work moved into the next workspace period. Removal archives the project and permits restoration, retaining its task/time/report history. Each project inherits workspace availability or overrides starting weekdays, an all-day/custom daily period (including overnight shifts) and additional days off, using the workspace timezone. Availability is still shared by one person across all projects. Review/apply changes before rebuilding this project's future movable reservations; preserve other projects, pins, ongoing work, original commitments, actuals and baseline calendars. Archive releases future work and disarms starts; restore does not restart timers. Schema 6 upgrades and fixtures, browser workflows and release-mode performance checks cover the change.

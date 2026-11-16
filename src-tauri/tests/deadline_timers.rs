@@ -311,7 +311,7 @@ fn schema_two_upgrade_preserves_manual_defaults_and_failure_preserves_database()
                     .query_row("SELECT max(version) FROM schema_versions", [], |r| r
                         .get::<_, i64>(0))
                     .unwrap(),
-                5
+                6
             );
             let backup = std::fs::read_dir(dir.path().join("backups"))
                 .unwrap()

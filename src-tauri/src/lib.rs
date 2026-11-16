@@ -5,6 +5,7 @@ pub mod desktop;
 pub mod integration;
 pub mod model;
 pub mod planner;
+pub mod projects;
 pub mod reports;
 pub mod store;
 

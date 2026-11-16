@@ -91,7 +91,8 @@ pub fn report(state: &Workspace, date: &str, at: i64) -> AppResult<Report> {
         text.push_str(&format!(
             "| {} | {} min | {} | {} | {} | {} min |\n",
             task.title.replace('|', "/"),
-            f.map(|f| f.remaining_seconds / 60).unwrap_or(0),
+            f.map(|f| f.remaining_seconds / 60)
+                .unwrap_or_else(|| planner::remaining(task, &state.segments, at) / 60),
             fmt(task.original_deadline),
             fmt(task.deadline),
             fmt(f.and_then(|f| f.finish)),

@@ -7,6 +7,17 @@ pub struct Project {
     pub name: String,
     pub color: String,
     pub archived: bool,
+    #[serde(default)]
+    pub hours: Option<WorkHours>,
+    #[serde(default)]
+    pub last_archived_at: Option<i64>,
+}
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, TS)]
+pub struct WorkHours {
+    pub workdays: Vec<u32>,
+    pub start_minute: u32,
+    pub end_minute: u32,
+    pub holidays: Vec<String>,
 }
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default, TS)]
 #[serde(rename_all = "snake_case")]
@@ -283,6 +294,8 @@ pub struct Meta {
     #[serde(default)]
     pub baseline_blocks: Vec<Block>,
     pub baseline_calendar: Option<Calendar>,
+    #[serde(default)]
+    pub baseline_project_calendars: std::collections::BTreeMap<String, Calendar>,
     pub checkpoint: Vec<Forecast>,
 }
 #[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq, Eq, TS)]
@@ -382,6 +395,12 @@ pub enum Action {
     CreateProject {
         name: String,
         color: String,
+    },
+    SaveProject {
+        project: Project,
+        replan: bool,
+        reason: String,
+        anchor: i64,
     },
     CreateTask {
         #[serde(default)]
@@ -533,6 +552,11 @@ pub struct TaskTiming {
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Request {
+    PreviewProject {
+        project: Project,
+        replan: bool,
+        reason: String,
+    },
     TaskTiming {
         start: Option<String>,
         change: TaskTimingChange,
@@ -622,6 +646,7 @@ mod bindings {
         let declarations = vec![
             TimerMode::decl(),
             Project::decl(),
+            WorkHours::decl(),
             Task::decl(),
             TaskSchedule::decl(),
             ExternalTask::decl(),

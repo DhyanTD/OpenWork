@@ -16,6 +16,8 @@ fn volume_budget() {
         name: "Volume fixture".into(),
         color: "#123456".into(),
         archived: false,
+        hours: None,
+        last_archived_at: None,
     });
     for i in 0..10_000 {
         store.state.tasks.push(Task {

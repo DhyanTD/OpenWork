@@ -56,8 +56,9 @@ pub fn day_bounds(date: &str, calendar: &Calendar) -> AppResult<(i64, i64)> {
 pub fn windows(calendar: &Calendar, from: i64, days: i64) -> AppResult<Vec<(i64, i64)>> {
     let tz = zone(calendar)?;
     let first = date_at(from, tz);
-    let mut result = vec![];
-    for offset in 0..days {
+    let mut result: Vec<(i64, i64)> = vec![];
+    let overnight = calendar.end_minute < calendar.start_minute;
+    for offset in (if overnight { -1 } else { 0 })..days {
         let date = first + Duration::days(offset);
         if !calendar
             .workdays
@@ -75,11 +76,24 @@ pub fn windows(calendar: &Calendar, from: i64, days: i64) -> AppResult<Vec<(i64,
             vec![(calendar.start_minute, calendar.end_minute)]
         };
         for (a, b) in ranges {
-            if b > a {
+            if b != a {
                 let start = local_instant(date, a, tz)?.max(from);
-                let end = local_instant(date, b, tz)?;
+                let next = date + Duration::days(1);
+                let end = if b < a {
+                    if calendar.holidays.contains(&next.to_string()) {
+                        local_instant(date, 1440, tz)?
+                    } else {
+                        local_instant(next, b, tz)?
+                    }
+                } else {
+                    local_instant(date, b, tz)?
+                };
                 if end > start {
-                    result.push((start, end));
+                    if let Some(last) = result.last_mut().filter(|last| last.1 == start) {
+                        last.1 = end;
+                    } else {
+                        result.push((start, end));
+                    }
                 }
             }
         }
@@ -110,6 +124,23 @@ fn working_millis(calendar: &Calendar, a: i64, b: i64) -> i64 {
         .iter()
         .map(|(s, e)| (e.min(&b) - s).max(0))
         .sum()
+}
+fn intersect(a: &[(i64, i64)], b: &[(i64, i64)]) -> Vec<(i64, i64)> {
+    let (mut i, mut j) = (0, 0);
+    let mut result = vec![];
+    while i < a.len() && j < b.len() {
+        let start = a[i].0.max(b[j].0);
+        let end = a[i].1.min(b[j].1);
+        if end > start {
+            result.push((start, end));
+        }
+        if a[i].1 < b[j].1 {
+            i += 1;
+        } else {
+            j += 1;
+        }
+    }
+    result
 }
 pub fn remaining(task: &Task, segments: &[std::sync::Arc<Segment>], at: i64) -> i64 {
     (remaining_millis(task, segments, at) + 999) / 1000
@@ -224,9 +255,12 @@ pub fn schedule_task(state: &Workspace, at: i64, task_id: &str, start: i64) -> A
     let task = state
         .tasks
         .iter()
-        .find(|t| t.id == task_id && t.plannable())
+        .find(|t| {
+            t.id == task_id && t.plannable() && crate::projects::available(state, &t.project_id)
+        })
         .ok_or_else(|| AppError::new("validation", "Choose an open task"))?;
-    let horizon = windows(&state.meta.calendar, at, 90)?
+    let calendar = crate::projects::calendar(state, &task.project_id);
+    let horizon = windows(&calendar, at, 90)?
         .last()
         .map(|w| w.1)
         .unwrap_or(at);
@@ -277,7 +311,7 @@ pub fn schedule_task(state: &Workspace, at: i64, task_id: &str, start: i64) -> A
             .map(|b| (b.start, b.end)),
     );
     occupied.push((at, interruption_end(state, at)));
-    let free = subtract(windows(&state.meta.calendar, start, 90)?, &occupied);
+    let free = subtract(windows(&calendar, start, 90)?, &occupied);
     if free.first().map(|w| w.0) != Some(start) {
         return Err(AppError::new(
             "schedule_conflict",
@@ -319,7 +353,12 @@ fn schedule(
     if !state.meta.calendar.accepted {
         conflicts.push("Review your working hours before applying a schedule".into());
     }
-    if state.meta.calendar.workdays.is_empty() {
+    if state.meta.calendar.workdays.is_empty()
+        && state
+            .projects
+            .iter()
+            .all(|p| p.archived || p.hours.is_none())
+    {
         conflicts.push("No working days configured".into());
     }
     let mut occupied: Vec<(i64, i64)> = state
@@ -365,10 +404,11 @@ fn schedule(
     let joined_placements = placements.len() < original_count;
     for original in placements.iter().filter(|b| {
         b.end > anchor
-            && state
-                .tasks
-                .iter()
-                .any(|t| t.id == b.task_id && t.plannable())
+            && state.tasks.iter().any(|t| {
+                t.id == b.task_id
+                    && t.plannable()
+                    && crate::projects::available(state, &t.project_id)
+            })
     }) {
         let mut block = original.clone();
         let derived = continuation_start(original)
@@ -392,8 +432,19 @@ fn schedule(
         {
             conflicts.push("Planned reservations overlap".into());
         }
-        if working_millis(&state.meta.calendar, block.start, block.end) < block.end - block.start {
-            conflicts.push("A reservation falls outside working hours".into());
+        let project_id = &state
+            .tasks
+            .iter()
+            .find(|t| t.id == block.task_id)
+            .unwrap()
+            .project_id;
+        if working_millis(
+            &crate::projects::calendar(state, project_id),
+            block.start,
+            block.end,
+        ) < block.end - block.start
+        {
+            conflicts.push("A reservation falls outside its project's working hours".into());
         }
         let ranges = if block.pinned {
             if break_ranges
@@ -450,8 +501,31 @@ fn schedule(
             }
         }
     }
-    let mut free = subtract(windows(&state.meta.calendar, anchor, 90)?, &occupied);
-    let mut tasks: Vec<_> = state.tasks.iter().filter(|t| t.plannable()).collect();
+    let tz = zone(&state.meta.calendar)?;
+    let horizon = local_instant(date_at(anchor, tz) + Duration::days(90), 0, tz)?;
+    let mut free = subtract(vec![(anchor, horizon)], &occupied);
+    let active_projects: std::collections::HashSet<_> = state
+        .projects
+        .iter()
+        .filter(|p| !p.archived)
+        .map(|p| p.id.as_str())
+        .collect();
+    let calendars: std::collections::HashMap<_, _> = state
+        .projects
+        .iter()
+        .filter(|p| !p.archived)
+        .map(|p| {
+            Ok((
+                p.id.as_str(),
+                windows(&crate::projects::calendar(state, &p.id), anchor, 90)?,
+            ))
+        })
+        .collect::<AppResult<_>>()?;
+    let mut tasks: Vec<_> = state
+        .tasks
+        .iter()
+        .filter(|t| t.plannable() && active_projects.contains(t.project_id.as_str()))
+        .collect();
     tasks.sort_by_key(|t| (t.order, t.id.clone()));
     let mut forecasts = vec![];
     let mut reservations: std::collections::HashMap<String, Vec<Block>> =
@@ -511,17 +585,19 @@ fn schedule(
                 task.title
             ));
         }
-        let mut next_free = vec![];
-        let floor = earliest.get(&task.id).copied().unwrap_or(anchor);
-        for (s, e) in free {
+        let mut used_ranges = vec![];
+        let floor = earliest
+            .get(&task.id)
+            .copied()
+            .unwrap_or(task.planned_start.unwrap_or(anchor).max(anchor));
+        for (s, e) in intersect(&free, &calendars[task.project_id.as_str()]) {
+            if need == 0 {
+                break;
+            }
             if e <= floor {
-                next_free.push((s, e));
                 continue;
             }
             let begin = s.max(floor);
-            if begin > s {
-                next_free.push((s, begin));
-            }
             let used = (e - begin).min(need);
             if used > 0 {
                 let new_block = Block {
@@ -534,13 +610,11 @@ fn schedule(
                 };
                 task_blocks.push(new_block.clone());
                 blocks.push(new_block);
+                used_ranges.push((begin, begin + used));
                 need -= used;
             }
-            if begin + used < e {
-                next_free.push((begin + used, e));
-            }
         }
-        free = next_free;
+        free = subtract(free, &used_ranges);
         let finish = if need > 0 || left == 0 {
             None
         } else {
@@ -577,11 +651,7 @@ fn schedule(
                 .zip(baseline)
                 .map(|(f, b)| {
                     working_seconds(
-                        state
-                            .meta
-                            .baseline_calendar
-                            .as_ref()
-                            .unwrap_or(&state.meta.calendar),
+                        crate::projects::baseline_calendar(state, &task.project_id),
                         b,
                         f,
                     )

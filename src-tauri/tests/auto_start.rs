@@ -337,7 +337,7 @@ fn schema_four_upgrade_disarms_legacy_tasks_and_failure_rolls_back_with_backup()
             .unwrap();
         store
             .conn
-            .execute("DELETE FROM schema_versions WHERE version=5", [])
+            .execute("DELETE FROM schema_versions WHERE version>=5", [])
             .unwrap();
         if fail {
             store.conn.execute_batch("CREATE TRIGGER reject_upgrade BEFORE INSERT ON schema_versions WHEN NEW.version=5 BEGIN SELECT RAISE(ABORT,'fixture rejects upgrade'); END;").unwrap();

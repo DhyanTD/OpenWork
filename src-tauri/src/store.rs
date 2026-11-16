@@ -56,6 +56,7 @@ impl Store {
         store.upgrade_deadline_timers()?;
         store.upgrade_task_planning()?;
         store.upgrade_auto_start()?;
+        store.upgrade_project_hours()?;
         if actions::active(&store.state).is_some() {
             let previous = store.state.clone();
             store.state.meta.recovery_required = true;
@@ -348,6 +349,55 @@ impl Store {
         self.state = upgraded;
         Ok(())
     }
+    fn upgrade_project_hours(&mut self) -> AppResult<()> {
+        let version: i64 =
+            self.conn
+                .query_row("SELECT max(version) FROM schema_versions", [], |r| r.get(0))?;
+        if version >= 6 {
+            return Ok(());
+        }
+        let populated: bool =
+            self.conn
+                .query_row("SELECT EXISTS(SELECT 1 FROM entities)", [], |r| r.get(0))?;
+        if populated || self.state.meta.version > 4 {
+            self.backup()?;
+        }
+        let mut upgraded = self.state.clone();
+        let baseline = upgraded
+            .meta
+            .baseline_calendar
+            .clone()
+            .unwrap_or_else(|| upgraded.meta.calendar.clone());
+        upgraded.meta.baseline_project_calendars = upgraded
+            .projects
+            .iter()
+            .map(|p| (p.id.clone(), baseline.clone()))
+            .collect();
+        upgraded.meta.version += 1;
+        let audit = Audit { id: id(), sequence: upgraded.audit.len() as u64 + 1, at: now(), kind: "schema_migration".into(), reason: "Enabled project working hours; existing projects inherit workspace hours and preserve their baseline".into(), before: "5".into(), after: "6".into() };
+        let tx = self.conn.transaction()?;
+        for project in &upgraded.projects {
+            tx.execute(
+                "UPDATE entities SET data=?1 WHERE id=?2 AND kind='project'",
+                params![serde_json::to_string(project)?, project.id],
+            )?;
+        }
+        if populated {
+            tx.execute(
+                "INSERT INTO entities(id,kind,data) VALUES(?1,'audit',?2)",
+                params![audit.id, serde_json::to_string(&audit)?],
+            )?;
+            upgraded.audit.push(std::sync::Arc::new(audit));
+        }
+        tx.execute(
+            "UPDATE metadata SET data=?1 WHERE id=1",
+            [serde_json::to_string(&upgraded.meta)?],
+        )?;
+        tx.execute_batch(include_str!("../migrations/006-project-hours.sql"))?;
+        tx.commit()?;
+        self.state = upgraded;
+        Ok(())
+    }
     pub fn persist(
         &mut self,
         previous: &Workspace,
@@ -581,6 +631,7 @@ impl Store {
         self.upgrade_deadline_timers()?;
         self.upgrade_task_planning()?;
         self.upgrade_auto_start()?;
+        self.upgrade_project_hours()?;
         self.auto_start_floor = now();
         self.auto_start_check = self.auto_start_floor;
         let old = self.state.clone();
@@ -620,6 +671,19 @@ impl Store {
         let today = planner::date_at(at, planner::zone(&self.state.meta.calendar)?).to_string();
         let mut reply = Reply::default();
         match request {
+            Request::PreviewProject {
+                project,
+                replan,
+                reason,
+            } => {
+                reply.preview = Some(crate::projects::preview(
+                    &self.state,
+                    &project,
+                    replan,
+                    &reason,
+                    at,
+                )?);
+            }
             Request::TaskTiming { start, change } => {
                 reply.task_timing = Some(crate::task_timing::calculate(
                     &self.state.meta.calendar,
@@ -770,7 +834,7 @@ fn check_schema(conn: &SqlConnection) -> AppResult<()> {
             [],
             |r| r.get(0),
         )?;
-        if ![1, 2, 3, 4, 5].contains(&version) {
+        if ![1, 2, 3, 4, 5, 6].contains(&version) {
             return Err(AppError::new(
                 "schema_version",
                 "This database belongs to an unsupported schema version. It has been preserved.",

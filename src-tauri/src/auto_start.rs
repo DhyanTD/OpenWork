@@ -12,8 +12,13 @@ pub fn arm(state: &mut Workspace, task_id: &str, at: i64) {
         .filter(|b| b.task_id == task_id && b.end > at)
         .map(|b| b.start.max(at))
         .min();
+    let project_active = state
+        .tasks
+        .iter()
+        .find(|t| t.id == task_id)
+        .is_some_and(|t| crate::projects::available(state, &t.project_id));
     if let Some(task) = state.tasks.iter_mut().find(|t| t.id == task_id) {
-        task.auto_start_at = if task.auto_start && task.plannable() && !running {
+        task.auto_start_at = if task.auto_start && task.plannable() && project_active && !running {
             boundary
         } else {
             None
@@ -49,7 +54,10 @@ pub fn service(state: &mut Workspace, at: i64, floor: i64) -> AppResult<bool> {
             .plan
             .iter()
             .any(|b| b.task_id == task_id && b.start <= at && b.end > at);
-        let reason = if !task.auto_start || !task.plannable() {
+        let reason = if !task.auto_start
+            || !task.plannable()
+            || !crate::projects::available(state, &task.project_id)
+        {
             Some("Auto-start disabled or task inactive")
         } else if scheduled < floor {
             Some("Auto-start missed while the app was closed or its clock was interrupted")

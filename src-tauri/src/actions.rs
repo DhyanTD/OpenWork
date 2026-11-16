@@ -50,6 +50,16 @@ pub fn due_deadline(state: &Workspace, at: i64) -> Option<i64> {
 }
 fn validate_start_time(state: &Workspace, activity: &Activity, at: i64) -> AppResult<()> {
     if activity
+        .project_id
+        .as_ref()
+        .is_some_and(|id| !crate::projects::available(state, id))
+    {
+        return Err(AppError::new(
+            "validation",
+            "Restore the archived project before starting work",
+        ));
+    }
+    if activity
         .task_id
         .as_ref()
         .is_some_and(|id| state.tasks.iter().any(|t| &t.id == id && !t.plannable()))
@@ -258,6 +268,7 @@ fn label(action: &Action) -> (String, String) {
         | Action::EditInterruption { reason, .. }
         | Action::Reconcile { reason, .. }
         | Action::Interrupt { reason, .. } => reason.clone(),
+        Action::SaveProject { reason, .. } => reason.clone(),
         _ => kind.replace('_', " "),
     };
     (kind, reason)
@@ -305,6 +316,9 @@ pub fn apply(state: &mut Workspace, action: Action, at: i64) -> AppResult<Option
             serde_json::to_string(&timeline::snapshot(state, &changed_tasks))?
         }
         Action::SaveCalendar { .. } => serde_json::to_string(&state.meta.calendar)?,
+        Action::SaveProject { .. } => serde_json::to_string(
+            &serde_json::json!({"projects": state.projects, "plan": state.meta.plan, "tasks": state.tasks}),
+        )?,
         Action::SaveEvent { .. } => serde_json::to_string(&state.events)?,
         Action::EditInterruption { .. } => serde_json::to_string(&state.interruptions)?,
         _ => serde_json::to_string(&state.meta.plan)?,
@@ -352,6 +366,7 @@ pub fn apply(state: &mut Workspace, action: Action, at: i64) -> AppResult<Option
         } => {
             text(&title, "Imported title")?;
             if !state.projects.iter().any(|p| p.id == project_id)
+                || !crate::projects::available(state, &project_id)
                 || !state
                     .connections
                     .iter()
@@ -453,7 +468,17 @@ pub fn apply(state: &mut Workspace, action: Action, at: i64) -> AppResult<Option
                 name,
                 color,
                 archived: false,
+                hours: None,
+                last_archived_at: None,
             });
+        }
+        Action::SaveProject {
+            project,
+            replan,
+            reason,
+            anchor,
+        } => {
+            crate::projects::save(state, &project, replan, &reason, anchor, at)?;
         }
         Action::CreateTask {
             auto_start,
@@ -478,7 +503,7 @@ pub fn apply(state: &mut Workspace, action: Action, at: i64) -> AppResult<Option
             }
             if estimate_seconds <= 0
                 || estimate_seconds > 31_536_000
-                || !state.projects.iter().any(|p| p.id == project_id)
+                || !crate::projects::available(state, &project_id)
             {
                 return Err(AppError::new(
                     "validation",
@@ -965,6 +990,7 @@ pub fn apply(state: &mut Workspace, action: Action, at: i64) -> AppResult<Option
                 state.meta.baseline_blocks = state.meta.plan.clone();
                 state.meta.baseline = proposed.forecasts;
                 state.meta.baseline_calendar = Some(state.meta.calendar.clone());
+                crate::projects::remember_baseline(state);
             }
         }
         Action::ApplyTimeline {
@@ -1013,6 +1039,7 @@ pub fn apply(state: &mut Workspace, action: Action, at: i64) -> AppResult<Option
                 state.meta.baseline_blocks = state.meta.plan.clone();
                 state.meta.baseline = proposed.forecasts;
                 state.meta.baseline_calendar = Some(state.meta.calendar.clone());
+                crate::projects::remember_baseline(state);
             }
         }
         Action::UndoPlan { audit_id } => {
@@ -1211,6 +1238,7 @@ pub fn apply(state: &mut Workspace, action: Action, at: i64) -> AppResult<Option
         after: match kind.as_str() {
             "edit_interruption" => serde_json::to_string(&state.interruptions)?,
             "save_calendar" => serde_json::to_string(&state.meta.calendar)?,
+            "save_project" => serde_json::to_string(&serde_json::json!({"projects": state.projects, "plan": state.meta.plan, "tasks": state.tasks}))?,
             "save_event" => serde_json::to_string(&state.events)?,
             "apply_plan" | "apply_timeline" => {
                 serde_json::to_string(&timeline::snapshot(state, &changed_tasks))?
@@ -1239,11 +1267,15 @@ fn checkpoint(state: &mut Workspace, at: i64, reason: &str) -> Option<Preview> {
                             before,
                             after,
                             work_seconds: planner::working_seconds(
-                                state
-                                    .meta
-                                    .baseline_calendar
-                                    .as_ref()
-                                    .unwrap_or(&state.meta.calendar),
+                                crate::projects::baseline_calendar(
+                                    state,
+                                    state
+                                        .tasks
+                                        .iter()
+                                        .find(|t| t.id == forecast.task_id)
+                                        .map(|t| t.project_id.as_str())
+                                        .unwrap_or_default(),
+                                ),
                                 before,
                                 after,
                             ),
@@ -1270,12 +1302,16 @@ fn demo(state: &mut Workspace, at: i64) -> AppResult<()> {
         name: "Platform".into(),
         color: "#3e8069".into(),
         archived: false,
+        hours: None,
+        last_archived_at: None,
     };
     let client = Project {
         id: id(),
         name: "Client services".into(),
         color: "#c77c50".into(),
         archived: false,
+        hours: None,
+        last_archived_at: None,
     };
     for (index, (title, minutes, priority)) in [
         ("Build the authentication flow", 120, "high"),
@@ -1316,6 +1352,7 @@ fn demo(state: &mut Workspace, at: i64) -> AppResult<()> {
     state.meta.baseline_blocks = state.meta.plan.clone();
     state.meta.baseline = proposed.forecasts;
     state.meta.baseline_calendar = Some(state.meta.calendar.clone());
+    crate::projects::remember_baseline(state);
     let _ = tz.timestamp_millis_opt(at);
     Ok(())
 }

@@ -12,7 +12,9 @@ pub fn reserve(state: &mut Workspace, task_id: &str, requested: i64, at: i64) ->
     let task = state
         .tasks
         .iter()
-        .find(|t| t.id == task_id && t.plannable())
+        .find(|t| {
+            t.id == task_id && t.plannable() && crate::projects::available(state, &t.project_id)
+        })
         .ok_or_else(|| AppError::new("validation", "Choose an open, active task"))?;
     let zone = planner::zone(&state.meta.calendar)?;
     let horizon = planner::local_instant(planner::date_at(at, zone) + Duration::days(90), 0, zone)?;
@@ -69,7 +71,11 @@ pub fn reserve(state: &mut Workspace, task_id: &str, requested: i64, at: i64) ->
         }
     }
     let free = planner::subtract(
-        planner::windows(&state.meta.calendar, requested.max(at), 90)?,
+        planner::windows(
+            &crate::projects::calendar(state, &task.project_id),
+            requested.max(at),
+            90,
+        )?,
         &occupied,
     );
     let mut blocks = vec![];
@@ -157,6 +163,7 @@ pub fn reserve(state: &mut Workspace, task_id: &str, requested: i64, at: i64) ->
         state.meta.baseline_blocks = state.meta.plan.clone();
         state.meta.baseline = initial.forecasts;
         state.meta.baseline_calendar = Some(state.meta.calendar.clone());
+        crate::projects::remember_baseline(state);
     }
     crate::auto_start::arm(state, task_id, at);
     state.audit.push(Arc::new(Audit {
@@ -181,7 +188,14 @@ pub fn reserve_today(state: &mut Workspace, at: i64) -> AppResult<bool> {
     let mut pending: Vec<_> = state
         .tasks
         .iter()
-        .filter(|t| t.plannable() && !reserved.contains(t.id.as_str()))
+        .filter(|t| {
+            t.plannable()
+                && crate::projects::available(state, &t.project_id)
+                && !state.projects.iter().any(|p| {
+                    p.id == t.project_id && p.last_archived_at.is_some_and(|at| t.created_at <= at)
+                })
+                && !reserved.contains(t.id.as_str())
+        })
         .filter_map(|t| {
             t.planned_start
                 .filter(|start| {
