@@ -113,3 +113,7 @@ Today's timeline opens with the current time visible in Day and Week. Today and 
 Each project can inherit workspace hours or use its own weekdays, all-day availability or a custom period, including overnight work and additional days off. Use the project's three-dot menu or **Edit project hours** in task details; effective hours are visible beside task scheduling. Review/apply changes can rebuild that project's future movable reservations without changing deadlines, actuals, original baselines or other projects' accepted work. All projects still share your one-person availability.
 
 **Manage projects** adds/edits names and colors, archives projects and restores them. Archiving stops only that project's timer, releases future work and cancels pending starts while keeping task/time/report history. Restore makes the project available without restarting or rearming old work. Schema 6 preserves existing inherited hours and backs up modified/populated workspaces before upgrade.
+
+## Cleaner sidebar (0.1.19)
+
+Unsettled and Settled sit above the bottom tools and start collapsed. Only one project opens at a time across all three lists. Empty Unscheduled sections are hidden; Scheduled remains available. Search temporarily reveals a matching project, then restores your previous view when cleared. Expanded history scrolls within its section while both history headings and Settings/Integrations stay accessible. These are presentation preferences; schema remains 6.
