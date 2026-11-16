@@ -38,7 +38,11 @@ Select a sidebar task to inspect its estimate, deadlines, current forecast and r
 
 Each project groups its tasks by the first planned date on or after the date currently shown in the timeline. Move to another day with the date controls and the sidebar updates with it. An unscheduled task remains in **Unscheduled** until you reserve work for it.
 
+Click a project name or its chevron to collapse or expand it. Inside, **Scheduled** opens by default with a line separating each date's tasks; **Unscheduled** starts collapsed. Both sections can also be collapsed independently. The list icon beside the project name opens that project's task table. Use Tab to focus a disclosure control and Enter or Space to toggle it.
+
 **Settled** contains completed tasks and tasks whose final planned block is before the day you are reviewing. It is a view grouping only: an open task stays open, can still be inspected, edited or started, and no planned or actual time is changed.
+
+Settled uses the same collapsible projects and Scheduled/Unscheduled sections. Its scheduled tasks are grouped by their last reserved date, most recent first; completed tasks without a reservation remain under Unscheduled. Collapse choices are remembered separately for each project in active work and Settled. Search reveals matching tasks inside collapsed sections, and clearing the search restores your browsing choices.
 
 Use Ctrl+K for commands and task search, Ctrl+Shift+I for interruption capture, Ctrl+B to show/hide the sidebar and Ctrl+Shift+B for task details. Escape dismisses dialogs. Resize panes with their dividers; the arrow keys also work when a divider has keyboard focus. Pane preferences are remembered on this device. Change the theme in Settings → Appearance.
 

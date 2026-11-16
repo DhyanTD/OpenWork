@@ -247,7 +247,7 @@ textarea {
   flex: 1;
 }
 .nav-item.selected,
-.project-item.selected {
+.project-disclosure.selected > .sidebar-disclosure-header {
   background: var(--hover);
 }
 .nav-item small {
@@ -299,25 +299,30 @@ textarea {
   margin: 2px 0 5px;
 }
 .sidebar-date-heading,
-.settled-section h2,
-.settled-project h3 {
+.settled-section h2 {
   display: flex;
   align-items: center;
   gap: 5px;
-  margin: 7px 6px 3px 22px;
+  margin: 7px 6px 3px 12px;
   color: var(--muted);
   font-size: 10px;
   font-weight: 600;
   letter-spacing: 0.01em;
+}
+.sidebar-date-heading > span {
+  flex-shrink: 0;
+}
+.sidebar-date-heading > i {
+  flex: 1;
+  min-width: 7px;
+  height: 1px;
+  background: var(--line);
 }
 .sidebar-date-heading small,
 .settled-section h2 small {
   margin-left: auto;
   font-size: 10px;
   font-weight: 400;
-}
-.unscheduled-heading {
-  opacity: 0.86;
 }
 .settled-section {
   margin: 12px 0 8px;
@@ -335,36 +340,68 @@ textarea {
   font-size: 10px;
   line-height: 1.35;
 }
-.settled-project h3 {
-  margin-left: 7px;
-  margin-bottom: 1px;
-  font-size: 10px;
-}
-.settled-project .tree-task {
-  padding-left: 15px;
-}
-.project-item {
+.sidebar-disclosure-header {
   display: flex;
   align-items: center;
+  border-radius: 4px;
+  min-width: 0;
+}
+.sidebar-disclosure-toggle {
+  display: flex;
+  align-items: center;
+  flex: 1;
+  min-width: 0;
   width: 100%;
-  gap: 8px;
-  padding: 6px 7px;
+  gap: 5px;
+  padding: 5px 6px;
   text-align: left;
   min-height: 31px;
+  font-size: 12px;
 }
-.project-item > span {
+.sidebar-disclosure-toggle > span {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   flex: 1;
 }
-.project-item small {
+.sidebar-disclosure-toggle small {
   margin-left: auto;
+  font-size: 10px;
+}
+.sidebar-disclosure-content[hidden] {
+  display: none;
+}
+.disclosure-chevron {
+  color: var(--muted);
+}
+.sidebar-disclosure-toggle[aria-expanded="true"] > .disclosure-chevron {
+  transform: rotate(90deg);
+}
+.project-filter-action {
+  width: 24px;
+  color: var(--muted);
+}
+.task-section-disclosure {
+  margin-left: 14px;
+}
+.task-section-disclosure
+  > .sidebar-disclosure-header
+  .sidebar-disclosure-toggle {
+  min-height: 27px;
+  padding: 4px 5px;
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 600;
+}
+.sidebar-empty {
+  margin: 1px 6px 6px 12px;
+  color: var(--muted);
+  font-size: 10px;
 }
 .tree-task {
   display: flex;
   align-items: center;
-  padding-left: 15px;
+  padding-left: 8px;
   border-radius: 4px;
   min-height: 29px;
 }

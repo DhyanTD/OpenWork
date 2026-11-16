@@ -75,6 +75,26 @@ describe("sidebar task groups", () => {
     ]);
     expect(groups.unscheduled).toEqual([unscheduled]);
     expect(groups.settled).toEqual([completed, past]);
+    expect(groups.settledScheduled).toEqual([
+      { date: "2026-11-04", tasks: [completed] },
+      { date: "2026-11-01", tasks: [past] },
+    ]);
+    expect(groups.settledUnscheduled).toEqual([]);
+  });
+
+  it("dates settled work by its last reservation and keeps completed backlog unscheduled", () => {
+    const past = task("Past multi-day work");
+    const backlog = task("Completed backlog", "done");
+    const state = snapshot([
+      block(past.id, "2026-10-30T22:00:00Z"),
+      block(past.id, "2026-10-31T22:00:00Z"),
+    ]);
+    state.state.meta.calendar.timezone = "Asia/Kolkata";
+    const groups = sidebarTaskGroups(state, [past, backlog], "2026-11-02");
+    expect(groups.settledScheduled).toEqual([
+      { date: "2026-11-01", tasks: [past] },
+    ]);
+    expect(groups.settledUnscheduled).toEqual([backlog]);
   });
 
   it("uses the timeline forecast while there is no accepted plan", () => {

@@ -380,7 +380,7 @@ test("a workday keeps plans, interruptions, actual records and reports separate"
     await expect(page.getByRole("status")).toContainText("Backup saved:");
   });
   await page
-    .getByRole("button", { name: "Client services 0", exact: true })
+    .getByRole("button", { name: "Show Client services tasks", exact: true })
     .click();
   await expect(
     page.getByRole("button", {
@@ -1425,6 +1425,9 @@ test("auto-stop task type stops at its agreed deadline and can switch back to ma
     exact: true,
   });
   await sidebar
+    .getByLabel("Find a task", { exact: true })
+    .fill("Deadline-controlled work");
+  await sidebar
     .getByRole("button", { name: "Deadline-controlled work", exact: true })
     .click();
   await expect(
@@ -1455,6 +1458,9 @@ test("auto-stop task type stops at its agreed deadline and can switch back to ma
     stopped.state.audit.filter((a) => a.kind === "task_auto_stopped"),
   ).toHaveLength(1);
   await page.reload();
+  await sidebar
+    .getByLabel("Find a task", { exact: true })
+    .fill("Deadline-controlled work");
   await sidebar
     .getByRole("button", { name: "Deadline-controlled work", exact: true })
     .click();
@@ -1495,4 +1501,240 @@ test("auto-stop task type stops at its agreed deadline and can switch back to ma
     .getByRole("button", { name: "Stop Deadline-controlled work", exact: true })
     .click();
   await expect(page.locator(".active-bar")).toHaveCount(0);
+});
+
+test("project and task-section disclosures persist independently in active and settled work", async ({
+  page,
+}, testInfo) => {
+  const date = new Date(Date.now() + 30 * 86_400_000)
+    .toISOString()
+    .slice(0, 10);
+  const next = new Date(Date.now() + 31 * 86_400_000)
+    .toISOString()
+    .slice(0, 10);
+  const later = new Date(Date.now() + 32 * 86_400_000)
+    .toISOString()
+    .slice(0, 10);
+  const request = async (body: Request): Promise<Reply> => {
+    const response = await page.request.post("/__openwork", { data: body });
+    const reply: Reply = await response.json();
+    expect(reply.error).toBeNull();
+    return reply;
+  };
+  const get = async () => (await request({ kind: "snapshot", date })).snapshot!;
+  const execute = async (
+    action: Extract<Request, { kind: "execute" }>["action"],
+  ) =>
+    request({
+      kind: "execute",
+      operation: randomUUID(),
+      expected: (await get()).state.meta.version,
+      action,
+    });
+  await execute({ kind: "stop" });
+  await execute({
+    kind: "save_calendar",
+    calendar: {
+      ...(await get()).state.meta.calendar,
+      workdays: [1, 2, 3, 4, 5, 6, 7],
+      start_minute: 0,
+      end_minute: 1440,
+      break_start: 0,
+      break_end: 0,
+      holidays: [],
+    },
+  });
+  await execute({
+    kind: "create_project",
+    name: "Sidebar controls",
+    color: "#648ed6",
+  });
+  const project = (await get()).state.projects.find(
+    (p) => p.name === "Sidebar controls",
+  )!;
+  const create = async (title: string) => {
+    await execute({
+      kind: "create_task",
+      project_id: project.id,
+      title,
+      estimate_seconds: 1800,
+      deadline: null,
+      priority: "normal",
+    });
+    return (await get()).state.tasks.find((t) => t.title === title)!;
+  };
+  const scheduled = await create("Sidebar planned work");
+  const finished = await create("Sidebar finished work");
+  for (const [task, day] of [
+    [scheduled, date],
+    [finished, next],
+  ] as const) {
+    const start = Number(
+      (await request({ kind: "local_instant", value: `${day}T11:00` })).output,
+    );
+    const preview = (
+      await request({ kind: "schedule_task", task_id: task.id, start })
+    ).preview!;
+    await execute({
+      kind: "apply_plan",
+      blocks: preview.blocks,
+      anchor: preview.anchor,
+      reason: "Sidebar date group fixture",
+    });
+  }
+  const backlog = await create("Sidebar backlog");
+  const finishedBacklog = await create("Sidebar finished backlog");
+  for (const task of [finished, finishedBacklog]) {
+    await execute({
+      kind: "edit_task",
+      id: task.id,
+      title: task.title,
+      estimate_seconds: 1800,
+      low_seconds: null,
+      high_seconds: null,
+      deadline: null,
+      status: "done",
+      reason: "Completed sidebar fixture",
+    });
+  }
+  const before = (await get()).state;
+  await page.goto("/");
+  await page.getByLabel("Timeline date", { exact: true }).fill(date);
+  const sidebar = page.getByRole("complementary", {
+    name: "Workspace navigation",
+    exact: true,
+  });
+  const active = sidebar.getByRole("region", {
+    name: "Sidebar controls project",
+    exact: true,
+  });
+  const settled = sidebar.getByRole("region", {
+    name: "Settled Sidebar controls project",
+    exact: true,
+  });
+  const projectToggle = active.getByRole("button", {
+    name: "Sidebar controls project",
+    exact: true,
+  });
+  const scheduleToggle = active.getByRole("button", {
+    name: "Scheduled",
+    exact: true,
+  });
+  const backlogToggle = active.getByRole("button", {
+    name: "Unscheduled",
+    exact: true,
+  });
+  await expect(projectToggle).toHaveAttribute("aria-expanded", "true");
+  await expect(scheduleToggle).toHaveAttribute("aria-expanded", "true");
+  await expect(backlogToggle).toHaveAttribute("aria-expanded", "false");
+  await expect(active.getByRole("heading", { name: /Selected/ })).toBeVisible();
+  await expect(
+    active.getByRole("button", { name: scheduled.title, exact: true }),
+  ).toBeVisible();
+  await expect(
+    active.getByRole("button", { name: backlog.title, exact: true }),
+  ).toHaveCount(0);
+  await scheduleToggle.press("Enter");
+  await page.reload();
+  await page.getByLabel("Timeline date", { exact: true }).fill(date);
+  await expect(scheduleToggle).toHaveAttribute("aria-expanded", "false");
+  await scheduleToggle.click();
+  await projectToggle.press("Space");
+  await expect(scheduleToggle).toHaveCount(0);
+  await projectToggle.press("Enter");
+  await expect(scheduleToggle).toHaveAttribute("aria-expanded", "true");
+  await backlogToggle.click();
+  await expect(
+    active.getByRole("button", { name: backlog.title, exact: true }),
+  ).toBeVisible();
+  await backlogToggle.click();
+  await projectToggle.click();
+  const search = sidebar.getByLabel("Find a task", { exact: true });
+  await search.fill(backlog.title);
+  await expect(projectToggle).toHaveAttribute("aria-expanded", "true");
+  await expect(backlogToggle).toHaveAttribute("aria-expanded", "true");
+  await expect(
+    active.getByRole("button", { name: backlog.title, exact: true }),
+  ).toBeVisible();
+  await search.fill("");
+  await expect(projectToggle).toHaveAttribute("aria-expanded", "false");
+  await projectToggle.click();
+  await expect(backlogToggle).toHaveAttribute("aria-expanded", "false");
+  await expect(
+    settled.getByRole("button", { name: "Scheduled", exact: true }),
+  ).toHaveAttribute("aria-expanded", "true");
+  await expect(
+    settled.getByRole("button", { name: "Unscheduled", exact: true }),
+  ).toHaveAttribute("aria-expanded", "false");
+  await expect(settled.getByRole("heading")).toHaveCount(1);
+  await expect(
+    settled.getByRole("button", { name: finished.title, exact: true }),
+  ).toBeVisible();
+  await settled
+    .getByRole("button", { name: "Unscheduled", exact: true })
+    .click();
+  await settled
+    .getByRole("button", { name: finishedBacklog.title, exact: true })
+    .click();
+  await expect(
+    page
+      .getByRole("complementary", { name: "Task inspector", exact: true })
+      .getByRole("heading", { name: finishedBacklog.title, exact: true }),
+  ).toBeVisible();
+  await settled
+    .getByRole("button", { name: "Sidebar controls project", exact: true })
+    .click();
+  await page.reload();
+  await page.getByLabel("Timeline date", { exact: true }).fill(date);
+  await expect(projectToggle).toHaveAttribute("aria-expanded", "true");
+  await expect(
+    settled.getByRole("button", {
+      name: "Sidebar controls project",
+      exact: true,
+    }),
+  ).toHaveAttribute("aria-expanded", "false");
+  await settled
+    .getByRole("button", { name: "Sidebar controls project", exact: true })
+    .click();
+  await expect(
+    settled.getByRole("button", { name: "Unscheduled", exact: true }),
+  ).toHaveAttribute("aria-expanded", "true");
+  await page.getByLabel("Timeline date", { exact: true }).fill(later);
+  await expect(
+    settled.getByRole("button", { name: scheduled.title, exact: true }),
+  ).toBeVisible();
+  await expect(settled.getByRole("heading")).toHaveCount(2);
+  await expect(
+    sidebar.getByRole("button", { name: scheduled.title, exact: true }),
+  ).toHaveCount(1);
+  await page.getByLabel("Timeline date", { exact: true }).fill(date);
+  await active
+    .getByRole("button", { name: "Show Sidebar controls tasks", exact: true })
+    .click();
+  await expect(
+    page
+      .getByRole("region", { name: "Task list", exact: true })
+      .locator("tbody tr"),
+  ).toHaveCount(4);
+  await search.fill("Sidebar");
+  await active
+    .getByRole("button", { name: "Unscheduled", exact: true })
+    .click();
+  await settled
+    .getByRole("button", { name: "Unscheduled", exact: true })
+    .click();
+  await page.screenshot({
+    path: testInfo.outputPath("open-work-collapsible-sidebar.png"),
+  });
+  await page.setViewportSize({ width: 1000, height: 700 });
+  await projectToggle.scrollIntoViewIfNeeded();
+  await page.screenshot({
+    path: testInfo.outputPath("open-work-collapsible-sidebar-compact.png"),
+  });
+  const after = (await get()).state;
+  expect(after.meta.version).toBe(before.meta.version);
+  expect(after.tasks).toEqual(before.tasks);
+  expect(after.meta.plan).toEqual(before.meta.plan);
+  expect(after.segments).toEqual(before.segments);
+  expect(after.audit).toEqual(before.audit);
 });
