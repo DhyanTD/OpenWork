@@ -358,3 +358,34 @@ fn schema_three_upgrade_backs_up_legacy_dates_and_failure_is_atomic() {
         }
     }
 }
+
+#[test]
+fn schema_three_completed_backlog_stays_unscheduled_even_when_dated_today() {
+    let (dir, mut store) = setup();
+    let task = create(&mut store, None);
+    let checkpoint = now();
+    let mut legacy = serde_json::to_value(&task).unwrap();
+    for key in ["planned_start", "created_at", "settled_at", "deleted_at"] {
+        legacy.as_object_mut().unwrap().remove(key);
+    }
+    legacy["status"] = serde_json::json!("done");
+    legacy["estimate_at"] = serde_json::json!(checkpoint);
+    store
+        .conn
+        .execute(
+            "UPDATE entities SET data=?1 WHERE id=?2",
+            rusqlite::params![legacy.to_string(), task.id],
+        )
+        .unwrap();
+    store
+        .conn
+        .execute("DELETE FROM schema_versions WHERE version=4", [])
+        .unwrap();
+    drop(store);
+    let upgraded = Store::open(dir.path()).unwrap();
+    assert_eq!(upgraded.state.tasks[0].planned_start, None);
+    assert_eq!(upgraded.state.tasks[0].created_at, checkpoint);
+    assert_eq!(upgraded.state.tasks[0].settled_at, Some(checkpoint));
+    assert!(upgraded.state.meta.plan.is_empty());
+    assert!(upgraded.state.segments.is_empty());
+}

@@ -244,7 +244,9 @@ impl Store {
                     .filter(|b| b.task_id == task.id)
                     .map(|b| b.start)
                     .min();
-                if task.planned_start.is_none() && planner::date_at(task.created_at, zone) == today
+                if task.plannable()
+                    && task.planned_start.is_none()
+                    && planner::date_at(task.created_at, zone) == today
                 {
                     task.planned_start = Some(task.created_at);
                 }
