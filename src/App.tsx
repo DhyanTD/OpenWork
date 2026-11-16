@@ -1078,6 +1078,7 @@ export default function App() {
                     kind: "apply_plan",
                     blocks: proposal.blocks,
                     anchor: proposal.anchor,
+                    extend_deadlines: extendDeadlines,
                     reason: proposal.reason,
                   },
               proposal.version,

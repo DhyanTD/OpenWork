@@ -796,6 +796,10 @@ export function ScheduleReview({
   notify: (message: string) => void;
 }) {
   const [extend, setExtend] = useState<string[]>([]);
+  const [keepBlockedDeadlines, setKeepBlockedDeadlines] = useState(false);
+  const blocked = preview.deadline_options.filter(
+    (option) => option.blocks_auto_start && !extend.includes(option.task_id),
+  );
   const [updating, setUpdating] = useState(false);
   const editedTask = preview.edit?.kind === "task_time" ? preview.edit : null;
   const editedBlocks = editedTask
@@ -811,6 +815,7 @@ export function ScheduleReview({
     try {
       await repreview(edit);
       setExtend([]);
+      setKeepBlockedDeadlines(false);
     } catch (error) {
       notify(
         error instanceof Error ? error.message : "Could not preview the change",
@@ -823,8 +828,13 @@ export function ScheduleReview({
     <Dialog title="Review your revised plan" close={close} wide>
       <Form
         label="Apply schedule"
+        disabled={updating || (blocked.length > 0 && !keepBlockedDeadlines)}
         submit={async () => {
           if (updating) throw new Error("Wait for the updated preview.");
+          if (blocked.length > 0 && !keepBlockedDeadlines)
+            throw new Error(
+              "Choose whether to extend the due time or keep the deadline and skip auto-start.",
+            );
           await apply(extend);
         }}
       >
@@ -974,6 +984,22 @@ export function ScheduleReview({
               Keep the current deadline by leaving it unchecked. Original
               commitments remain in history.
             </p>
+            {blocked.length > 0 && (
+              <p className="warning-text">
+                Auto-start would be skipped for{" "}
+                {blocked
+                  .map(
+                    (option) =>
+                      snapshot.state.tasks.find(
+                        (task) => task.id === option.task_id,
+                      )?.title,
+                  )
+                  .join(", ")}
+                : the scheduled start is at or after its auto-stop deadline.
+                Extend its due time below, or explicitly keep the deadline and
+                skip auto-start.
+              </p>
+            )}
             {preview.deadline_options.map((option) => (
               <label className="checkbox" key={option.task_id}>
                 <input
@@ -1004,6 +1030,18 @@ export function ScheduleReview({
                 }).format(option.after)}
               </label>
             ))}
+            {blocked.length > 0 && (
+              <label className="checkbox">
+                <input
+                  type="checkbox"
+                  checked={keepBlockedDeadlines}
+                  onChange={(event) =>
+                    setKeepBlockedDeadlines(event.target.checked)
+                  }
+                />
+                Keep current deadlines; skip these auto-starts
+              </label>
+            )}
           </fieldset>
         )}
         <table className="data-table">

@@ -42,6 +42,7 @@ import { TaskMenu } from "./TaskMenu";
 import { timerDisplay } from "./timer-display";
 import { ProjectMenu, type ProjectMode } from "./Projects";
 import { projectHours } from "./project-hours";
+import { autoStartDisplay } from "./auto-start-display";
 
 export const navigation = [
   { name: "Day plan", icon: CalendarDays },
@@ -945,6 +946,7 @@ export function TaskInspector({
     (f) => f.task_id === task.id,
   );
   const project = state.projects.find((p) => p.id === task.project_id);
+  const automatic = autoStartDisplay(task, snapshot);
   const display = trackingTask(snapshot, task)
     ? timerDisplay(snapshot.active!, snapshot)
     : null;
@@ -1015,18 +1017,8 @@ export function TaskInspector({
           </div>
           <div>
             <dt>Auto-start</dt>
-            <dd>
-              {!task.auto_start
-                ? "Off"
-                : trackingTask(snapshot, task)
-                  ? state.meta.recovery_required
-                    ? "Started · gap review"
-                    : "Running"
-                  : task.auto_start_at == null
-                    ? "No pending start"
-                    : task.auto_start_at <= snapshot.now && snapshot.active
-                      ? "Waiting for current activity"
-                      : dateTime(task.auto_start_at, timezone)}
+            <dd className={automatic.warning ? "warning-text" : ""}>
+              {automatic.label}
             </dd>
           </div>
           <div>
@@ -1101,6 +1093,11 @@ export function TaskInspector({
           Due is a finish-by deadline. Scheduled start reserves work; forecast
           finish is an estimate.
         </p>
+        {automatic.detail && (
+          <p className="warning-text auto-start-explanation">
+            {automatic.detail}
+          </p>
+        )}
         {project && (
           <section className="inspector-section">
             <h3>Working hours</h3>

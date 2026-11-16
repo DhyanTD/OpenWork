@@ -2,6 +2,16 @@ import { expect, test, type Page } from "@playwright/test";
 import { randomUUID } from "node:crypto";
 import type { Reply, Request, Preview } from "../../src/contracts";
 import { clock, localDate, localInput } from "../../src/api";
+async function applyReviewedSchedule(page: Page) {
+  const keep = page.getByRole("checkbox", {
+    name: "Keep current deadlines; skip these auto-starts",
+    exact: true,
+  });
+  if (await keep.isVisible()) await keep.check();
+  await page
+    .getByRole("button", { name: "Apply schedule", exact: true })
+    .click();
+}
 async function openSidebarProject(
   page: Page,
   name: string,
@@ -286,9 +296,7 @@ test("a workday keeps plans, interruptions, actual records and reports separate"
     await expect(page.getByRole("dialog")).toContainText(
       "Your original commitments stay visible",
     );
-    await page
-      .getByRole("button", { name: "Apply schedule", exact: true })
-      .click();
+    await applyReviewedSchedule(page);
     await expect(page.getByRole("dialog")).toHaveCount(0);
     // Follow the reservation when the current time pushes it into another day.
     const response = await page.request.post("/__openwork", {
@@ -678,9 +686,7 @@ test("a workday keeps plans, interruptions, actual records and reports separate"
         color: "#648ed6",
       },
     });
-    await page
-      .getByRole("button", { name: "Apply schedule", exact: true })
-      .click();
+    await applyReviewedSchedule(page);
     await expect(page.getByRole("alert")).toContainText("workspace changed");
     expect(
       (await request({ kind: "snapshot", date })).snapshot!.state.meta.plan,
@@ -689,9 +695,7 @@ test("a workday keeps plans, interruptions, actual records and reports separate"
       .getByRole("button", { name: "Close dialog", exact: true })
       .click();
     await openPreview();
-    await page
-      .getByRole("button", { name: "Apply schedule", exact: true })
-      .click();
+    await applyReviewedSchedule(page);
     await expect(page.getByRole("dialog")).toHaveCount(0);
     await expect(page.getByLabel("Timeline date", { exact: true })).toHaveValue(
       date,
@@ -807,9 +811,7 @@ test("break chips and task duration changes are reviewed before saving", async (
   await page
     .getByRole("button", { name: "Preview break", exact: true })
     .click();
-  await page
-    .getByRole("button", { name: "Apply schedule", exact: true })
-    .click();
+  await applyReviewedSchedule(page);
   const chip = page.locator(".break-chip.coffee");
   await expect(chip).toContainText("30m");
   await expect(chip).toHaveAttribute("title", /12:00–12:30/);
@@ -828,9 +830,7 @@ test("break chips and task duration changes are reviewed before saving", async (
   const extend = page.getByRole("checkbox", { name: /Extend Continuous work/ });
   await expect(extend).not.toBeChecked();
   await expect(page.locator(".break-review")).toContainText("11:30–12:00");
-  await page
-    .getByRole("button", { name: "Apply schedule", exact: true })
-    .click();
+  await applyReviewedSchedule(page);
   let state = await get();
   expect(state.state.tasks.find((t) => t.id === task.id)!.deadline).toBe(
     start + 3600000,
@@ -844,9 +844,7 @@ test("break chips and task duration changes are reviewed before saving", async (
     .getByRole("button", { name: "Preview break", exact: true })
     .click();
   await extend.check();
-  await page
-    .getByRole("button", { name: "Apply schedule", exact: true })
-    .click();
+  await applyReviewedSchedule(page);
   state = await get();
   expect(state.state.tasks.find((t) => t.id === task.id)!.deadline).toBe(
     start + 6000000,
@@ -861,9 +859,7 @@ test("break chips and task duration changes are reviewed before saving", async (
   await chip.dblclick();
   await page.getByRole("button", { name: "Remove break", exact: true }).click();
   await expect(page.getByRole("dialog")).toContainText("Remove planned break");
-  await page
-    .getByRole("button", { name: "Apply schedule", exact: true })
-    .click();
+  await applyReviewedSchedule(page);
   await expect(chip).toHaveCount(0);
   const block = page
     .locator(".time-lane.planned")
@@ -884,9 +880,7 @@ test("break chips and task duration changes are reviewed before saving", async (
   await expect(page.getByRole("dialog")).toContainText(
     "Remaining effort for Continuous work: 1h 15m",
   );
-  await page
-    .getByRole("button", { name: "Apply schedule", exact: true })
-    .click();
+  await applyReviewedSchedule(page);
   state = await get();
   expect(
     state.state.tasks.find((t) => t.id === task.id)!.estimate_seconds,
@@ -907,9 +901,7 @@ test("break chips and task duration changes are reviewed before saving", async (
   await expect(page.getByRole("dialog")).toContainText(
     "Remaining effort for Continuous work: 30m",
   );
-  await page
-    .getByRole("button", { name: "Apply schedule", exact: true })
-    .click();
+  await applyReviewedSchedule(page);
   expect(
     (await get()).state.tasks.find((t) => t.id === task.id)!.estimate_seconds,
   ).toBe(1800);
@@ -924,9 +916,7 @@ test("break chips and task duration changes are reviewed before saving", async (
   await page
     .getByRole("button", { name: "Preview break", exact: true })
     .click();
-  await page
-    .getByRole("button", { name: "Apply schedule", exact: true })
-    .click();
+  await applyReviewedSchedule(page);
   const lunch = page.locator(".break-chip.lunch");
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(lunch).toContainText("40m");
@@ -946,9 +936,7 @@ test("break chips and task duration changes are reviewed before saving", async (
   );
   await page.mouse.up();
   await expect(page.locator(".break-review")).toContainText("1h 10m");
-  await page
-    .getByRole("button", { name: "Apply schedule", exact: true })
-    .click();
+  await applyReviewedSchedule(page);
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(lunch).toHaveAttribute("title", /13:00–14:10/);
   await lunch.scrollIntoViewIfNeeded();
@@ -963,9 +951,7 @@ test("break chips and task duration changes are reviewed before saving", async (
   );
   await page.mouse.up();
   await expect(page.locator(".break-review")).toContainText("13:30–14:40");
-  await page
-    .getByRole("button", { name: "Apply schedule", exact: true })
-    .click();
+  await applyReviewedSchedule(page);
   await page.screenshot({ path: testInfo.outputPath("open-work-breaks.png") });
   await page.setViewportSize({ width: 1000, height: 700 });
   expect(
@@ -1097,9 +1083,7 @@ test("started task and break ends resize with a live lower bound", async ({
     return result.preview!;
   };
   const apply = async () => {
-    await page
-      .getByRole("button", { name: "Apply schedule", exact: true })
-      .click();
+    await applyReviewedSchedule(page);
     await expect(page.getByRole("dialog")).toHaveCount(0);
   };
   const actualTask = (await get()).state.segments;
@@ -2593,9 +2577,7 @@ test("repeated expansion and rescheduling keep continuous work in one card and p
     .locator(".time-lane.planned")
     .getByRole("button", { name: /^Reflow without fragments, planned/ });
   const apply = async () => {
-    await page
-      .getByRole("button", { name: "Apply schedule", exact: true })
-      .click();
+    await applyReviewedSchedule(page);
     await expect(page.getByRole("dialog")).toHaveCount(0);
   };
   for (const pixels of [17.5, 17.5]) {
@@ -2852,9 +2834,7 @@ test("a live task visibly grows from its planned finish through drag review appl
   expect((await planned.boundingBox())!.height).toBeCloseTo(initialHeight, 0);
   await expect(planned).not.toHaveClass(/proposal-block/);
   await drag();
-  await page
-    .getByRole("button", { name: "Apply schedule", exact: true })
-    .click();
+  await applyReviewedSchedule(page);
   await expect(page.getByRole("dialog")).toHaveCount(0);
   expect((await planned.boundingBox())!.height).toBeCloseTo(
     initialHeight + 35,
@@ -3355,4 +3335,220 @@ test("project hours review late work and projects archive and restore with histo
   expect(
     restored.state.tasks.find((t) => t.id === task.id)?.original_deadline,
   ).toBe(task.original_deadline);
+});
+
+test("a skipped auto-start explains its cutoff and can be repaired with an explicit reviewed deadline", async ({
+  page,
+}, testInfo) => {
+  await page.emulateMedia({ colorScheme: "dark" });
+  const date = localDate(Date.now(), "UTC");
+  const request = async (body: Request): Promise<Reply> => {
+    const reply: Reply = await (
+      await page.request.post("/__openwork", { data: body })
+    ).json();
+    expect(reply.error).toBeNull();
+    return reply;
+  };
+  const get = async () => (await request({ kind: "snapshot", date })).snapshot!;
+  const execute = async (
+    action: Extract<Request, { kind: "execute" }>["action"],
+  ) =>
+    request({
+      kind: "execute",
+      operation: randomUUID(),
+      expected: (await get()).state.meta.version,
+      action,
+    });
+  await execute({ kind: "stop" });
+  for (const old of (await get()).state.tasks.filter(
+    (t) =>
+      t.deleted_at == null && t.status !== "done" && t.status !== "blocked",
+  ))
+    await execute({
+      kind: "update_task",
+      id: old.id,
+      status: "blocked",
+      reason: "Isolate the synthetic deadline repair fixture",
+    });
+  await execute({
+    kind: "save_calendar",
+    calendar: {
+      ...(await get()).state.meta.calendar,
+      accepted: true,
+      timezone: "UTC",
+      workdays: [1, 2, 3, 4, 5, 6, 7],
+      start_minute: 0,
+      end_minute: 1440,
+      break_start: 0,
+      break_end: 0,
+      holidays: [],
+    },
+  });
+  await execute({
+    kind: "create_project",
+    name: "Deadline repair project",
+    color: "#648ed6",
+  });
+  const project = (await get()).state.projects.find(
+    (p) => p.name === "Deadline repair project",
+  )!;
+  const base = Date.now();
+  const due = base + 12_000;
+  await execute({
+    kind: "create_task",
+    project_id: project.id,
+    title: "Deadline repair fixture",
+    estimate_seconds: 120,
+    deadline: due,
+    planned_start: base + 8_000,
+    timer_mode: "deadline",
+    auto_start: true,
+    priority: "normal",
+  });
+  const task = (await get()).state.tasks.find(
+    (t) => t.title === "Deadline repair fixture",
+  )!;
+  const move = async (start: number) => {
+    const original = (await get()).state.meta.plan.find(
+      (b) => b.task_id === task.id,
+    )!;
+    const edit = {
+      kind: "task_time" as const,
+      original,
+      block: { ...original, start, end: start + 120_000 },
+      revise_estimate: false,
+      split: false,
+    };
+    const review = (await request({ kind: "preview_timeline", edit })).preview!;
+    expect(
+      review.deadline_options.find((o) => o.task_id === task.id)
+        ?.blocks_auto_start,
+    ).toBe(true);
+    await execute({
+      kind: "apply_timeline",
+      edit,
+      anchor: review.anchor,
+      extend_deadlines: [],
+      reason: "Fixture keeps original due time after moving work",
+    });
+  };
+  await move(base + 120_000);
+  await move(base + 18_000);
+  await page.goto("/");
+  await page.getByLabel("Timeline date", { exact: true }).fill(date);
+  const sidebar = page.getByRole("complementary", {
+    name: "Workspace navigation",
+    exact: true,
+  });
+  await sidebar.getByLabel("Find a task", { exact: true }).fill(task.title);
+  await sidebar.getByRole("button", { name: task.title, exact: true }).click();
+  const inspector = page.getByRole("complementary", {
+    name: "Task inspector",
+    exact: true,
+  });
+  await expect(inspector).toContainText("Blocked by deadline");
+  const planned = page
+    .locator(".time-lane.planned")
+    .getByRole("button", { name: /Deadline repair fixture, planned/ });
+  await planned.scrollIntoViewIfNeeded();
+  await planned.press("Shift+ArrowDown");
+  const dialog = page.getByRole("dialog");
+  const apply = dialog.getByRole("button", {
+    name: "Apply schedule",
+    exact: true,
+  });
+  await expect(dialog).toContainText("Auto-start would be skipped");
+  await expect(apply).toBeDisabled();
+  await expect(
+    dialog.getByRole("checkbox", { name: /^Extend Deadline repair fixture/ }),
+  ).not.toBeChecked();
+  await dialog
+    .getByRole("checkbox", {
+      name: "Keep current deadlines; skip these auto-starts",
+      exact: true,
+    })
+    .check();
+  await apply.click();
+  await expect(dialog).toHaveCount(0);
+  await expect
+    .poll(
+      async () =>
+        (await get()).state.tasks.find((t) => t.id === task.id)?.auto_start_at,
+      { timeout: 25_000 },
+    )
+    .toBeNull();
+  await page.reload();
+  await page.getByLabel("Timeline date", { exact: true }).fill(date);
+  await sidebar.getByLabel("Find a task", { exact: true }).fill(task.title);
+  await sidebar.getByRole("button", { name: task.title, exact: true }).click();
+  await expect(inspector).toContainText("Skipped · deadline passed");
+  await expect(inspector).toContainText(
+    "Auto-start skipped because the task deadline has passed",
+  );
+  const skipped = await get();
+  expect(skipped.state.tasks.find((t) => t.id === task.id)?.deadline).toBe(due);
+  expect(
+    skipped.state.segments.filter((s) => s.activity.task_id === task.id),
+  ).toHaveLength(0);
+  await page.screenshot({
+    path: testInfo.outputPath("open-work-auto-start-skipped.png"),
+  });
+  const future = localInput(
+    Math.ceil((Date.now() + 120_000) / 60_000) * 60_000,
+    "UTC",
+  );
+  await inspector
+    .getByRole("button", { name: "Schedule task", exact: true })
+    .click();
+  await dialog.getByLabel(/^Scheduled start ·/).fill(future);
+  await dialog
+    .getByRole("button", { name: "Preview schedule", exact: true })
+    .click();
+  await expect(apply).toBeDisabled();
+  await dialog
+    .getByRole("checkbox", { name: /^Extend Deadline repair fixture/ })
+    .check();
+  await expect(apply).toBeEnabled();
+  await page.screenshot({
+    path: testInfo.outputPath("open-work-auto-start-deadline-review.png"),
+  });
+  await dialog
+    .getByRole("button", { name: "Close dialog", exact: true })
+    .click();
+  expect((await get()).state.tasks.find((t) => t.id === task.id)).toEqual(
+    skipped.state.tasks.find((t) => t.id === task.id),
+  );
+  await inspector
+    .getByRole("button", { name: "Schedule task", exact: true })
+    .click();
+  await dialog.getByLabel(/^Scheduled start ·/).fill(future);
+  await dialog
+    .getByRole("button", { name: "Preview schedule", exact: true })
+    .click();
+  await dialog
+    .getByRole("checkbox", { name: /^Extend Deadline repair fixture/ })
+    .check();
+  await apply.click();
+  await expect(dialog).toHaveCount(0);
+  const repaired = await get();
+  const next = repaired.state.tasks.find((t) => t.id === task.id)!;
+  const start = Number(
+    (await request({ kind: "local_instant", value: future })).output,
+  );
+  expect(next.auto_start_at).toBe(start);
+  expect(next.deadline).toBe(start + 120_000);
+  expect(next.original_deadline).toBe(due);
+  expect(repaired.state.meta.baseline_blocks).toEqual(
+    skipped.state.meta.baseline_blocks,
+  );
+  expect(
+    repaired.state.segments.filter((s) => s.activity.task_id === task.id),
+  ).toHaveLength(0);
+  await page.reload();
+  await sidebar.getByLabel("Find a task", { exact: true }).fill(task.title);
+  await sidebar.getByRole("button", { name: task.title, exact: true }).click();
+  await expect(inspector).not.toContainText("Skipped · deadline passed");
+  expect(
+    (await get()).state.tasks.find((t) => t.id === task.id)?.auto_start_at,
+  ).toBe(start);
 });
