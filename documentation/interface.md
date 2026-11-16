@@ -49,3 +49,9 @@ Task-time review shows the resulting block count and explains when an unchanged 
 Both task handles resize from the accepted planned finish. Dragging the live Actual handle updates the corresponding Planned card as well as its planned-end marker; recorded time keeps its real elapsed height. The proposed card remains visible while its schedule request is pending and during review. Day/week views label candidate blocks Preview and the lane says Apply or cancel. Cancel restores the accepted geometry; Apply and reload retain the changed reservation.
 
 An ongoing reservation keeps its accepted start instead of being visually clipped to the preview time. Capacity, effort and forecasts still use only the future portion, so preserving the historical prefix cannot credit it as additional work. No actual records or commitments are edited by the visual preview.
+
+## Timer gaps and deadline clarity (0.1.15)
+
+An open source interval awaiting recovery is presented as paused, with an amber outline and pause icon. Its displayed times and duration stop at the last confirmed heartbeat, capped by an auto-stop deadline; a closed corrected record keeps its actual saved interval. The timer strip, lane heading, sidebar, task table, activity list and inspector no longer imply active recording during recovery. Double-click and Enter cannot open a time editor while recovery is required.
+
+The banner names the affected activity and confirmed boundary. After its auto-stop deadline, it says Deadline reached, disables resuming and offers Discard gap & stop or I worked until the deadline. These invoke the existing audited Rust resolutions: discard ends at the heartbeat, confirmation clips at the deadline. The gap is never automatically classified as work, and the task stays open. The inspector explains that Auto-stop follows Agreed due rather than the resized planned finish. Persistence, schema 5 and exact normal background stops are unchanged.
