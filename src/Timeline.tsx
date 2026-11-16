@@ -1,4 +1,4 @@
-import { useRef, useState, type PointerEvent } from "react";
+import { useLayoutEffect, useRef, useState, type PointerEvent } from "react";
 import {
   ArrowUpRight,
   CalendarDays,
@@ -38,6 +38,7 @@ type Props = {
   editEvent?: (event: CalendarEvent) => void;
   schedule?: () => void;
   proposal?: Preview | null;
+  focusNow?: number;
 };
 export default function Timeline({
   snapshot,
@@ -51,8 +52,15 @@ export default function Timeline({
   selectedTaskId,
   schedule,
   proposal,
+  focusNow = 0,
 }: Props) {
   const { state, view_start: from, view_end: to } = snapshot;
+  const nowLine = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    // Focus once when opening today's view, never on clock ticks or refreshes.
+    // In Week, only today's column has a current-time marker.
+    nowLine.current?.scrollIntoView({ block: "center", inline: "nearest" });
+  }, [from, to, compact, focusNow]);
   const [editor, setEditor] = useState<Block | null>(null);
   const [liveSchedule, setLiveSchedule] = useState<Task | null>(null);
   const [breakEditor, setBreakEditor] = useState<{
@@ -537,6 +545,7 @@ export default function Timeline({
           </div>
           {Date.now() > from && Date.now() < to && (
             <div
+              ref={nowLine}
               className="now-line"
               style={{ top: ((Date.now() - from) / 3600000) * scale }}
             >

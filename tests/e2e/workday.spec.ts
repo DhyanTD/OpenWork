@@ -2950,3 +2950,72 @@ test("a missed deadline freezes gap displays and offers bounded review without i
       .length + 1,
   );
 });
+
+test("opening today reveals the current hour without pulling away from manual scrolling", async ({
+  page,
+}, testInfo) => {
+  const date = localDate(Date.now(), "Asia/Kolkata");
+  const response = await page.request.post("/__openwork", {
+    data: { kind: "snapshot", date } satisfies Request,
+  });
+  const initial: Reply = await response.json();
+  expect(initial.error).toBeNull();
+  const calendar = initial.snapshot!.state.meta.calendar;
+  const saved = await page.request.post("/__openwork", {
+    data: {
+      kind: "execute",
+      operation: randomUUID(),
+      expected: initial.snapshot!.state.meta.version,
+      action: {
+        kind: "save_calendar",
+        calendar: { ...calendar, accepted: true, timezone: "Asia/Kolkata" },
+      },
+    } satisfies Request,
+  });
+  expect(((await saved.json()) as Reply).error).toBeNull();
+  await page.clock.install({ time: new Date(`${date}T22:30:00+05:30`) });
+  await page.goto("/");
+  const content = page.locator(".workspace-content");
+  const marker = page.locator(".now-line");
+  const visibleNow = async () => {
+    await expect(marker).toContainText("22:30");
+    await expect(marker).toBeInViewport();
+    const bounds = (await content.boundingBox())!;
+    const line = (await marker.boundingBox())!;
+    expect(line.y).toBeGreaterThan(bounds.y + 80);
+    expect(line.y).toBeLessThan(bounds.y + bounds.height - 5);
+  };
+  await visibleNow();
+  await page.reload();
+  await visibleNow();
+  await page.screenshot({
+    path: testInfo.outputPath("open-work-open-at-current-hour.png"),
+  });
+  await content.evaluate((element) => {
+    element.scrollTop = 0;
+  });
+  const heartbeat = page.waitForResponse(
+    (response) =>
+      response.url().endsWith("/__openwork") &&
+      response.request().postDataJSON()?.kind === "heartbeat",
+  );
+  const refresh = page.waitForResponse(
+    (response) =>
+      response.url().endsWith("/__openwork") &&
+      response.request().postDataJSON()?.kind === "snapshot",
+  );
+  await page.clock.fastForward(16_000);
+  await Promise.all([heartbeat, refresh]);
+  expect(await content.evaluate((element) => element.scrollTop)).toBe(0);
+  await page.getByRole("button", { name: "Today", exact: true }).click();
+  await visibleNow();
+  await page.getByRole("button", { name: "Week", exact: true }).click();
+  await visibleNow();
+  await page.getByRole("button", { name: "Day", exact: true }).click();
+  await visibleNow();
+  await page.clock.setSystemTime(new Date(`${date}T00:15:00+05:30`));
+  await page.reload();
+  await expect(marker).toContainText("00:15");
+  await expect(marker).toBeInViewport();
+  await expect(page.locator(".time-axis > span")).toHaveCount(25);
+});

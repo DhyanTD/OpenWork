@@ -110,6 +110,7 @@ export default function App() {
   const [page, setPage] = useState<Page>("Day plan");
   const [date, setDate] = useState(localDate());
   const [view, setView] = useState<"day" | "week">("day");
+  const [focusNow, setFocusNow] = useState(0);
   const previousToday = useRef<string | null>(null);
   const [modal, setModal] = useState<Modal | null>(null);
   const [proposal, setProposal] = useState<Preview | null>(null);
@@ -486,6 +487,7 @@ export default function App() {
       run: () => {
         navigate("Day plan");
         setDate(localDate(now, timezone));
+        setFocusNow((value) => value + 1);
       },
     },
     { id: "settings", title: "Open settings", run: () => navigate("Settings") },
@@ -630,7 +632,10 @@ export default function App() {
               </button>
               <button
                 className="text-button"
-                onClick={() => setDate(localDate(now, timezone))}
+                onClick={() => {
+                  setDate(localDate(now, timezone));
+                  setFocusNow((value) => value + 1);
+                }}
               >
                 Today
               </button>
@@ -797,6 +802,7 @@ export default function App() {
                 {view === "day" ? (
                   <Timeline
                     snapshot={snapshot}
+                    focusNow={focusNow}
                     proposal={proposal}
                     editEvent={(event) => setModal({ kind: "event", event })}
                     propose={propose}
@@ -819,6 +825,7 @@ export default function App() {
                 ) : (
                   <Week
                     date={date}
+                    focusNow={focusNow}
                     proposal={proposal}
                     propose={propose}
                     notify={notify}
@@ -1098,8 +1105,10 @@ function Week({
   correct,
   selectedTaskId,
   proposal,
+  focusNow,
 }: {
   date: string;
+  focusNow: number;
   propose: (preview: Preview) => void;
   notify: (message: string) => void;
   task: (task: Task) => void;
@@ -1131,6 +1140,7 @@ function Week({
           {queries[i].data ? (
             <Timeline
               snapshot={queries[i].data!}
+              focusNow={focusNow}
               proposal={proposal}
               propose={propose}
               notify={notify}
