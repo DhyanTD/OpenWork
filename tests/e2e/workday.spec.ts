@@ -859,14 +859,14 @@ test("break chips and task duration changes are reviewed before saving", async (
     .getByRole("button", { name: "Review change", exact: true })
     .click();
   await expect(page.getByRole("dialog")).toContainText(
-    "Remaining effort for Continuous work: 1h 00m",
+    "Remaining effort for Continuous work: 30m",
   );
   await page
     .getByRole("button", { name: "Apply schedule", exact: true })
     .click();
   expect(
     (await get()).state.tasks.find((t) => t.id === task.id)!.estimate_seconds,
-  ).toBe(3600);
+  ).toBe(1800);
   await page
     .locator(".break-palette")
     .getByRole("button", { name: "Lunch 40m", exact: true })
@@ -1055,6 +1055,19 @@ test("started task and break ends resize with a live lower bound", async ({
     await expect(page.getByRole("dialog")).toHaveCount(0);
   };
   const actualTask = (await get()).state.segments;
+  const checkContinuations = async () => {
+    const blocks = (await get()).state.meta.plan
+      .filter((b) => b.task_id === task.id)
+      .sort((a, b) => a.start - b.start);
+    expect(blocks.every((b) => b.end - b.start >= 1000)).toBe(true);
+    // Other accepted work can require a real gap, but adjoining pieces of this
+    // unsplit task must be one card.
+    expect(
+      blocks.every(
+        (b, index) => index === 0 || blocks[index - 1].end < b.start,
+      ),
+    ).toBe(true);
+  };
   const grow = await dragEnd(
     block.getByRole("button", { name: "Resize Live resize work", exact: true }),
     35,
@@ -1063,6 +1076,7 @@ test("started task and break ends resize with a live lower bound", async ({
   if (grow.edit!.kind === "task_time")
     expect(grow.edit!.block.end).toBe(start + 5_400_000);
   await apply();
+  await checkContinuations();
   const shrink = await dragEnd(
     block.getByRole("button", { name: "Resize Live resize work", exact: true }),
     -200,
@@ -1073,6 +1087,7 @@ test("started task and break ends resize with a live lower bound", async ({
   expect(shrink.edit!.block.end).toBeLessThanOrEqual(shrink.anchor + 60_000);
   expect(shrink.edit!.block.start).toBe(shrink.edit!.original.start);
   await apply();
+  await checkContinuations();
   expect((await get()).state.segments).toEqual(actualTask);
 
   const liveHandle = page
@@ -1087,6 +1102,7 @@ test("started task and break ends resize with a live lower bound", async ({
   expect(liveEnd.edit.block.end).toBeGreaterThan(liveEnd.anchor + 29 * 60_000);
   expect(liveEnd.edit.block.end).toBeLessThan(liveEnd.anchor + 31 * 60_000);
   await apply();
+  await checkContinuations();
   expect((await get()).state.segments).toEqual(actualTask);
   const liveShorter = await dragEnd(liveHandle, -100);
   if (liveShorter.edit?.kind !== "task_time")
@@ -2380,4 +2396,209 @@ test("task due time and remaining effort stay linked without rewriting history b
   expect(manual.deadline).toBeNull();
   expect(manual.original_deadline).toBe(firstDue);
   expect(manual.estimate_seconds).toBe(2700);
+});
+
+test("repeated expansion and rescheduling keep continuous work in one card and preserve deliberate splits", async ({
+  page,
+}, testInfo) => {
+  await page.goto("/");
+  const date = localDate(Date.now() + 5 * 86_400_000, "UTC");
+  const request = async (body: Request): Promise<Reply> => {
+    const response = await page.request.post("/__openwork", { data: body });
+    const reply: Reply = await response.json();
+    expect(reply.error).toBeNull();
+    return reply;
+  };
+  const get = async () => (await request({ kind: "snapshot", date })).snapshot!;
+  const execute = async (
+    action: Extract<Request, { kind: "execute" }>["action"],
+  ) =>
+    request({
+      kind: "execute",
+      operation: randomUUID(),
+      expected: (await get()).state.meta.version,
+      action,
+    });
+  await execute({ kind: "stop" });
+  await execute({
+    kind: "save_calendar",
+    calendar: {
+      ...(await get()).state.meta.calendar,
+      accepted: true,
+      timezone: "UTC",
+      workdays: [1, 2, 3, 4, 5, 6, 7],
+      start_minute: 0,
+      end_minute: 1440,
+      break_start: 0,
+      break_end: 0,
+      holidays: [],
+    },
+  });
+  await execute({
+    kind: "create_project",
+    name: "Continuous cards",
+    color: "#648ed6",
+  });
+  const project = (await get()).state.projects.find(
+    (p) => p.name === "Continuous cards",
+  )!;
+  const start = Number(
+    (await request({ kind: "local_instant", value: `${date}T10:00` })).output,
+  );
+  for (const [title, minutes, offset] of [
+    ["Expand without fragments", 30, 0],
+    ["Reflow without fragments", 60, 60],
+  ] as const) {
+    await execute({
+      kind: "create_task",
+      project_id: project.id,
+      title,
+      estimate_seconds: minutes * 60,
+      deadline: null,
+      priority: "normal",
+      planned_start: start + offset * 60_000,
+    });
+  }
+  const tasks = (await get()).state.tasks;
+  const first = tasks.find((t) => t.title === "Expand without fragments")!;
+  const second = tasks.find((t) => t.title === "Reflow without fragments")!;
+  // Increasing effort leaves an underallocated reservation in this private
+  // fixture; resizing another task must not turn its remainder into extra cards.
+  await execute({
+    kind: "edit_task",
+    id: second.id,
+    title: second.title,
+    estimate_seconds: 5400,
+    low_seconds: null,
+    high_seconds: null,
+    deadline: null,
+    status: "open",
+    reason: "Additional remaining scope",
+  });
+  await page.reload();
+  await page.getByLabel("Timeline date", { exact: true }).fill(date);
+  const sidebar = page.getByRole("complementary", {
+    name: "Workspace navigation",
+    exact: true,
+  });
+  await sidebar
+    .getByLabel("Find a task", { exact: true })
+    .fill("without fragments");
+  const firstCard = page
+    .locator(".time-lane.planned")
+    .getByRole("button", { name: /^Expand without fragments, planned/ });
+  const secondCards = page
+    .locator(".time-lane.planned")
+    .getByRole("button", { name: /^Reflow without fragments, planned/ });
+  const apply = async () => {
+    await page
+      .getByRole("button", { name: "Apply schedule", exact: true })
+      .click();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+  };
+  for (const pixels of [17.5, 17.5]) {
+    const handle = firstCard.getByRole("button", {
+      name: "Resize Expand without fragments",
+      exact: true,
+    });
+    await handle.scrollIntoViewIfNeeded();
+    const rect = (await handle.boundingBox())!;
+    await page.mouse.move(rect.x + rect.width / 2, rect.y + rect.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(
+      rect.x + rect.width / 2,
+      rect.y + rect.height / 2 + pixels,
+      { steps: 6 },
+    );
+    await page.mouse.up();
+    await expect(page.getByRole("dialog")).toContainText(
+      "Result: 1 planned block.",
+    );
+    await apply();
+    await expect(firstCard).toHaveCount(1);
+    await expect(secondCards).toHaveCount(1);
+    expect(
+      (await get()).state.meta.plan.filter((b) => b.task_id === second.id),
+    ).toHaveLength(1);
+  }
+  const before = await get();
+  await sidebar
+    .getByRole("button", { name: second.title, exact: true })
+    .click();
+  const inspector = page.getByRole("complementary", {
+    name: "Task inspector",
+    exact: true,
+  });
+  await inspector
+    .getByRole("button", { name: "Schedule task", exact: true })
+    .click();
+  await page.getByLabel(/^Scheduled start ·/).fill(`${date}T13:00`);
+  await page
+    .getByRole("button", { name: "Preview schedule", exact: true })
+    .click();
+  await expect(
+    page.getByRole("heading", {
+      name: "Review your revised plan",
+      exact: true,
+    }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Close dialog", exact: true }).click();
+  expect((await get()).state.meta.plan).toEqual(before.state.meta.plan);
+  await inspector
+    .getByRole("button", { name: "Schedule task", exact: true })
+    .click();
+  await page.getByLabel(/^Scheduled start ·/).fill(`${date}T13:00`);
+  await page
+    .getByRole("button", { name: "Preview schedule", exact: true })
+    .click();
+  await apply();
+  await expect(secondCards).toHaveCount(1);
+  await expect(secondCards).toContainText("13:00–14:30");
+  await page.screenshot({
+    path: testInfo.outputPath("open-work-continuous-reschedule.png"),
+  });
+  await secondCards.press("Enter");
+  await page.getByLabel("Split into two blocks", { exact: true }).check();
+  await page
+    .getByRole("button", { name: "Review change", exact: true })
+    .click();
+  await expect(page.getByRole("dialog")).toContainText(
+    "You chose to split this task.",
+  );
+  await apply();
+  await expect(secondCards).toHaveCount(2);
+  await page
+    .getByRole("button", { name: "Review schedule", exact: true })
+    .click();
+  await apply();
+  await expect(firstCard).toHaveCount(1);
+  await expect(secondCards).toHaveCount(2);
+  await page.reload();
+  await page.getByLabel("Timeline date", { exact: true }).fill(date);
+  await expect(secondCards).toHaveCount(2);
+  const after = await get();
+  expect(after.state.segments).toEqual(before.state.segments);
+  expect(
+    after.state.tasks.find((t) => t.id === first.id)!.estimate_seconds,
+  ).toBe(1800);
+  expect(
+    after.state.tasks.find((t) => t.id === second.id)!.original_seconds,
+  ).toBe(3600);
+  // A genuinely short reservation is labelled honestly, not as zero minutes.
+  await execute({
+    kind: "create_task",
+    project_id: project.id,
+    title: "Short reservation",
+    estimate_seconds: 15,
+    deadline: null,
+    priority: "normal",
+    planned_start: start + 6 * 3_600_000,
+  });
+  await page.reload();
+  await page.getByLabel("Timeline date", { exact: true }).fill(date);
+  await expect(
+    page
+      .locator(".time-lane.planned")
+      .getByRole("button", { name: /^Short reservation, planned/ }),
+  ).toContainText("<1m");
 });

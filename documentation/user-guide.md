@@ -8,6 +8,8 @@ For example, Start at 17:20 with 60 remaining minutes proposes Due by 18:20. Pic
 
 Use **Review schedule**, inspect the revised finish times, then **Apply schedule**. Original deadlines and the first accepted plan stay available. Drag future blocks to move them, use the bottom handle to reserve more/less time, or press Enter to use date/time fields and split a block. Arrow keys move five minutes; Shift+arrow resizes. Review and apply every proposal. Resize changes reserved capacity by default. In the review, select **Also change remaining effort** when the extra or reduced time is a revised effort estimate.
 
+Continuous work stays in one planned card when more remaining time is allocated beside its reservation. Older adjacent automatic fragments are joined when you review and apply a schedule. Actual records are not combined. Real gaps, pinned boundaries and **Split into two blocks** keep separate parts. The review shows the resulting block count; a real reservation shorter than a minute reads **<1m**. If you shorten a reservation without reducing effort, the estimate may still need later time; the review explains this. Select **Also change remaining effort** to shorten the task itself.
+
 Fixed events reserve calendar space without logging work. Planning is bounded to a 90-day horizon and explains conflicts rather than inventing an achievable finish.
 
 ## Capture the real day

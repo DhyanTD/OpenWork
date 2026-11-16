@@ -37,3 +37,9 @@ The day workspace has Planned, Breaks and Actual lanes on one time axis. Coffee,
 ## Linked task timing (0.1.12)
 
 Due by and Remaining effort share one row in New/Edit task. Changing effort or Start at proposes a due time; picking Due by calculates remaining minutes from Start at. A passed/absent start uses the next whole minute. Rust performs timezone-aware elapsed-time calculation and rejects negative/oversized intervals and ambiguous/nonexistent local times. These draft requests do not save task, plan, actual or audit records. The latest edit wins if replies arrive out of order, and saving waits for successful calculation. Opening existing tasks does not recalculate them. Save revision commits both visible fields with a reason while retaining originals; Cancel preserves the saved task. A Standard task may clear its optional deadline.
+
+## Continuous task resizing and rescheduling (0.1.13)
+
+The planner joins adjacent generated continuations to their reservation. This also repairs existing adjoining fragments on reviewed Apply. It preserves intentional splits, pinned boundaries and real calendar gaps. Resize/move previews replace the edited task's automatic remainder instead of keeping it at the old location; deliberately moved future reservations are retained. Planner arithmetic keeps millisecond precision so repeated live reviews do not create fractional-second cards. Current category totals accumulate elapsed time before conversion to whole seconds; source segments and saved reports remain unchanged.
+
+Task-time review shows the resulting block count and explains when an unchanged effort estimate still requires time after a shortened reservation. Positive sub-minute reservations read <1m. Enter opens the editor without submitting it; Review change and Apply remain explicit actions. No schema migration is required.

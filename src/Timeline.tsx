@@ -322,7 +322,12 @@ export default function Timeline({
                   }}
                   onDoubleClick={() => setEditor(block)}
                   onKeyDown={(e) => {
-                    if (e.key === "Enter") setEditor(block);
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      setEditor(block);
+                      return;
+                    }
                     if (
                       ["ArrowUp", "ArrowDown"].includes(e.key) &&
                       !block.pinned
@@ -373,7 +378,9 @@ export default function Timeline({
                   <span className="block-time">
                     {clock(start, state.meta.calendar.timezone)}–
                     {clock(end, state.meta.calendar.timezone)} ·{" "}
-                    {duration((end - start) / 1000)}
+                    {end > start && end - start < 60_000
+                      ? "<1m"
+                      : duration((end - start) / 1000)}
                   </span>
                   {!block.pinned && (
                     <button
@@ -756,6 +763,15 @@ export function ScheduleReview({
 }) {
   const [extend, setExtend] = useState<string[]>([]);
   const [updating, setUpdating] = useState(false);
+  const editedTask = preview.edit?.kind === "task_time" ? preview.edit : null;
+  const editedBlocks = editedTask
+    ? preview.blocks.filter(
+        (block) => block.task_id === editedTask.block.task_id,
+      )
+    : [];
+  const plannedEnd = editedBlocks.length
+    ? Math.max(...editedBlocks.map((block) => block.end))
+    : null;
   const recheck = async (edit: TimelineEdit) => {
     setUpdating(true);
     try {
@@ -860,12 +876,29 @@ export function ScheduleReview({
         {preview.edit?.kind === "task_time" && (
           <section className="break-review">
             <p>
-              Reserved end:{" "}
+              Requested end:{" "}
               {clock(
                 preview.edit.block.end,
                 snapshot.state.meta.calendar.timezone,
               )}
             </p>
+            <p className="hint">
+              Result: {editedBlocks.length} planned{" "}
+              {editedBlocks.length === 1 ? "block" : "blocks"}.
+              {editedBlocks.length > 1 &&
+                (preview.edit.split
+                  ? " You chose to split this task."
+                  : " Separate parts keep explicit boundaries or gaps in available time.")}
+            </p>
+            {plannedEnd != null &&
+              plannedEnd > preview.edit.block.end + 1000 &&
+              !preview.edit.revise_estimate && (
+                <p className="hint">
+                  The unchanged remaining estimate still needs time beyond this
+                  end. To shorten the task itself, also change remaining effort
+                  below.
+                </p>
+              )}
             <label className="checkbox">
               <input
                 type="checkbox"
