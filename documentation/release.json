@@ -1,23 +1,24 @@
 {
   "product": "Open Work",
-  "version": "0.1.7",
-  "qualification": "Opt-in deadline timers, background worker and schema upgrade verified; full release qualification remains incomplete",
+  "version": "0.1.8",
+  "qualification": "Date-based sidebar, Settled grouping and isolated packaged startup verified; full release qualification remains incomplete",
   "platform": "CachyOS/Hyprland x86_64",
-  "artifact": "src-tauri/target/release/bundle/appimage/Open Work_0.1.7_amd64.AppImage",
+  "artifact": "src-tauri/target/release/bundle/appimage/Open Work_0.1.8_amd64.AppImage",
   "bytes": 117692920,
-  "sha256": "4287599b1fa82f50baecfcf01d75170430152879ee7db857ef5c5592c8b3473e",
-  "application_source_commit": "d5e7cdb74f6ad07b6f65cf188683f342ef65fc38",
-  "recorded_at": "2026-10-31T14:21:18.147353+00:00",
+  "sha256": "3ceccb669cae64667f068271b5040a4ae96bcddd8f0cc0b02544772279ccf132",
+  "application_source_commit": "41919ea625ede661d8ed96a72953edc88b46ca01",
+  "recorded_at": "2026-11-16T09:29:30Z",
   "browser_workflow_verified": true,
   "checks": {
-    "frontend_unit_tests": 10,
+    "frontend_unit_tests": 13,
     "core_scenarios": 29,
     "planned_break_and_migration_scenarios": 10,
     "fake_ozt_scenarios": 3,
     "browser_workflows": 5,
-    "browser_workflows_seconds_including_startup": 55.4,
+    "browser_workflows_seconds_including_startup": 31.9,
     "release_volume_budget_passed": true,
-    "deadline_worker_migration_scenarios": 8
+    "deadline_worker_migration_scenarios": 8,
+    "sidebar_visual_fixture_verified": true
   },
   "native_startup_smoke": {
     "running": true,
