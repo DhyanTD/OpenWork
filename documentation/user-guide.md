@@ -107,7 +107,7 @@ In **New task** or **Edit task**, choose **Task type → Auto-stop at deadline**
 
 Changing the agreed due time changes the cutoff. Extending a planned block or changing a forecast alone does not change it. After the deadline, extend Due by or switch back to **Standard task · manual stop** before starting again. If another activity interrupts the task, that activity continues normally; finishing it cannot automatically restart the expired task.
 
-The desktop worker checks deadlines even when the window is hidden. It records the exact cutoff when the check runs and writes an audit entry. A fully quit app cannot run its worker; restart, sleep or clock gaps still require review. Confirming work through a gap closes an expired auto-stop task at its deadline; stopping at the heartbeat or leaving the gap never resumes an expired task or invents work after the cutoff. The day timeline expands to show recorded work outside normal hours.
+The desktop worker checks deadlines even when the window is hidden. It records the exact cutoff when the check runs and writes an audit entry. A fully quit app cannot run its worker; restart, sleep or clock gaps still require review. Confirming work through a gap closes an expired auto-stop task at its deadline; stopping at the heartbeat or leaving the gap never resumes an expired task or invents work after the cutoff. The full-day timeline includes recorded work outside normal hours.
 
 ## Start tracking automatically
 
