@@ -325,10 +325,11 @@ fn keeping_break_time_extends_finish_and_deadline_only_with_explicit_selection()
                 .meta
                 .plan
                 .iter()
-                .map(|b| b.end - b.start)
+                .map(|b| b.end - b.start.max(at(11, 10)))
                 .sum::<i64>(),
             50 * 60_000
         );
+        assert_eq!(store.state.meta.plan[0].start, at(11, 0));
         let audit = store
             .state
             .audit

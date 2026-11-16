@@ -81,6 +81,11 @@ fn repeated_live_reviews_do_not_create_subsecond_continuation_cards() {
             "a fractional second must not create another card"
         );
         assert_eq!(preview.blocks[0].end, at(12, 0));
+        assert_eq!(
+            preview.blocks[0].start,
+            at(11, 0),
+            "review must retain the visible start of an ongoing reservation"
+        );
         assert_eq!(preview.forecasts[0].finish, Some(at(12, 0)));
         apply(
             &mut store,

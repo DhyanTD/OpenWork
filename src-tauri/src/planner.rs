@@ -357,6 +357,7 @@ fn schedule(
         }
     }
     let mut blocks = vec![];
+    let mut retained_starts = std::collections::HashMap::new();
     let mut earliest: std::collections::HashMap<String, i64> = std::collections::HashMap::new();
     let busy_end = interruption_end(state, anchor);
     let original_count = placements.len();
@@ -415,6 +416,9 @@ fn schedule(
             }
             part.start = start;
             part.end = end;
+            if start == anchor && original.start < anchor {
+                retained_starts.insert(part.task_id.clone(), original.start);
+            }
             if derived {
                 // Automatic displacement keeps an automatic identity at its
                 // new boundary. Deliberately moved legacy placements stay put.
@@ -586,7 +590,18 @@ fn schedule(
         });
     }
     let original_count = blocks.len();
-    let blocks = coalesce_continuations(blocks);
+    let mut blocks = coalesce_continuations(blocks);
+    // Capacity and effort above use only future time. Keep the accepted past
+    // prefix in the displayed/stored reservation so reviewing a running task
+    // does not move its start to now or visually shrink the card.
+    for block in &mut blocks {
+        if block.start == anchor {
+            if let Some(start) = retained_starts.get(&block.task_id) {
+                block.start = *start;
+            }
+        }
+    }
+    blocks.sort_by_key(|block| block.start);
     if joined_placements || blocks.len() < original_count {
         warnings.push("Adjacent continuation pieces are joined into one planned block; recorded work is unchanged".into());
     }
