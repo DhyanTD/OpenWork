@@ -10,6 +10,8 @@ export function SidebarDisclosure({
   action,
   children,
   className = "",
+  expanded: controlledExpanded,
+  onExpandedChange,
 }: {
   label: string;
   preference: string;
@@ -19,6 +21,8 @@ export function SidebarDisclosure({
   action?: ReactNode;
   children: ReactNode;
   className?: string;
+  expanded?: boolean;
+  onExpandedChange?: (expanded: boolean) => void;
 }) {
   const id = useId();
   const storageKey = `open-work.ui.sidebar.${preference}`;
@@ -34,18 +38,21 @@ export function SidebarDisclosure({
   });
   // Search reveals matches without changing the saved browsing preferences.
   const [searchState, setSearchState] = useState({ query: "", expanded: true });
-  const open = search
-    ? searchState.query === search
-      ? searchState.expanded
-      : true
-    : expanded;
+  const open =
+    controlledExpanded ??
+    (search
+      ? searchState.query === search
+        ? searchState.expanded
+        : true
+      : expanded);
   useEffect(() => {
+    if (controlledExpanded !== undefined) return;
     try {
       localStorage.setItem(storageKey, JSON.stringify(expanded));
     } catch {
       /* Disclosure controls still work when local storage is unavailable. */
     }
-  }, [storageKey, expanded]);
+  }, [storageKey, expanded, controlledExpanded]);
 
   return (
     <div className={`sidebar-disclosure ${className}`}>
@@ -56,9 +63,11 @@ export function SidebarDisclosure({
           aria-expanded={open}
           aria-controls={id}
           onClick={() =>
-            search
-              ? setSearchState({ query: search, expanded: !open })
-              : setExpanded(!open)
+            onExpandedChange
+              ? onExpandedChange(!open)
+              : search
+                ? setSearchState({ query: search, expanded: !open })
+                : setExpanded(!open)
           }
         >
           <ChevronRight

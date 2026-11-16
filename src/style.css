@@ -298,8 +298,7 @@ textarea {
 .sidebar-date-group {
   margin: 2px 0 5px;
 }
-.sidebar-date-heading,
-.settled-section h2 {
+.sidebar-date-heading {
   display: flex;
   align-items: center;
   gap: 5px;
@@ -318,23 +317,49 @@ textarea {
   height: 1px;
   background: var(--line);
 }
-.sidebar-date-heading small,
-.settled-section h2 small {
+.sidebar-date-heading small {
   margin-left: auto;
   font-size: 10px;
   font-weight: 400;
 }
 .settled-section {
-  margin: 12px 0 8px;
-  padding-top: 7px;
+  margin: 0;
+  padding: 4px 0;
   border-top: 1px solid var(--line);
 }
-.settled-section h2 {
-  margin: 0 6px 2px;
-  color: var(--text);
-  font-size: 11px;
+.sidebar-history {
+  display: flex;
+  flex-direction: column;
+  flex: 0 1 auto;
+  min-height: 0;
+  max-height: 50%;
+  overflow: hidden;
 }
-.settled-section > p {
+.sidebar-history > .settled-section {
+  display: flex;
+  flex-direction: column;
+  flex: 0 1 auto;
+  min-height: 39px;
+}
+.history-disclosure {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.history-disclosure > .sidebar-disclosure-header {
+  flex-shrink: 0;
+}
+.history-disclosure > .sidebar-disclosure-content {
+  min-height: 0;
+  overflow: auto;
+  scrollbar-width: thin;
+}
+.history-disclosure > .sidebar-disclosure-header .sidebar-disclosure-toggle {
+  font-size: 11px;
+  font-weight: 600;
+  min-height: 30px;
+}
+.history-disclosure > .sidebar-disclosure-content > p {
   margin: 0 6px 6px;
   color: var(--muted);
   font-size: 10px;
@@ -468,7 +493,10 @@ textarea {
 .danger-text {
   color: var(--red);
 }
-.unsettled-section h2 {
+.unsettled-section
+  > .history-disclosure
+  > .sidebar-disclosure-header
+  .sidebar-disclosure-toggle {
   color: var(--orange);
 }
 .sidebar-utilities {

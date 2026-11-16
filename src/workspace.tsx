@@ -1,4 +1,10 @@
-import { useRef, type KeyboardEvent, type PointerEvent } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type PointerEvent,
+} from "react";
 import {
   CalendarDays,
   CalendarPlus,
@@ -338,6 +344,60 @@ export function Sidebar({
     )
     .slice(0, 100);
   const groups = sidebarTaskGroups(snapshot, matching, date);
+  const query = filter.trim();
+  const projectIds = state.projects.filter((p) => !p.archived).map((p) => p.id);
+  const activeTasks = [
+    ...groups.scheduled.flatMap((g) => g.tasks),
+    ...groups.unscheduled,
+  ];
+  const unsettledTasks = [
+    ...groups.unsettledScheduled,
+    ...groups.unsettledUnscheduled,
+  ].flatMap((g) => g.tasks);
+  const projectKeys = [
+    ...projectIds
+      .filter((id) => !query || activeTasks.some((t) => t.project_id === id))
+      .map((id) => `active.${id}`),
+    ...projectIds
+      .filter((id) => unsettledTasks.some((t) => t.project_id === id))
+      .map((id) => `unsettled.${id}`),
+    ...projectIds
+      .filter((id) => groups.settled.some((t) => t.project_id === id))
+      .map((id) => `settled.${id}`),
+  ];
+  const [expandedProject, setExpandedProject] = useState<
+    string | null | undefined
+  >(() => {
+    try {
+      const saved = localStorage.getItem("open-work.ui.sidebar.open-project");
+      const value: unknown = saved === null ? undefined : JSON.parse(saved);
+      return value === null || typeof value === "string" ? value : undefined;
+    } catch {
+      return undefined;
+    }
+  });
+  const [searchProject, setSearchProject] = useState<{
+    query: string;
+    project: string | null;
+  }>({ query: "", project: null });
+  const browsingProject =
+    expandedProject === undefined ? (projectKeys[0] ?? null) : expandedProject;
+  const openProject = query
+    ? searchProject.query === query
+      ? searchProject.project
+      : (projectKeys[0] ?? null)
+    : browsingProject;
+  useEffect(() => {
+    if (expandedProject === undefined) return;
+    try {
+      localStorage.setItem(
+        "open-work.ui.sidebar.open-project",
+        JSON.stringify(expandedProject),
+      );
+    } catch {
+      /* Project toggles still work without local storage. */
+    }
+  }, [expandedProject]);
   const taskRow = (task: Task) => (
     <SidebarTask
       key={task.id}
@@ -395,7 +455,16 @@ export function Sidebar({
         <SidebarDisclosure
           label={`${item.name} project`}
           preference={preference}
-          search={filter.trim()}
+          search={query}
+          expanded={openProject === preference}
+          onExpandedChange={(expanded) =>
+            query
+              ? setSearchProject({
+                  query,
+                  project: expanded ? preference : null,
+                })
+              : setExpandedProject(expanded ? preference : null)
+          }
           className={`project-disclosure ${projectFilter === item.id ? "selected" : ""}`}
           title={
             <>
@@ -453,35 +522,34 @@ export function Sidebar({
               <p className="sidebar-empty">No scheduled tasks</p>
             )}
           </SidebarDisclosure>
-          <SidebarDisclosure
-            label="Unscheduled"
-            preference={`${preference}.unscheduled`}
-            defaultOpen={false}
-            search={filter.trim()}
-            className="task-section-disclosure"
-            title={
-              <>
-                <CalendarPlus size={12} />
-                <span>Unscheduled</span>
-                <small>{unscheduledCount}</small>
-              </>
-            }
-          >
-            {unscheduled.map(taskRow)}
-            {unscheduledDates.map((group) => (
-              <div className="sidebar-date-group" key={group.date}>
-                <h3 className="sidebar-date-heading">
-                  <span>{sidebarDateLabel(group.date, "")}</span>
-                  <i aria-hidden="true" />
-                  <small>{group.tasks.length}</small>
-                </h3>
-                {group.tasks.map(taskRow)}
-              </div>
-            ))}
-            {unscheduledCount === 0 && (
-              <p className="sidebar-empty">No unscheduled tasks</p>
-            )}
-          </SidebarDisclosure>
+          {unscheduledCount > 0 && (
+            <SidebarDisclosure
+              label="Unscheduled"
+              preference={`${preference}.unscheduled`}
+              defaultOpen={false}
+              search={filter.trim()}
+              className="task-section-disclosure"
+              title={
+                <>
+                  <CalendarPlus size={12} />
+                  <span>Unscheduled</span>
+                  <small>{unscheduledCount}</small>
+                </>
+              }
+            >
+              {unscheduled.map(taskRow)}
+              {unscheduledDates.map((group) => (
+                <div className="sidebar-date-group" key={group.date}>
+                  <h3 className="sidebar-date-heading">
+                    <span>{sidebarDateLabel(group.date, "")}</span>
+                    <i aria-hidden="true" />
+                    <small>{group.tasks.length}</small>
+                  </h3>
+                  {group.tasks.map(taskRow)}
+                </div>
+              ))}
+            </SidebarDisclosure>
+          )}
         </SidebarDisclosure>
       </section>
     );
@@ -558,56 +626,6 @@ export function Sidebar({
         {state.projects
           .filter((p) => !p.archived)
           .map((p) => projectSection(p, groups.scheduled, groups.unscheduled))}
-        {(groups.unsettledScheduled.length > 0 ||
-          groups.unsettledUnscheduled.length > 0) && (
-          <section
-            className="settled-section unsettled-section"
-            aria-label="Unsettled tasks"
-          >
-            <h2>
-              <History size={14} />
-              <span>Unsettled</span>
-              <small>
-                {[
-                  ...groups.unsettledScheduled,
-                  ...groups.unsettledUnscheduled,
-                ].reduce((sum, group) => sum + group.tasks.length, 0)}
-              </small>
-            </h2>
-            <p>Unfinished work from earlier dates.</p>
-            {state.projects
-              .filter((p) => !p.archived)
-              .map((p) =>
-                projectSection(
-                  p,
-                  groups.unsettledScheduled,
-                  [],
-                  "unsettled",
-                  groups.unsettledUnscheduled,
-                ),
-              )}
-          </section>
-        )}
-        {groups.settled.length > 0 && (
-          <section className="settled-section" aria-label="Settled tasks">
-            <h2>
-              <History size={14} />
-              <span>Settled</span>
-              <small>{groups.settled.length}</small>
-            </h2>
-            <p>Completed tasks.</p>
-            {state.projects
-              .filter((project) => !project.archived)
-              .map((project) =>
-                projectSection(
-                  project,
-                  groups.settledScheduled,
-                  groups.settledUnscheduled,
-                  "settled",
-                ),
-              )}
-          </section>
-        )}
         {state.projects.length === 0 && (
           <button className="text-button" onClick={createProject}>
             <Plus size={14} />
@@ -621,6 +639,78 @@ export function Sidebar({
           <button className="example-button" onClick={demo}>
             Explore an example day
           </button>
+        )}
+      </div>
+      <div className="sidebar-history">
+        {(groups.unsettledScheduled.length > 0 ||
+          groups.unsettledUnscheduled.length > 0) && (
+          <section
+            className="settled-section unsettled-section"
+            aria-label="Unsettled tasks"
+          >
+            <SidebarDisclosure
+              label="Unsettled"
+              preference="history.unsettled"
+              defaultOpen={false}
+              search={query}
+              className="history-disclosure"
+              title={
+                <>
+                  <History size={14} />
+                  <span>Unsettled</span>
+                  <small>
+                    {[
+                      ...groups.unsettledScheduled,
+                      ...groups.unsettledUnscheduled,
+                    ].reduce((sum, group) => sum + group.tasks.length, 0)}
+                  </small>
+                </>
+              }
+            >
+              <p>Unfinished work from earlier dates.</p>
+              {state.projects
+                .filter((p) => !p.archived)
+                .map((p) =>
+                  projectSection(
+                    p,
+                    groups.unsettledScheduled,
+                    [],
+                    "unsettled",
+                    groups.unsettledUnscheduled,
+                  ),
+                )}
+            </SidebarDisclosure>
+          </section>
+        )}
+        {groups.settled.length > 0 && (
+          <section className="settled-section" aria-label="Settled tasks">
+            <SidebarDisclosure
+              label="Settled"
+              preference="history.settled"
+              defaultOpen={false}
+              search={query}
+              className="history-disclosure"
+              title={
+                <>
+                  <History size={14} />
+                  <span>Settled</span>
+                  <small>{groups.settled.length}</small>
+                </>
+              }
+            >
+              <p>Completed tasks.</p>
+              {state.projects
+                .filter((project) => !project.archived)
+                .map((project) =>
+                  projectSection(
+                    project,
+                    groups.settledScheduled,
+                    groups.settledUnscheduled,
+                    "settled",
+                  ),
+                )}
+            </SidebarDisclosure>
+          </section>
         )}
       </div>
       <nav className="sidebar-utilities" aria-label="Workspace tools">
