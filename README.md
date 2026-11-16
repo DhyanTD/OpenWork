@@ -83,3 +83,7 @@ The sidebar groups each project's tasks by their first scheduled date on or afte
 ## Collapsible projects and task sections (0.1.9)
 
 Click a project name or chevron to expand or collapse it. Each project has **Scheduled**, open by default with date dividers, and **Unscheduled**, initially collapsed. Settled has the same structure, with scheduled dates ordered most recent first. Each project's collapse choices are remembered separately in active work and Settled. Search reveals matching tasks in collapsed groups. The list icon beside a project opens its task table.
+
+## Linked due time and effort (0.1.12)
+
+In New/Edit task, Due by and Remaining effort sit together. Changing either updates the other from Start at; changing Start at recalculates Due by. Passed/unscheduled starts use the next whole minute. New tasks propose a due time immediately and keep Auto-start/Auto-stop defaults. Existing tasks retain their values until a timing edit; saving confirms the displayed pair and preserves original commitment history. Calendar availability and forecast finish remain separate. See [the guide](documentation/user-guide.md#plan-a-day).
