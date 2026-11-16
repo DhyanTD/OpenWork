@@ -22,7 +22,7 @@ pub fn reserve(state: &mut Workspace, task_id: &str, requested: i64, at: i64) ->
             "Choose today or a future start within 90 days",
         ));
     }
-    let mut need = planner::remaining(task, &state.segments, at) * 1000;
+    let mut need = planner::remaining_millis(task, &state.segments, at);
     if need == 0 {
         return Ok(());
     }

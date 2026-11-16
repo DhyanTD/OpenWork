@@ -159,9 +159,26 @@ pub fn preview(state: &Workspace, at: i64, edit: &TimelineEdit) -> AppResult<Pre
                 task.version += 1;
                 task_changes.push(task.clone());
             }
-            placements.retain(|b| b.id != original.id);
+            // Recompute this task's derived remainder after the edit. Keeping
+            // it as another manual reservation can overlap the extended block
+            // or leave a tail at the old location after a move.
+            placements.retain(|b| {
+                b.id != original.id
+                    && !(b.task_id == block.task_id
+                        && !b.pinned
+                        && planner::continuation(b)
+                        // Older builds kept the generated ID after a deliberate
+                        // move. A future placement at a different start is kept.
+                        && (planner::continuation_start(b) == Some(b.start) || b.start <= at)
+                        && b.end > at)
+            });
             let mut changed = block.clone();
             changed.manual = true;
+            if planner::continuation(&changed) && changed.start != original.start {
+                // A deliberate move is now an explicit placement, not a
+                // derived tail that another task-time edit may discard.
+                changed.id = id();
+            }
             if *split {
                 let middle = changed.start + (changed.end - changed.start) / 2;
                 let mut second = changed.clone();

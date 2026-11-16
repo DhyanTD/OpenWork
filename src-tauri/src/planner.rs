@@ -112,6 +112,9 @@ fn working_millis(calendar: &Calendar, a: i64, b: i64) -> i64 {
         .sum()
 }
 pub fn remaining(task: &Task, segments: &[std::sync::Arc<Segment>], at: i64) -> i64 {
+    (remaining_millis(task, segments, at) + 999) / 1000
+}
+pub fn remaining_millis(task: &Task, segments: &[std::sync::Arc<Segment>], at: i64) -> i64 {
     let spent = segments
         .iter()
         .filter(|s| {
@@ -121,9 +124,49 @@ pub fn remaining(task: &Task, segments: &[std::sync::Arc<Segment>], at: i64) -> 
                 && s.activity.category != "recovery"
                 && s.activity.category != "break"
         })
-        .map(|s| ((s.end.unwrap_or(at).min(at) - s.start.max(task.estimate_at)).max(0)) / 1000)
+        .map(|s| (s.end.unwrap_or(at).min(at) - s.start.max(task.estimate_at)).max(0))
         .sum::<i64>();
-    (task.estimate_seconds - spent).max(0)
+    (task.estimate_seconds * 1000 - spent).max(0)
+}
+
+// Existing automatic remainder IDs are task-id + start-instant, optionally
+// followed by a break-part suffix. Explicit reservations/splits use fresh UUIDs.
+// Recognise old continuations too, so a reviewed plan repairs saved fragments
+// without changing the schema, actual records or historical plan snapshots.
+pub(crate) fn continuation(block: &Block) -> bool {
+    continuation_start(block).is_some()
+}
+pub(crate) fn continuation_start(block: &Block) -> Option<i64> {
+    block
+        .id
+        .strip_prefix(&format!("{}-", block.task_id))
+        .and_then(|suffix| suffix.split("-part-").next()?.parse().ok())
+}
+fn coalesce_continuations(mut blocks: Vec<Block>) -> Vec<Block> {
+    blocks.sort_by(|a, b| (&a.task_id, a.start, &a.id).cmp(&(&b.task_id, b.start, &b.id)));
+    let mut joined: Vec<Block> = Vec::with_capacity(blocks.len());
+    for block in blocks {
+        if let Some(previous) = joined.last_mut() {
+            if previous.task_id == block.task_id
+                && previous.end == block.start
+                && previous.end > previous.start
+                && block.end > block.start
+                && !previous.pinned
+                && !block.pinned
+                && previous.manual == block.manual
+                && (continuation(previous) || continuation(&block))
+            {
+                if continuation(previous) && !continuation(&block) {
+                    previous.id = block.id;
+                }
+                previous.end = block.end;
+                continue;
+            }
+        }
+        joined.push(block);
+    }
+    joined.sort_by_key(|block| block.start);
+    joined
 }
 pub(crate) fn subtract(windows: Vec<(i64, i64)>, occupied: &[(i64, i64)]) -> Vec<(i64, i64)> {
     let mut free = windows;
@@ -193,7 +236,7 @@ pub fn schedule_task(state: &Workspace, at: i64, task_id: &str, start: i64) -> A
             "Choose a future start within the 90-day planning horizon",
         ));
     }
-    let mut need = remaining(task, &state.segments, at) * 1000;
+    let mut need = remaining_millis(task, &state.segments, at);
     if need == 0 {
         return Err(AppError::new(
             "validation",
@@ -316,6 +359,9 @@ fn schedule(
     let mut blocks = vec![];
     let mut earliest: std::collections::HashMap<String, i64> = std::collections::HashMap::new();
     let busy_end = interruption_end(state, anchor);
+    let original_count = placements.len();
+    let placements = coalesce_continuations(placements.to_vec());
+    let joined_placements = placements.len() < original_count;
     for original in placements.iter().filter(|b| {
         b.end > anchor
             && state
@@ -324,6 +370,8 @@ fn schedule(
                 .any(|t| t.id == b.task_id && t.plannable())
     }) {
         let mut block = original.clone();
+        let derived = continuation_start(original)
+            .is_some_and(|start| start == original.start || original.start <= anchor);
         block.start = block.start.max(anchor);
         if !block.pinned && block.start < busy_end {
             let duration = block.end - block.start;
@@ -367,6 +415,11 @@ fn schedule(
             }
             part.start = start;
             part.end = end;
+            if derived {
+                // Automatic displacement keeps an automatic identity at its
+                // new boundary. Deliberately moved legacy placements stay put.
+                part.id = format!("{}-{start}", part.task_id);
+            }
             occupied.push((start, end));
             blocks.push(part);
         }
@@ -428,8 +481,7 @@ fn schedule(
             *spent.entry(task.id.as_str()).or_default() +=
                 (segment.end.unwrap_or(evaluation).min(evaluation)
                     - segment.start.max(task.estimate_at))
-                .max(0)
-                    / 1000;
+                .max(0);
         }
     }
     let baseline_map: std::collections::HashMap<_, _> = state
@@ -439,15 +491,17 @@ fn schedule(
         .map(|f| (f.task_id.as_str(), f.finish))
         .collect();
     for task in tasks {
-        let left =
-            (task.estimate_seconds - spent.get(task.id.as_str()).copied().unwrap_or(0)).max(0);
+        let left_millis = (task.estimate_seconds * 1000
+            - spent.get(task.id.as_str()).copied().unwrap_or(0))
+        .max(0);
+        let left = (left_millis + 999) / 1000;
         let mut task_blocks: Vec<Block> = reservations
             .get(task.id.as_str())
             .cloned()
             .unwrap_or_default();
         let reserved: i64 = task_blocks.iter().map(|b| b.end - b.start).sum();
-        let mut need = (left * 1000 - reserved).max(0);
-        if reserved > left * 1000 {
+        let mut need = (left_millis - reserved).max(0);
+        if reserved > left_millis {
             warnings.push(format!(
                 "{} has more reserved time than its remaining estimate",
                 task.title
@@ -486,7 +540,7 @@ fn schedule(
         let finish = if need > 0 || left == 0 {
             None
         } else {
-            let mut effort = left * 1000;
+            let mut effort = left_millis;
             let mut finish = None;
             task_blocks.sort_by_key(|b| b.start);
             for block in task_blocks {
@@ -531,7 +585,11 @@ fn schedule(
                 .unwrap_or(0),
         });
     }
-    blocks.sort_by_key(|b| b.start);
+    let original_count = blocks.len();
+    let blocks = coalesce_continuations(blocks);
+    if joined_placements || blocks.len() < original_count {
+        warnings.push("Adjacent continuation pieces are joined into one planned block; recorded work is unchanged".into());
+    }
     Ok(Preview {
         version: state.meta.version,
         anchor,

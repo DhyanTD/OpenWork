@@ -21,13 +21,14 @@ pub fn report(state: &Workspace, date: &str, at: i64) -> AppResult<Report> {
                 cutoff
             })
             .min(cutoff);
-        let seconds = ((finish - s.start.max(start)) / 1000).max(0);
+        let millis = (finish - s.start.max(start)).max(0);
+        let seconds = millis / 1000;
         let category = if s.end.is_none() {
             "running (provisional)".into()
         } else {
             s.activity.category.clone()
         };
-        *totals.entry(category).or_default() += seconds;
+        *totals.entry(category).or_default() += millis;
         let time = Utc
             .timestamp_millis_opt(s.start.max(start))
             .single()
@@ -53,7 +54,10 @@ pub fn report(state: &Workspace, date: &str, at: i64) -> AppResult<Report> {
     }
     let totals: Vec<Total> = totals
         .into_iter()
-        .map(|(category, seconds)| Total { category, seconds })
+        .map(|(category, millis)| Total {
+            category,
+            seconds: millis / 1000,
+        })
         .collect();
     let mut text = format!(
         "# Work report · {date}\n\nTimezone: {}. Actual work through {}.\n\n## Time recorded\n",
