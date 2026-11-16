@@ -1393,6 +1393,9 @@ test("auto-stop task type stops at its agreed deadline and can switch back to ma
     .getByLabel("Remaining effort · minutes", { exact: true })
     .fill("1");
   await page.getByLabel("Task type", { exact: true }).selectOption("deadline");
+  await expect(
+    page.getByLabel("Auto-start timer", { exact: true }),
+  ).toBeChecked();
   const dueInput = page.getByLabel(/Due by \(required\)/);
   await expect(dueInput).toHaveAttribute("required", "");
   const future = new Date(Date.now() + 2 * 86_400_000)
@@ -1807,6 +1810,9 @@ test("new tasks reserve their start automatically and sidebar menus preserve wor
       .getByLabel("Start at · UTC", { exact: true })
       .fill(localInput(chosenStart, "UTC"));
     await page
+      .getByLabel(/Due by \(required\)/)
+      .fill(localInput(chosenStart + 3_600_000, "UTC"));
+    await page
       .getByRole("button", { name: "Create task", exact: true })
       .click();
     await expect(page.getByRole("dialog")).toHaveCount(0);
@@ -1956,4 +1962,188 @@ test("new tasks reserve their start automatically and sidebar menus preserve wor
   await page.screenshot({
     path: testInfo.outputPath("open-work-unsettled.png"),
   });
+});
+
+test("new-task defaults auto-start tracking and retain an explicit manual choice", async ({
+  page,
+}, testInfo) => {
+  await page.goto("/");
+  let date = localDate(Date.now(), "UTC");
+  const request = async (body: Request): Promise<Reply> => {
+    const response = await page.request.post("/__openwork", { data: body });
+    const reply: Reply = await response.json();
+    expect(reply.error).toBeNull();
+    return reply;
+  };
+  const get = async () => (await request({ kind: "snapshot", date })).snapshot!;
+  const execute = async (
+    action: Extract<Request, { kind: "execute" }>["action"],
+  ) =>
+    request({
+      kind: "execute",
+      operation: randomUUID(),
+      expected: (await get()).state.meta.version,
+      action,
+    });
+  await execute({ kind: "stop" });
+  // Clear reservations in this private test workspace, never the native profile.
+  for (const task of (await get()).state.tasks.filter(
+    (t) => !t.deleted_at && t.status !== "done",
+  )) {
+    await execute({
+      kind: "update_task",
+      id: task.id,
+      status: "done",
+      reason: "Close earlier browser fixture",
+    });
+  }
+  for (const event of (await get()).state.events.filter((e) => !e.archived)) {
+    await execute({
+      kind: "save_event",
+      ...event,
+      archived: true,
+      reason: "Release fixture event",
+    });
+  }
+  for (const entry of (await get()).state.breaks.filter((b) => !b.archived)) {
+    const edit = {
+      kind: "break",
+      entry: { ...entry, archived: true },
+    } as const;
+    const preview = (await request({ kind: "preview_timeline", edit }))
+      .preview!;
+    await execute({
+      kind: "apply_timeline",
+      edit,
+      anchor: preview.anchor,
+      extend_deadlines: [],
+      reason: "Release fixture break",
+    });
+  }
+  await execute({
+    kind: "save_calendar",
+    calendar: {
+      ...(await get()).state.meta.calendar,
+      timezone: "UTC",
+      workdays: [1, 2, 3, 4, 5, 6, 7],
+      start_minute: 0,
+      end_minute: 1440,
+      break_start: 0,
+      break_end: 0,
+      holidays: [],
+    },
+  });
+  if (!(await get()).state.projects.length)
+    await execute({
+      kind: "create_project",
+      name: "Auto-start fixture",
+      color: "#648ed6",
+    });
+  await page.reload();
+  await page.getByLabel("Timeline date", { exact: true }).fill(date);
+  await page
+    .locator(".workspace-toolbar")
+    .getByRole("button", { name: "New task", exact: true })
+    .click();
+  const dialog = page.getByRole("dialog");
+  await expect(
+    dialog.getByLabel("Schedule automatically", { exact: true }),
+  ).toBeChecked();
+  await expect(
+    dialog.getByLabel("Auto-start timer", { exact: true }),
+  ).toBeChecked();
+  await expect(dialog.getByLabel("Task type", { exact: true })).toHaveValue(
+    "deadline",
+  );
+  await expect(dialog.getByLabel(/Due by \(required\)/)).toHaveAttribute(
+    "required",
+    "",
+  );
+  await dialog
+    .getByLabel("Task name", { exact: true })
+    .fill("Automatic start from the task form");
+  const at = (await get()).now;
+  date = localDate(at, "UTC");
+  await dialog
+    .getByLabel("Start at · UTC", { exact: true })
+    .fill(localInput(at, "UTC"));
+  await dialog
+    .getByLabel(/Due by \(required\)/)
+    .fill(localInput(at + 600_000, "UTC"));
+  await page.screenshot({
+    path: testInfo.outputPath("open-work-auto-start-defaults.png"),
+  });
+  await dialog
+    .getByRole("button", { name: "Create task", exact: true })
+    .click();
+  await expect(dialog).toHaveCount(0);
+  const task = (await get()).state.tasks.find(
+    (t) => t.title === "Automatic start from the task form",
+  )!;
+  expect(task.auto_start).toBe(true);
+  expect(task.timer_mode).toBe("deadline");
+  await expect
+    .poll(async () => (await get()).active?.activity.task_id)
+    .toBe(task.id);
+  const started = (await get()).active!;
+  expect(started.start).toBeGreaterThanOrEqual(task.created_at);
+  const sidebar = page.getByRole("complementary", {
+    name: "Workspace navigation",
+    exact: true,
+  });
+  await sidebar.getByLabel("Find a task", { exact: true }).fill(task.title);
+  await sidebar
+    .getByRole("button", { name: `Stop ${task.title}`, exact: true })
+    .click();
+  await expect.poll(async () => (await get()).active).toBeNull();
+  const stopped = (await get()).state.segments.filter(
+    (s) => s.activity.task_id === task.id,
+  );
+  expect(stopped).toHaveLength(1);
+  await page.reload();
+  expect((await get()).active).toBeNull();
+  await sidebar.getByLabel("Find a task", { exact: true }).fill(task.title);
+  await sidebar.getByRole("button", { name: task.title, exact: true }).click();
+  await page
+    .getByRole("complementary", { name: "Task inspector", exact: true })
+    .getByRole("button", { name: "Edit task", exact: true })
+    .click();
+  await dialog.getByLabel("Auto-start timer", { exact: true }).uncheck();
+  await dialog.getByLabel("Task type", { exact: true }).selectOption("manual");
+  await dialog
+    .getByLabel("Reason for this change", { exact: true })
+    .fill("Use manual tracking for this task");
+  await dialog
+    .getByRole("button", { name: "Save revision", exact: true })
+    .click();
+  await expect(dialog).toHaveCount(0);
+  expect(
+    (await get()).state.tasks.find((t) => t.id === task.id)!.auto_start,
+  ).toBe(false);
+  expect(
+    (await get()).state.tasks.find((t) => t.id === task.id)!.timer_mode,
+  ).toBe("manual");
+  expect(
+    (await get()).state.segments.filter((s) => s.activity.task_id === task.id),
+  ).toEqual(stopped);
+  await page
+    .locator(".workspace-toolbar")
+    .getByRole("button", { name: "New task", exact: true })
+    .click();
+  await expect(dialog.getByLabel("Task type", { exact: true })).toHaveValue(
+    "deadline",
+  );
+  await expect(
+    dialog.getByLabel("Auto-start timer", { exact: true }),
+  ).toBeChecked();
+  await dialog.getByLabel("Schedule automatically", { exact: true }).uncheck();
+  await expect(
+    dialog.getByLabel("Auto-start timer", { exact: true }),
+  ).toBeDisabled();
+  await expect(
+    dialog.getByLabel("Auto-start timer", { exact: true }),
+  ).not.toBeChecked();
+  await dialog
+    .getByRole("button", { name: "Close dialog", exact: true })
+    .click();
 });

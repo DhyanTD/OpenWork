@@ -15,6 +15,8 @@ function task(id: string, status = "open"): Task {
     original_deadline: null,
     deadline: null,
     timer_mode: "manual",
+    auto_start: false,
+    auto_start_at: null,
     planned_start: null,
     created_at: Date.parse("2026-11-02T09:00:00Z"),
     settled_at: null,

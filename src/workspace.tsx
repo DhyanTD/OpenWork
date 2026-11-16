@@ -875,6 +875,20 @@ export function TaskInspector({
             </dd>
           </div>
           <div>
+            <dt>Auto-start</dt>
+            <dd>
+              {!task.auto_start
+                ? "Off"
+                : trackingTask(snapshot, task)
+                  ? "Running"
+                  : task.auto_start_at == null
+                    ? "No pending start"
+                    : task.auto_start_at <= snapshot.now && snapshot.active
+                      ? "Waiting for current activity"
+                      : dateTime(task.auto_start_at, timezone)}
+            </dd>
+          </div>
+          <div>
             <dt>Original estimate</dt>
             <dd>{duration(task.original_seconds)}</dd>
           </div>

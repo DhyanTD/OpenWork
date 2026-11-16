@@ -252,13 +252,16 @@ export default function App() {
     const task = snapshot?.state.tasks.find(
       (t) => t.id === snapshot.active?.activity.task_id,
     );
-    if (
-      !task ||
-      task.timer_mode !== "deadline" ||
-      task.deadline === null ||
-      snapshot?.state.meta.recovery_required
-    )
-      return;
+    if (!snapshot || snapshot.state.meta.recovery_required) return;
+    const boundaries = snapshot.state.tasks.flatMap((t) =>
+      t.auto_start_at != null &&
+      (t.auto_start_at > snapshot.now || !snapshot.active)
+        ? [t.auto_start_at]
+        : [],
+    );
+    if (task?.timer_mode === "deadline" && task.deadline != null)
+      boundaries.push(task.deadline);
+    if (!boundaries.length) return;
     // Wake the view at its boundary; the Rust worker remains authoritative.
     const wake = setTimeout(
       () => {
@@ -266,7 +269,10 @@ export default function App() {
           .then(refresh)
           .catch((error: Error) => notify(error.message));
       },
-      Math.min(2_147_483_647, Math.max(0, task.deadline - Date.now())),
+      Math.min(
+        2_147_483_647,
+        Math.max(0, Math.min(...boundaries) - Date.now()),
+      ),
     );
     return () => clearTimeout(wake);
   }, [snapshot, refresh, notify]);

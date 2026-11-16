@@ -26,6 +26,8 @@ The product details below form the approved specification. Implementation progre
 
 Approved follow-up: save a chosen planned start with automatic reservation enabled by default; preserve other accepted reservations and keep actual timers manual. Earlier unfinished tasks belong in dated Unsettled groups. Sidebar task menus support status/priority edits, confirmed deletion and explicit Settle, which marks completed and moves to Settled. Preserve recorded work and reports through these actions. Unsettled and Settled share the existing collapsible project/date/section layout.
 
+Subsequent approved follow-up: new tasks default to **Auto-start timer** enabled and **Auto-stop at deadline**, with an explicit future Due by required. Existing task choices remain unchanged. Automatic scheduling and permission to start a live timer remain separate. An armed start follows the accepted reservation, waits for any current activity, records from the actual start instant and is consumed once. Startup, clock gaps and expired reservations/deadlines skip missed starts rather than inventing past work. A manual start consumes the pending start; stopping does not rearm it. Explicitly rescheduling or disabling/re-enabling auto-start can arm another start. No background launch of a fully quit app is included.
+
 ### First-release capabilities
 
 - Local projects and tasks with priorities, original/remaining estimates, optional deadlines, and explicit completion.

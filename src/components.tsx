@@ -160,6 +160,7 @@ export function TaskForm({
   const [scheduled, setScheduled] = useState(
     task ? task.planned_start != null : true,
   );
+  const [autoStart, setAutoStart] = useState(task?.auto_start ?? true);
   const [start, setStart] = useState(
     task?.planned_start != null
       ? localInput(task.planned_start, timezone)
@@ -168,7 +169,7 @@ export function TaskForm({
         : beginning,
   );
   const [timerMode, setTimerMode] = useState<TimerMode>(
-    task?.timer_mode ?? "manual",
+    task?.timer_mode ?? "deadline",
   );
   const version = useRef(snapshot.state.meta.version);
   const [status, setStatus] = useState(task?.status ?? "open");
@@ -211,6 +212,7 @@ export function TaskForm({
                   status,
                   reason,
                   timer_mode: timerMode,
+                  auto_start: scheduled && autoStart,
                   priority,
                   schedule: scheduleChanged
                     ? plannedStart === undefined
@@ -226,6 +228,7 @@ export function TaskForm({
                   deadline: at,
                   priority,
                   timer_mode: timerMode,
+                  auto_start: scheduled && autoStart,
                   planned_start: plannedStart,
                 },
             task ? version.current : undefined,
@@ -290,11 +293,22 @@ export function TaskForm({
             />
           </label>
         )}
+        <label className="checkbox">
+          <input
+            type="checkbox"
+            checked={scheduled && autoStart}
+            disabled={!scheduled}
+            onChange={(event) => setAutoStart(event.target.checked)}
+          />
+          Auto-start timer
+        </label>
         <p className="hint">
           Saving reserves available time from this start. Existing work and
           fixed events keep their times; flexible breaks follow continuous work.
           If the start has passed today, the next available slot is used. The
-          timer starts only when you press Start.
+          {scheduled && autoStart
+            ? "timer starts at the reserved time while Open Work is running. It waits for any current activity to stop. Missed starts are not backfilled."
+            : "timer starts only when you press Start."}
         </p>
         <label>
           Due by ({timerMode === "deadline" ? "required" : "optional"}) ·{" "}
