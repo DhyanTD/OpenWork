@@ -99,3 +99,7 @@ Dragging either task handle now visibly resizes its Planned card and retains the
 ## Timer gap and deadline clarity (0.1.15)
 
 A timer awaiting gap review now shows a frozen confirmed range and a paused label across the timeline, inspector, activity list and timer bar. After an auto-stop deadline passes, the banner offers **Discard gap & stop** or **I worked until the deadline**, and disables resuming an expired task. Unknown time is still excluded until reviewed. Auto-stop follows **Agreed due**; a planned resize changes that cutoff only when the deadline is also explicitly revised.
+
+## Full-day timelines (0.1.16)
+
+Day and Week show the full local day from 00:00 to 24:00, including empty and non-working days. Scroll through all hours in the center pane while the activity timer stays visible. Working hours still govern automatic scheduling and forecasts; existing plans, actual records and calendar settings are preserved.
