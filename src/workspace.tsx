@@ -11,6 +11,7 @@ import {
   History,
   ListTodo,
   MoreHorizontal,
+  PauseCircle,
   Play,
   Plug,
   Plus,
@@ -32,6 +33,7 @@ import { clock, duration } from "./api";
 import { Empty } from "./components";
 import { SidebarDisclosure } from "./SidebarDisclosure";
 import { TaskMenu } from "./TaskMenu";
+import { timerDisplay } from "./timer-display";
 
 export const navigation = [
   { name: "Day plan", icon: CalendarDays },
@@ -243,7 +245,11 @@ function SidebarTask({
         {task.status === "done" ? (
           <Check size={13} />
         ) : active?.activity.task_id === task.id ? (
-          <CircleDot size={13} />
+          snapshot.state.meta.recovery_required ? (
+            <PauseCircle size={13} />
+          ) : (
+            <CircleDot size={13} />
+          )
         ) : (
           <Circle size={13} />
         )}
@@ -724,6 +730,7 @@ export function TaskInspector({
   const { state } = snapshot;
   const timezone = state.meta.calendar.timezone;
   if (segment) {
+    const display = timerDisplay(segment, snapshot);
     const incident = state.interruptions.find(
       (i) => i.id === segment.interruption_id,
     );
@@ -746,11 +753,15 @@ export function TaskInspector({
               <dd>{dateTime(segment.start, segment.timezone, true)}</dd>
             </div>
             <div>
-              <dt>Ended</dt>
+              <dt>{display.gap ? "Confirmed through" : "Ended"}</dt>
               <dd>
                 {segment.end
                   ? dateTime(segment.end, segment.timezone, true)
-                  : "Running"}
+                  : display.gap
+                    ? `${dateTime(display.end, segment.timezone, true)} · ${display.label}`
+                    : display.running
+                      ? "Running"
+                      : display.label}
               </dd>
             </div>
             <div>
@@ -815,6 +826,9 @@ export function TaskInspector({
     (f) => f.task_id === task.id,
   );
   const project = state.projects.find((p) => p.id === task.project_id);
+  const display = trackingTask(snapshot, task)
+    ? timerDisplay(snapshot.active!, snapshot)
+    : null;
   const impacts = state.impacts
     .filter((i) => i.task_id === task.id)
     .slice(-8)
@@ -865,11 +879,17 @@ export function TaskInspector({
           <div>
             <dt>Timer</dt>
             <dd
-              className={trackingTask(snapshot, task) ? "tracking-status" : ""}
+              className={
+                display?.gap || display?.deadlineReached
+                  ? "warning-text"
+                  : display
+                    ? "tracking-status"
+                    : ""
+              }
             >
-              {trackingTask(snapshot, task)
-                ? state.meta.recovery_required
-                  ? "Needs gap review"
+              {display
+                ? display.gap || display.deadlineReached
+                  ? display.label
                   : "Running"
                 : "Not running"}
             </dd>
@@ -880,7 +900,9 @@ export function TaskInspector({
               {!task.auto_start
                 ? "Off"
                 : trackingTask(snapshot, task)
-                  ? "Running"
+                  ? state.meta.recovery_required
+                    ? "Started · gap review"
+                    : "Running"
                   : task.auto_start_at == null
                     ? "No pending start"
                     : task.auto_start_at <= snapshot.now && snapshot.active
@@ -960,6 +982,12 @@ export function TaskInspector({
           Due is a finish-by deadline. Scheduled start reserves work; forecast
           finish is an estimate.
         </p>
+        {task.timer_mode === "deadline" && (
+          <p className="hint">
+            Auto-stop follows Agreed due. Resizing planned time changes this
+            cutoff only when you also revise the deadline.
+          </p>
+        )}
         <div className="inspector-task-actions">
           {task.status !== "done" && task.status !== "blocked" && (
             <button
@@ -1072,7 +1100,11 @@ export function TaskTable({
                       {t.status === "done" ? (
                         <Check size={14} />
                       ) : trackingTask(snapshot, t) ? (
-                        <CircleDot size={14} className="tracking-status" />
+                        snapshot.state.meta.recovery_required ? (
+                          <PauseCircle size={14} className="warning-text" />
+                        ) : (
+                          <CircleDot size={14} className="tracking-status" />
+                        )
                       ) : (
                         <Circle size={14} />
                       )}
@@ -1080,7 +1112,7 @@ export function TaskTable({
                       {trackingTask(snapshot, t) && (
                         <small className="task-running-label">
                           {snapshot.state.meta.recovery_required
-                            ? "Review timer"
+                            ? timerDisplay(snapshot.active!, snapshot).label
                             : "Running"}
                         </small>
                       )}
@@ -1172,23 +1204,10 @@ export function TimerStrip({
   run: (action: Action) => void;
 }) {
   const active = snapshot.active;
-  const activeTask = snapshot.state.tasks.find(
-    (t) => t.id === active?.activity.task_id,
-  );
-  const cutoff =
-    activeTask?.timer_mode === "deadline" ? activeTask.deadline : null;
+  const display = active ? timerDisplay(active, snapshot, now) : null;
+  const cutoff = display?.deadline ?? null;
   const seconds = Math.floor(
-    Math.max(
-      0,
-      ((active?.end ??
-        (snapshot.state.meta.recovery_required
-          ? snapshot.state.meta.heartbeat
-          : cutoff === null
-            ? now
-            : Math.min(now, cutoff))) -
-        (active?.start ?? now)) /
-        1000,
-    ),
+    Math.max(0, ((display?.end ?? now) - (active?.start ?? now)) / 1000),
   );
   const timer = `${Math.floor(seconds / 3600) > 0 ? `${Math.floor(seconds / 3600)}:` : ""}${String(Math.floor(seconds / 60) % 60).padStart(2, "0")}:${String(seconds % 60).padStart(2, "0")}`;
   return (
@@ -1196,7 +1215,9 @@ export function TimerStrip({
       className={`timer-strip ${active ? "active-bar" : ""}`}
       aria-label="Activity timer"
     >
-      {active ? (
+      {display?.gap ? (
+        <PauseCircle size={17} className="warning-text" />
+      ) : active ? (
         <CircleDot
           size={17}
           className={
@@ -1211,8 +1232,8 @@ export function TimerStrip({
       <div className="timer-description">
         <strong>{active?.activity.title ?? "Not tracking"}</strong>
         <small>
-          {snapshot.state.meta.recovery_required
-            ? "Timer gap needs review"
+          {display && !display.running
+            ? display?.label
             : active
               ? `${active.activity.category} · started ${clock(active.start, snapshot.state.meta.calendar.timezone)}${cutoff !== null ? ` · auto-stops ${clock(cutoff, snapshot.state.meta.calendar.timezone)}` : ""}`
               : "Select a task or capture an interruption"}

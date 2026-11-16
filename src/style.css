@@ -1031,6 +1031,17 @@ textarea {
 .actual-block.recording {
   box-shadow: inset 0 0 0 1px var(--green);
 }
+.actual-block.paused-record {
+  border-left-color: var(--orange);
+  outline: 1px dashed var(--orange);
+  outline-offset: -1px;
+}
+.paused-record .recording-label {
+  color: var(--orange);
+  max-width: 55%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .actual-block.support,
 .actual-block.hotfix {
   background: var(--orange-bg);

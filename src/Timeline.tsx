@@ -25,6 +25,7 @@ import { arrangeSegments, arrangeIntervals } from "./timeline-layout";
 import { BreakEditor, BreakChip, breakPresets } from "./Breaks";
 import { resizeEnd } from "./timeline-gestures";
 import { ActualBlock, type CorrectTime } from "./ActualBlock";
+import { timerDisplay } from "./timer-display";
 type Props = {
   snapshot: Snapshot;
   propose: (preview: Preview) => void;
@@ -177,7 +178,13 @@ export default function Timeline({
     state.segments,
     from,
     to,
-    state.meta.recovery_required ? state.meta.heartbeat : Date.now(),
+    snapshot.active
+      ? timerDisplay(
+          snapshot.active,
+          snapshot,
+          Math.max(snapshot.now, Date.now()),
+        ).end
+      : Date.now(),
     scale,
     compact ? 24 : 40,
   );
@@ -241,7 +248,9 @@ export default function Timeline({
               {actualPositions.length} recorded{" "}
               {actualPositions.length === 1 ? "session" : "sessions"}
               {actualPositions.some(({ segment }) => segment.end === null)
-                ? " · recording now"
+                ? state.meta.recovery_required
+                  ? " · paused for gap review"
+                  : " · recording now"
                 : ""}
             </small>
             <small>Time tracked · select to inspect</small>

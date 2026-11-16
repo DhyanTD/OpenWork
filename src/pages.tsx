@@ -20,6 +20,7 @@ import type {
   Interruption,
 } from "./contracts";
 import { call, clock, duration } from "./api";
+import { timerDisplay } from "./timer-display";
 import { type Act, Dialog, Empty, Form } from "./components";
 export function ReportsPage({
   snapshot,
@@ -186,7 +187,9 @@ export function ActivityPage({
               <span className="mono">
                 {clock(s.start, s.timezone)}
                 <small>
-                  {s.end ? duration((s.end - s.start) / 1000) : "Running"}
+                  {s.end
+                    ? duration((s.end - s.start) / 1000)
+                    : timerDisplay(s, snapshot).label}
                 </small>
               </span>
             </button>

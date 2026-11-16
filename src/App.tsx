@@ -28,6 +28,7 @@ import type {
   Task,
 } from "./contracts";
 import { call, clock, duration, localDate, mutate } from "./api";
+import { timerDisplay } from "./timer-display";
 import {
   EventForm,
   InterruptForm,
@@ -378,6 +379,9 @@ export default function App() {
     ? (state.segments.find((s) => s.id === selectedSegment.id) ??
       selectedSegment)
     : null;
+  const activeDisplay = snapshot.active
+    ? timerDisplay(snapshot.active, snapshot, now)
+    : null;
   const workPage = page === "Day plan" || page === "Tasks";
   const showInspector =
     inspectorOpen &&
@@ -710,10 +714,17 @@ export default function App() {
             <div className="recovery-banner" role="alert">
               <Clock3 size={17} />
               <div>
-                <strong>Review a gap in the timer</strong>
+                <strong>
+                  {activeDisplay?.deadlineReached
+                    ? "Deadline reached · review the timer gap"
+                    : "Timer paused · review a gap"}
+                </strong>
                 <p>
-                  Last heartbeat {clock(state.meta.heartbeat, timezone)}.
-                  Unreviewed time has not been assumed to be work.
+                  {snapshot.active?.activity.title}: confirmed through{" "}
+                  {clock(activeDisplay?.end ?? state.meta.heartbeat, timezone)}.
+                  {activeDisplay?.deadlineReached
+                    ? ` Auto-stop deadline ${clock(activeDisplay.deadline!, timezone)} has passed. Confirm work up to that deadline or discard the gap; nothing later will be recorded.`
+                    : " Time after the last heartbeat is unconfirmed, for example after sleep or closing the app."}
                 </p>
               </div>
               <div className="actions">
@@ -721,10 +732,16 @@ export default function App() {
                   className="button"
                   onClick={() => run({ kind: "resolve_gap", mode: "stop" })}
                 >
-                  Stop at heartbeat
+                  Discard gap & stop
                 </button>
                 <button
                   className="button"
+                  disabled={activeDisplay?.deadlineReached}
+                  title={
+                    activeDisplay?.deadlineReached
+                      ? "Extend the due time after reviewing the gap before restarting"
+                      : undefined
+                  }
                   onClick={() => run({ kind: "resolve_gap", mode: "split" })}
                 >
                   Leave gap & resume now
@@ -733,7 +750,9 @@ export default function App() {
                   className="button"
                   onClick={() => run({ kind: "resolve_gap", mode: "continue" })}
                 >
-                  I worked through it
+                  {activeDisplay?.deadlineReached
+                    ? "I worked until the deadline"
+                    : "I worked through it"}
                 </button>
               </div>
             </div>

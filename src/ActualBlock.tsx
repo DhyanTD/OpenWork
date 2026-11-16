@@ -1,8 +1,14 @@
 import { useRef, useState, type PointerEvent } from "react";
-import { CheckCircle2, CircleDot, GripHorizontal } from "lucide-react";
+import {
+  CheckCircle2,
+  CircleDot,
+  GripHorizontal,
+  PauseCircle,
+} from "lucide-react";
 import type { Block, Segment, Snapshot } from "./contracts";
 import { clock, duration } from "./api";
 import { recordedRange, resizeEnd, type TimeRange } from "./timeline-gestures";
+import { timerDisplay } from "./timer-display";
 
 export type CorrectTime = (
   segment: Segment,
@@ -56,7 +62,8 @@ export function ActualBlock({
   const suppressClick = useRef(false);
   const [ghost, setGhost] = useState<TimeRange | null>(null);
   const now = () => Math.max(snapshot.now, Date.now());
-  const original = { start: segment.start, end: segment.end ?? now() };
+  const display = timerDisplay(segment, snapshot, now());
+  const original = { start: segment.start, end: display.end };
   const range = (
     delta: number,
     mode: "move" | "resize",
@@ -90,6 +97,7 @@ export function ActualBlock({
     } else if (!live) correct(segment, changed, snapshot.state.meta.version);
   };
   const edit = () => {
+    if (snapshot.state.meta.recovery_required) return;
     if (live) {
       if (plan) editPlan(plan);
       else schedule?.();
@@ -119,9 +127,9 @@ export function ActualBlock({
       <div
         role="button"
         tabIndex={0}
-        className={`actual-block ${segment.activity.category} ${live ? "recording" : "editable-record"} ${shownHeight < 55 ? "short-record" : ""} ${ghost && !live ? "dragging" : ""}`}
-        aria-label={`${segment.activity.title}, actual ${segment.activity.category}, ${clock(segment.start, segment.timezone)}${segment.end ? ` to ${clock(segment.end, segment.timezone)}` : ", running"}, ${segment.status}`}
-        title={`Actual: ${segment.activity.title} · ${segment.activity.category} · ${segment.status} · ${clock(shown.start, zone)}–${clock(shown.end, zone)}${live ? " · recording now; handle adjusts planned end" : " · drag to correct; Shift and arrows resize"}`}
+        className={`actual-block ${segment.activity.category} ${display.running ? "recording" : live ? "paused-record" : "editable-record"} ${shownHeight < 55 ? "short-record" : ""} ${ghost && !live ? "dragging" : ""}`}
+        aria-label={`${segment.activity.title}, actual ${segment.activity.category}, ${clock(segment.start, segment.timezone)} to ${clock(display.end, segment.timezone)}, ${live ? display.label : segment.status}`}
+        title={`Actual: ${segment.activity.title} · ${segment.activity.category} · ${segment.status} · ${clock(shown.start, zone)}–${clock(shown.end, zone)}${display.gap ? ` · ${display.label}; time after this boundary is unconfirmed` : live ? " · handle adjusts planned end" : " · drag to correct; Shift and arrows resize"}`}
         style={{ top: shownTop, height: shownHeight, ...width }}
         onPointerDown={(event) => begin(event, "move")}
         onPointerMove={(event) => {
@@ -189,14 +197,21 @@ export function ActualBlock({
       >
         {shownHeight >= 55 && (
           <span className="block-project">
-            {live ? "Recording now" : "Recorded"} · {segment.activity.category}
+            {display.running ? "Recording now" : display.label} ·{" "}
+            {segment.activity.category}
             {segment.status !== "confirmed" && ` · ${segment.status}`}
           </span>
         )}
         <strong className="block-title">
-          {live ? <CircleDot size={12} /> : <CheckCircle2 size={12} />}
+          {display.running ? (
+            <CircleDot size={12} />
+          ) : live ? (
+            <PauseCircle size={12} />
+          ) : (
+            <CheckCircle2 size={12} />
+          )}
           <span>{segment.activity.title}</span>
-          {live && <em className="recording-label">Live</em>}
+          {live && <em className="recording-label">{display.label}</em>}
         </strong>
         {!compact && (
           <span className="block-time">
