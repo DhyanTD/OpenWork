@@ -28,6 +28,8 @@ Approved follow-up: save a chosen planned start with automatic reservation enabl
 
 Subsequent approved follow-up: new tasks default to **Auto-start timer** enabled and **Auto-stop at deadline**, with an explicit future Due by required. Existing task choices remain unchanged. Automatic scheduling and permission to start a live timer remain separate. An armed start follows the accepted reservation, waits for any current activity, records from the actual start instant and is consumed once. Startup, clock gaps and expired reservations/deadlines skip missed starts rather than inventing past work. A manual start consumes the pending start; stopping does not rearm it. Explicitly rescheduling or disabling/re-enabling auto-start can arm another start. No background launch of a fully quit app is included.
 
+Approved task-editor follow-up: place Remaining effort beside Due by and link their draft values in both directions. A new task proposes Due by as Start at plus remaining minutes; editing Due by changes those minutes, and changing Start at recomputes Due by. If the start has passed or scheduling is off, use the next whole minute as the remaining-work reference. Use elapsed time in the selected timezone; calendar availability and forecast finish remain separate. Reject negative intervals and ambiguous/nonexistent local times. Opening an existing task preserves its saved values until a timing field is edited; saving explicitly commits both displayed values with the existing reason/audit/history protections. Cancelling writes neither. Standard tasks may still clear their optional deadline.
+
 ### First-release capabilities
 
 - Local projects and tasks with priorities, original/remaining estimates, optional deadlines, and explicit completion.

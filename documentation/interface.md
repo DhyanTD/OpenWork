@@ -33,3 +33,7 @@ Task rows, task details and schedule review distinguish Scheduled start, Forecas
 ## Visible breaks and duration controls (0.1.4)
 
 The day workspace has Planned, Breaks and Actual lanes on one time axis. Coffee, Lunch, Short break and Custom presets open an editable form; five-minute drag/resize gestures and keyboard controls produce a review. Short adjacent blocks stagger so their minimum clickable targets stay individually selectable without altering timestamps. Exact task-duration editing offers a separate remaining-effort checkbox. Deadline extensions are per-task and opt-in. Every proposal can be cancelled without writing records.
+
+## Linked task timing (0.1.12)
+
+Due by and Remaining effort share one row in New/Edit task. Changing effort or Start at proposes a due time; picking Due by calculates remaining minutes from Start at. A passed/absent start uses the next whole minute. Rust performs timezone-aware elapsed-time calculation and rejects negative/oversized intervals and ambiguous/nonexistent local times. These draft requests do not save task, plan, actual or audit records. The latest edit wins if replies arrive out of order, and saving waits for successful calculation. Opening existing tasks does not recalculate them. Save revision commits both visible fields with a reason while retaining originals; Cancel preserves the saved task. A Standard task may clear its optional deadline.

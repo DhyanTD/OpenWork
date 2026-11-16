@@ -67,11 +67,13 @@ export function Form({
   submit,
   label = "Save",
   footer,
+  disabled = false,
 }: {
   children: ReactNode;
   submit: () => Promise<void>;
   label?: string;
   footer?: ReactNode;
+  disabled?: boolean;
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -101,7 +103,11 @@ export function Form({
       )}
       <footer>
         {footer}
-        <button className="button primary" disabled={busy} type="submit">
+        <button
+          className="button primary"
+          disabled={busy || disabled}
+          type="submit"
+        >
           {busy ? "Saving…" : label}
           <ArrowUpRight size={16} />
         </button>
@@ -174,6 +180,82 @@ export function TaskForm({
   const version = useRef(snapshot.state.meta.version);
   const [status, setStatus] = useState(task?.status ?? "open");
   const [reason, setReason] = useState("");
+  const draft = useRef({ minutes, deadline, start, scheduled });
+  const timingSequence = useRef(0);
+  const timingJob = useRef(Promise.resolve());
+  const timingProblem = useRef("");
+  const [timingBusy, setTimingBusy] = useState(false);
+  const [timingError, setTimingError] = useState("");
+  function updateTiming(
+    fields: Partial<typeof draft.current>,
+    source: "effort" | "deadline" = "effort",
+  ) {
+    const current = { ...draft.current, ...fields };
+    draft.current = current;
+    setMinutes(current.minutes);
+    setDeadline(current.deadline);
+    setStart(current.start);
+    setScheduled(current.scheduled);
+    const sequence = ++timingSequence.current;
+    timingProblem.current = "";
+    setTimingError("");
+    setTimingBusy(true);
+    timingJob.current = (async () => {
+      try {
+        if (source === "deadline" && !current.deadline) return;
+        const effort = Number(current.minutes);
+        if (
+          source === "effort" &&
+          (!current.minutes ||
+            !Number.isInteger(effort) ||
+            effort < 0 ||
+            effort > 525600)
+        ) {
+          throw new Error(
+            "Enter remaining effort between 0 and 525600 whole minutes.",
+          );
+        }
+        if (current.scheduled && !current.start)
+          throw new Error("Choose a start time to calculate Due by.");
+        const reply = await call({
+          kind: "task_timing",
+          start: current.scheduled ? current.start : null,
+          change:
+            source === "deadline"
+              ? { kind: "deadline", value: current.deadline }
+              : { kind: "effort", seconds: effort * 60 },
+        });
+        if (sequence !== timingSequence.current) return;
+        if (!reply.task_timing)
+          throw new Error("Could not calculate task timing.");
+        const result = reply.task_timing;
+        if (source === "deadline") {
+          draft.current.minutes = String(result.remaining_seconds / 60);
+          setMinutes(draft.current.minutes);
+        } else {
+          draft.current.deadline = result.deadline;
+          setDeadline(result.deadline);
+        }
+      } catch (error) {
+        if (sequence !== timingSequence.current) return;
+        timingProblem.current =
+          error instanceof Error
+            ? error.message
+            : "Could not calculate task timing.";
+        setTimingError(timingProblem.current);
+      } finally {
+        if (sequence === timingSequence.current) setTimingBusy(false);
+      }
+    })();
+  }
+  useEffect(() => {
+    // Opening an existing task must not revise its saved estimate or commitment.
+    if (!task) updateTiming({});
+    return () => {
+      timingSequence.current += 1;
+    };
+    // Initialise once; subsequent changes are explicit field edits.
+  }, []);
   return (
     <Dialog
       title={task ? "Edit task & remaining work" : "Add a task"}
@@ -181,7 +263,11 @@ export function TaskForm({
     >
       <Form
         label={task ? "Save revision" : "Create task"}
+        disabled={timingBusy || !!timingError}
         submit={async () => {
+          await timingJob.current;
+          if (timingProblem.current) throw new Error(timingProblem.current);
+          const { minutes, deadline, start, scheduled } = draft.current;
           const plannedStart = scheduled
             ? task?.planned_start != null &&
               start === localInput(task.planned_start, timezone)
@@ -246,39 +332,28 @@ export function TaskForm({
             placeholder="What needs to get done?"
           />
         </label>
-        <div className="form-row">
-          <label>
-            Project
-            <select
-              aria-label="Project"
-              value={project}
-              onChange={(e) => setProject(e.target.value)}
-              disabled={!!task}
-            >
-              {snapshot.state.projects.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label>
-            Remaining effort · minutes
-            <input
-              type="number"
-              min={task ? 0 : 1}
-              max={525600}
-              required
-              value={minutes}
-              onChange={(e) => setMinutes(e.target.value)}
-            />
-          </label>
-        </div>
+        <label>
+          Project
+          <select
+            aria-label="Project"
+            value={project}
+            onChange={(e) => setProject(e.target.value)}
+            disabled={!!task}
+          >
+            {snapshot.state.projects.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name}
+              </option>
+            ))}
+          </select>
+        </label>
         <label className="checkbox">
           <input
             type="checkbox"
             checked={scheduled}
-            onChange={(event) => setScheduled(event.target.checked)}
+            onChange={(event) =>
+              updateTiming({ scheduled: event.target.checked })
+            }
           />
           Schedule automatically
         </label>
@@ -289,7 +364,7 @@ export function TaskForm({
               type="datetime-local"
               required
               value={start}
-              onChange={(event) => setStart(event.target.value)}
+              onChange={(event) => updateTiming({ start: event.target.value })}
             />
           </label>
         )}
@@ -303,23 +378,52 @@ export function TaskForm({
           Auto-start timer
         </label>
         <p className="hint">
-          Saving reserves available time from this start. Existing work and
-          fixed events keep their times; flexible breaks follow continuous work.
-          If the start has passed today, the next available slot is used. The
+          Existing reservations stay fixed; flexible breaks follow the task. A
+          passed start uses the next available slot.{" "}
           {scheduled && autoStart
-            ? "timer starts at the reserved time while Open Work is running. It waits for any current activity to stop. Missed starts are not backfilled."
-            : "timer starts only when you press Start."}
+            ? "Auto-start waits for current activity. Open Work must be running; missed starts are not backfilled."
+            : "The timer starts only when you press Start."}
         </p>
-        <label>
-          Due by ({timerMode === "deadline" ? "required" : "optional"}) ·{" "}
-          {snapshot.state.meta.calendar.timezone}
-          <input
-            type="datetime-local"
-            required={timerMode === "deadline"}
-            value={deadline}
-            onChange={(e) => setDeadline(e.target.value)}
-          />
-        </label>
+        <div className="form-row task-timing-row">
+          <label>
+            Due by ({timerMode === "deadline" ? "required" : "optional"}) ·{" "}
+            {snapshot.state.meta.calendar.timezone}
+            <input
+              type="datetime-local"
+              required={timerMode === "deadline"}
+              value={deadline}
+              onChange={(e) =>
+                updateTiming({ deadline: e.target.value }, "deadline")
+              }
+            />
+          </label>
+          <label>
+            Remaining effort · minutes
+            <input
+              type="number"
+              min={task ? 0 : 1}
+              max={525600}
+              required
+              value={minutes}
+              onChange={(e) => updateTiming({ minutes: e.target.value })}
+            />
+          </label>
+        </div>
+        <p className="hint">
+          Changing either field updates the other from Start at. If that time
+          has passed or scheduling is off, calculation starts at the next whole
+          minute. Breaks and busy periods can move the planned reservation.
+        </p>
+        {timingBusy && (
+          <p className="hint" role="status">
+            Updating task timing…
+          </p>
+        )}
+        {timingError && (
+          <p className="form-error" role="alert">
+            {timingError}
+          </p>
+        )}
         <label>
           Task type
           <select
@@ -339,8 +443,8 @@ export function TaskForm({
           </p>
         )}
         <p className="hint">
-          Due by is a finish-by deadline. Start at reserves planned work
-          independently. Your original commitment stays in the history.
+          Due by is a finish-by deadline. Saving confirms the displayed effort
+          and due time. Your original commitment stays in the history.
         </p>
         {task ? (
           <>
