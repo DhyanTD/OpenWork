@@ -87,3 +87,7 @@ Click a project name or chevron to expand or collapse it. Each project has **Sch
 ## Linked due time and effort (0.1.12)
 
 In New/Edit task, Due by and Remaining effort sit together. Changing either updates the other from Start at; changing Start at recalculates Due by. Passed/unscheduled starts use the next whole minute. New tasks propose a due time immediately and keep Auto-start/Auto-stop defaults. Existing tasks retain their values until a timing edit; saving confirms the displayed pair and preserves original commitment history. Calendar availability and forecast finish remain separate. See [the guide](documentation/user-guide.md#plan-a-day).
+
+## Continuous resizing and rescheduling (0.1.13)
+
+Adjacent automatic remainder pieces now join into one planned card, including existing fragments when a reviewed schedule is applied. Repeated live reviews retain millisecond precision and do not create rounding fragments. Moving/extending a task replaces its derived remainder; deliberate splits, moved reservations, pinned boundaries and real calendar gaps stay separate. Review shows the resulting block count and explains effort that still needs later time. Enter opens the task-time editor without submitting it. Original actual work, commitments and saved reports remain preserved; schema stays at 5.

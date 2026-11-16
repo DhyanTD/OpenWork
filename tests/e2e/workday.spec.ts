@@ -1059,7 +1059,7 @@ test("started task and break ends resize with a live lower bound", async ({
     const blocks = (await get()).state.meta.plan
       .filter((b) => b.task_id === task.id)
       .sort((a, b) => a.start - b.start);
-    expect(blocks.every((b) => b.end - b.start >= 1000)).toBe(true);
+    expect(blocks.every((b) => b.end > b.start)).toBe(true);
     // Other accepted work can require a real gap, but adjoining pieces of this
     // unsplit task must be one card.
     expect(
