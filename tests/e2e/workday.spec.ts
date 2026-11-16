@@ -3023,6 +3023,7 @@ test("opening today reveals the current hour without pulling away from manual sc
 test("project hours review late work and projects archive and restore with history", async ({
   page,
 }, testInfo) => {
+  await page.emulateMedia({ colorScheme: "dark" });
   const request = async (body: Request): Promise<Reply> => {
     const response = await page.request.post("/__openwork", { data: body });
     const reply: Reply = await response.json();

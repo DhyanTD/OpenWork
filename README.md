@@ -107,3 +107,9 @@ Day and Week show the full local day from 00:00 to 24:00, including empty and no
 ## Open at the current hour (0.1.17)
 
 Today's timeline opens with the current time visible in Day and Week. Today and Go to today recenter the view. Regular clock updates and background refreshes preserve manual scrolling, while the complete midnight-to-midnight range stays available.
+
+## Project working hours and archive/restore (0.1.18)
+
+Each project can inherit workspace hours or use its own weekdays, all-day availability or a custom period, including overnight work and additional days off. Use the project's three-dot menu or **Edit project hours** in task details; effective hours are visible beside task scheduling. Review/apply changes can rebuild that project's future movable reservations without changing deadlines, actuals, original baselines or other projects' accepted work. All projects still share your one-person availability.
+
+**Manage projects** adds/edits names and colors, archives projects and restores them. Archiving stops only that project's timer, releases future work and cancels pending starts while keeping task/time/report history. Restore makes the project available without restarting or rearming old work. Schema 6 preserves existing inherited hours and backs up modified/populated workspaces before upgrade.

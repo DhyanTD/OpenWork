@@ -63,3 +63,9 @@ Day snapshots now span local midnight through the next local midnight, independe
 ## Open at the current hour (0.1.17)
 
 When today's timeline mounts or the viewed date changes back to today, its current-time marker is brought into view before painting. This works in Day and today's Week column, including horizontal week scrolling when needed. Today and the Go to today command explicitly request recentering even when today's date is already selected. Clock ticks, workspace refreshes and schedule proposal updates do not repeat this focus, so manual browsing keeps its scroll position. Historical/future days without a current-time marker are not moved by this behavior. The full-day range and persisted work stay unchanged.
+
+## Project hours and lifecycle (0.1.18)
+
+Every project header has a keyboard-accessible three-dot menu for editing working hours or archiving. Manage projects is available beside the Projects heading and in Settings, with separate active/archived lists and add/edit/restore controls. The editor supports name, color, inherited hours, all-day availability, custom daytime/overnight periods, starting weekdays and extra days off. Task creation and task details show the effective period; task details also link directly to its editor.
+
+Review freezes the fields and shows previous/revised forecasts, unchanged due dates, deadline warnings and conflicts. Back returns to editable settings; closing cancels the draft. Rebuild future schedule is selected when hours change, and may be cleared to preserve accepted reservations. Rebuilding changes only that project's movable future work, retaining other reservations, pins and started work. A stale review cannot overwrite newer work. Archive review explains retained history, timer stopping and released reservations; restoration keeps old starts disarmed.
