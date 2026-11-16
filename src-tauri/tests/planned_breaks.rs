@@ -60,6 +60,7 @@ fn setup(running: bool) -> (tempfile::TempDir, Store, Block) {
     apply(
         &mut store,
         Action::ApplyPlan {
+            extend_deadlines: None,
             blocks: vec![block.clone()],
             anchor: at(10, 0),
             reason: "Accepted work slot".into(),
@@ -467,6 +468,7 @@ fn hard_break_cannot_overwrite_pinned_work_or_silently_extend_unreviewed_deadlin
     apply(
         &mut store,
         Action::ApplyPlan {
+            extend_deadlines: None,
             blocks: vec![block],
             anchor: at(10, 0),
             reason: "Pinned".into(),

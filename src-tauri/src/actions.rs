@@ -303,6 +303,36 @@ fn update_work_dates(state: &mut Workspace, proposed: &[Block], at: i64) {
         }
     }
 }
+fn extend_deadlines(
+    state: &mut Workspace,
+    proposed: &Preview,
+    selected: &[String],
+) -> AppResult<()> {
+    let mut applied = std::collections::HashSet::new();
+    for task_id in selected {
+        if !applied.insert(task_id) {
+            continue;
+        }
+        let option = proposed
+            .deadline_options
+            .iter()
+            .find(|o| &o.task_id == task_id)
+            .ok_or_else(|| {
+                AppError::new(
+                    "validation",
+                    "Only the reviewed deadline extensions can be applied",
+                )
+            })?;
+        let task = state
+            .tasks
+            .iter_mut()
+            .find(|t| &t.id == task_id)
+            .ok_or_else(|| AppError::new("validation", "Task no longer exists"))?;
+        task.deadline = Some(option.after);
+        task.version += 1;
+    }
+    Ok(())
+}
 pub fn apply(state: &mut Workspace, action: Action, at: i64) -> AppResult<Option<Preview>> {
     let (kind, reason) = label(&action);
     let changed_tasks: Vec<String> = match &action {
@@ -974,6 +1004,7 @@ pub fn apply(state: &mut Workspace, action: Action, at: i64) -> AppResult<Option
             blocks,
             anchor,
             reason,
+            extend_deadlines: selected_deadlines,
         } => {
             text(&reason, "Schedule reason")?;
             let proposed = planner::preview(state, anchor, &blocks, &reason)?;
@@ -983,6 +1014,11 @@ pub fn apply(state: &mut Workspace, action: Action, at: i64) -> AppResult<Option
                     proposed.conflicts.join(". "),
                 ));
             }
+            extend_deadlines(
+                state,
+                &proposed,
+                selected_deadlines.as_deref().unwrap_or(&[]),
+            )?;
             update_work_dates(state, &proposed.blocks, at);
             state.meta.plan = proposed.blocks;
             state.breaks = proposed.breaks;
@@ -996,7 +1032,7 @@ pub fn apply(state: &mut Workspace, action: Action, at: i64) -> AppResult<Option
         Action::ApplyTimeline {
             edit,
             anchor,
-            extend_deadlines,
+            extend_deadlines: selected_deadlines,
             reason,
         } => {
             text(&reason, "Schedule reason")?;
@@ -1013,25 +1049,7 @@ pub fn apply(state: &mut Workspace, action: Action, at: i64) -> AppResult<Option
                     *current = task.clone();
                 }
             }
-            for task_id in extend_deadlines {
-                let option = proposed
-                    .deadline_options
-                    .iter()
-                    .find(|o| o.task_id == task_id)
-                    .ok_or_else(|| {
-                        AppError::new(
-                            "validation",
-                            "Only the reviewed deadline extensions can be applied",
-                        )
-                    })?;
-                let task = state
-                    .tasks
-                    .iter_mut()
-                    .find(|t| t.id == task_id)
-                    .ok_or_else(|| AppError::new("validation", "Task no longer exists"))?;
-                task.deadline = Some(option.after);
-                task.version += 1;
-            }
+            extend_deadlines(state, &proposed, &selected_deadlines)?;
             update_work_dates(state, &proposed.blocks, at);
             state.meta.plan = proposed.blocks;
             state.breaks = proposed.breaks;

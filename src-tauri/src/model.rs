@@ -116,6 +116,8 @@ pub struct DeadlineOption {
     pub task_id: String,
     pub before: i64,
     pub after: i64,
+    #[serde(default)]
+    pub blocks_auto_start: bool,
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TimelineSnapshot {
@@ -496,6 +498,9 @@ pub enum Action {
         blocks: Vec<Block>,
         anchor: i64,
         reason: String,
+        #[serde(default)]
+        #[ts(optional)]
+        extend_deadlines: Option<Vec<String>>,
     },
     ApplyTimeline {
         edit: TimelineEdit,

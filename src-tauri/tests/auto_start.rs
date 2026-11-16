@@ -1,4 +1,4 @@
-use open_work::{actions, model::*, store::Store, timer};
+use open_work::{actions, model::*, planner, store::Store, timeline, timer};
 use std::sync::{Arc, Mutex};
 
 fn apply(store: &mut Store, action: Action, at: i64) {
@@ -272,6 +272,7 @@ fn reviewed_moves_update_pending_start_and_undo_restores_it() {
     apply(
         &mut store,
         Action::ApplyPlan {
+            extend_deadlines: None,
             blocks,
             anchor: at,
             reason: "Reviewed later start".into(),
@@ -381,4 +382,174 @@ fn schema_four_upgrade_disarms_legacy_tasks_and_failure_rolls_back_with_backup()
             assert!(!upgraded.state.tasks[0].auto_start);
         }
     }
+}
+
+#[test]
+fn moving_earlier_but_after_deadline_offers_extension_and_tracks_only_new_work() {
+    let (_dir, mut store, at) = setup();
+    let task = create(&mut store, at, at + 10_000, at + 20_000);
+    let baseline = store.state.meta.baseline_blocks.clone();
+    let original = store.state.meta.plan[0].clone();
+    let mut far = original.clone();
+    far.start += 3_600_000;
+    far.end += 3_600_000;
+    apply(
+        &mut store,
+        Action::ApplyTimeline {
+            edit: TimelineEdit::TaskTime {
+                original,
+                block: far,
+                revise_estimate: false,
+                split: false,
+            },
+            anchor: at,
+            extend_deadlines: vec![],
+            reason: "Keep the original agreement".into(),
+        },
+        at,
+    );
+    let original = store.state.meta.plan[0].clone();
+    let mut earlier = original.clone();
+    earlier.start = at + 60_000;
+    earlier.end = earlier.start + 600_000;
+    let edit = TimelineEdit::TaskTime {
+        original,
+        block: earlier,
+        revise_estimate: false,
+        split: false,
+    };
+    let before = store.state.clone();
+    let review = timeline::preview(&store.state, at, &edit).unwrap();
+    let option = review
+        .deadline_options
+        .iter()
+        .find(|o| o.task_id == task.id)
+        .unwrap();
+    assert!(option.blocks_auto_start);
+    assert_eq!(option.before, task.deadline.unwrap());
+    assert_eq!(option.after, at + 660_000);
+    assert!(review
+        .warnings
+        .iter()
+        .any(|w| w.contains("will be skipped")));
+    assert_eq!(store.state, before);
+    apply(
+        &mut store,
+        Action::ApplyTimeline {
+            edit,
+            anchor: at,
+            extend_deadlines: vec![task.id.clone()],
+            reason: "Explicitly extend the current agreement".into(),
+        },
+        at,
+    );
+    assert_eq!(store.state.tasks[0].deadline, Some(option.after));
+    assert_eq!(
+        store.state.tasks[0].original_deadline,
+        task.original_deadline
+    );
+    assert_eq!(store.state.meta.baseline_blocks, baseline);
+    assert!(store.state.segments.is_empty());
+    store.service_timers(at + 25_000).unwrap();
+    store.service_timers(at + 50_000).unwrap();
+    store.service_timers(at + 60_000).unwrap();
+    assert_eq!(actions::active(&store.state).unwrap().start, at + 60_000);
+    for tick in (75_000..=660_000).step_by(15_000) {
+        store.service_timers(at + tick).unwrap();
+    }
+    assert!(actions::active(&store.state).is_none());
+    assert_eq!(store.state.segments[0].end, Some(at + 660_000));
+    assert_eq!(store.state.tasks[0].status, "open");
+}
+
+#[test]
+fn explicit_reschedule_can_repair_a_skipped_deadline_without_backfilling_or_restarting() {
+    let (_dir, mut store, at) = setup();
+    let task = create(&mut store, at, at + 10_000, at + 20_000);
+    let mut blocks = store.state.meta.plan.clone();
+    blocks[0].start = at + 30_000;
+    blocks[0].end = at + 630_000;
+    apply(
+        &mut store,
+        Action::ApplyPlan {
+            blocks,
+            anchor: at,
+            reason: "Keep deadline despite later start".into(),
+            extend_deadlines: None,
+        },
+        at,
+    );
+    store.service_timers(at + 30_000).unwrap();
+    assert!(store.state.segments.is_empty());
+    assert_eq!(store.state.tasks[0].auto_start_at, None);
+    assert_eq!(
+        store.state.audit.last().unwrap().reason,
+        "Auto-start skipped because the task deadline has passed"
+    );
+    let review = planner::schedule_task(&store.state, at + 31_000, &task.id, at + 40_000).unwrap();
+    let option = review
+        .deadline_options
+        .iter()
+        .find(|o| o.task_id == task.id)
+        .unwrap();
+    assert!(option.blocks_auto_start);
+    let before = store.state.clone();
+    let invalid = store.execute_at(
+        &id(),
+        before.meta.version,
+        Action::ApplyPlan {
+            blocks: review.blocks.clone(),
+            anchor: review.anchor,
+            extend_deadlines: Some(vec![id()]),
+            reason: "Unknown extension rejected".into(),
+        },
+        at + 31_000,
+    );
+    assert!(invalid.is_err());
+    assert_eq!(store.state, before);
+    apply(
+        &mut store,
+        Action::ApplyPlan {
+            blocks: review.blocks,
+            anchor: review.anchor,
+            extend_deadlines: Some(vec![task.id.clone()]),
+            reason: "Reschedule and extend after explicit review".into(),
+        },
+        at + 31_000,
+    );
+    assert_eq!(store.state.tasks[0].auto_start_at, Some(at + 40_000));
+    assert_eq!(
+        store.state.tasks[0].original_deadline,
+        task.original_deadline
+    );
+    assert_eq!(store.state.tasks[0].deadline, Some(option.after));
+    assert!(store.state.segments.is_empty());
+    store.service_timers(at + 40_000).unwrap();
+    assert_eq!(store.state.segments[0].start, at + 40_000);
+    apply(&mut store, Action::Stop, at + 41_000);
+    store.service_timers(at + 42_000).unwrap();
+    assert_eq!(store.state.segments.len(), 1);
+    assert!(actions::active(&store.state).is_none());
+}
+
+#[test]
+fn failed_deadline_extension_rolls_back_deadline_plan_pending_start_and_audit() {
+    let (_dir, mut store, at) = setup();
+    let task = create(&mut store, at, at + 10_000, at + 20_000);
+    let review = planner::schedule_task(&store.state, at, &task.id, at + 30_000).unwrap();
+    let before = store.state.clone();
+    store.conn.execute_batch("CREATE TRIGGER reject_deadline BEFORE UPDATE OF data ON entities WHEN NEW.kind='task' BEGIN SELECT RAISE(ABORT,'reject fixture'); END;").unwrap();
+    let result = store.execute_at(
+        &id(),
+        before.meta.version,
+        Action::ApplyPlan {
+            blocks: review.blocks,
+            anchor: review.anchor,
+            extend_deadlines: Some(vec![task.id]),
+            reason: "Atomic extension".into(),
+        },
+        at,
+    );
+    assert!(result.is_err());
+    assert_eq!(store.state, before);
 }

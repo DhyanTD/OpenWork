@@ -58,7 +58,6 @@ pub fn preview(state: &Workspace, at: i64, edit: &TimelineEdit) -> AppResult<Pre
         ));
     }
     validate_time(state, at, edit)?;
-    let before = planner::current(state, at, "Before timeline change")?;
     let mut candidate = state.clone();
     let mut placements: Vec<_> = state
         .meta
@@ -196,24 +195,13 @@ pub fn preview(state: &Workspace, at: i64, edit: &TimelineEdit) -> AppResult<Pre
     let mut result = planner::preview(&candidate, at, &placements, "Reviewed timeline change")?;
     result.edit = Some(edit.clone());
     result.task_changes = task_changes;
-    for forecast in &result.forecasts {
-        let task = state.tasks.iter().find(|t| t.id == forecast.task_id);
-        let previous = before
-            .forecasts
-            .iter()
-            .find(|f| f.task_id == forecast.task_id)
-            .and_then(|f| f.finish);
-        if let (Some(task), Some(finish), Some(previous)) = (task, forecast.finish, previous) {
-            if let Some(deadline) = task.deadline {
-                if finish > deadline && finish > previous {
-                    result.deadline_options.push(DeadlineOption {
-                        task_id: task.id.clone(),
-                        before: deadline,
-                        after: finish,
-                    });
-                }
-            }
-        }
+    if !result.deadline_options.is_empty() {
+        let before = planner::current(state, at, "Before timeline change")?;
+        let target = match edit {
+            TimelineEdit::TaskTime { block, .. } => Some(block.task_id.as_str()),
+            _ => None,
+        };
+        planner::scope_deadlines(&before, &mut result, target);
     }
     Ok(result)
 }

@@ -90,6 +90,7 @@ fn repeated_live_reviews_do_not_create_subsecond_continuation_cards() {
         apply(
             &mut store,
             Action::ApplyPlan {
+                extend_deadlines: None,
                 blocks: preview.blocks,
                 anchor,
                 reason: "Repeated live review".into(),
@@ -126,6 +127,7 @@ fn legacy_continuations_and_new_remaining_allocations_rejoin_without_erasing_exp
     apply(
         &mut store,
         Action::ApplyPlan {
+            extend_deadlines: None,
             blocks: preview.blocks,
             anchor: at(10, 30),
             reason: "Repair continuation fragments".into(),
@@ -148,6 +150,7 @@ fn legacy_continuations_and_new_remaining_allocations_rejoin_without_erasing_exp
     apply(
         &mut store,
         Action::ApplyPlan {
+            extend_deadlines: None,
             blocks: preview.blocks,
             anchor: at(10, 30),
             reason: "Repair again".into(),

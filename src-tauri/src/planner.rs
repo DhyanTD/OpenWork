@@ -339,7 +339,24 @@ pub fn schedule_task(state: &Workspace, at: i64, task_id: &str, start: i64) -> A
             "The remaining work exceeds the 90-day planning horizon",
         ));
     }
-    preview(state, at, &placements, "Scheduled task from selected start")
+    let mut result = preview(state, at, &placements, "Scheduled task from selected start")?;
+    if !result.deadline_options.is_empty() {
+        let before = current(state, at, "Before scheduling this task")?;
+        scope_deadlines(&before, &mut result, Some(task_id));
+    }
+    Ok(result)
+}
+
+pub(crate) fn scope_deadlines(before: &Preview, result: &mut Preview, target: Option<&str>) {
+    let finishes: std::collections::HashMap<_, _> = before
+        .forecasts
+        .iter()
+        .map(|f| (f.task_id.as_str(), f.finish))
+        .collect();
+    result.deadline_options.retain(|option| {
+        target == Some(option.task_id.as_str())
+            || finishes.get(option.task_id.as_str()).copied().flatten() != Some(option.after)
+    });
 }
 
 fn schedule(
@@ -528,6 +545,7 @@ fn schedule(
         .collect();
     tasks.sort_by_key(|t| (t.order, t.id.clone()));
     let mut forecasts = vec![];
+    let mut deadline_options = vec![];
     let mut reservations: std::collections::HashMap<String, Vec<Block>> =
         std::collections::HashMap::new();
     for block in &blocks {
@@ -615,6 +633,7 @@ fn schedule(
             }
         }
         free = subtract(free, &used_ranges);
+        let first_start = task_blocks.iter().map(|b| b.start).min();
         let finish = if need > 0 || left == 0 {
             None
         } else {
@@ -637,6 +656,27 @@ fn schedule(
             ));
         }
         let baseline = baseline_map.get(task.id.as_str()).copied().flatten();
+        if let Some((finish, deadline)) = finish.zip(task.deadline).filter(|(f, d)| f > d) {
+            let running = crate::actions::active(state)
+                .is_some_and(|s| s.activity.task_id.as_deref() == Some(task.id.as_str()));
+            let would_arm = task.auto_start_at.is_some()
+                || first_start
+                    .is_some_and(|start| start > anchor && task.planned_start != Some(start));
+            let blocks_auto_start = task.auto_start
+                && would_arm
+                && task.timer_mode == TimerMode::Deadline
+                && !running
+                && first_start.is_some_and(|start| start.max(anchor) >= deadline);
+            if blocks_auto_start {
+                warnings.push(format!("Auto-start for {} will be skipped if you keep its current deadline: its reserved start is at or after the auto-stop cutoff. Extend its agreed due time or explicitly keep the deadline and skip auto-start.", task.title));
+            }
+            deadline_options.push(DeadlineOption {
+                task_id: task.id.clone(),
+                before: deadline,
+                after: finish,
+                blocks_auto_start,
+            });
+        }
         forecasts.push(Forecast {
             task_id: task.id.clone(),
             finish,
@@ -686,7 +726,7 @@ fn schedule(
         breaks: state.breaks.clone(),
         edit: None,
         task_changes: vec![],
-        deadline_options: vec![],
+        deadline_options,
     })
 }
 

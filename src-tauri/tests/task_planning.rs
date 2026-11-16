@@ -130,6 +130,7 @@ fn reviewed_schedule_dates_are_audited_and_restored_by_undo() {
     apply(
         &mut store,
         Action::ApplyPlan {
+            extend_deadlines: None,
             blocks: moved,
             anchor: at(9, 0),
             reason: "Move to tomorrow".into(),

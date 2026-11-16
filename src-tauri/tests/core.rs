@@ -139,6 +139,7 @@ fn accepted_manual_placement_changes_live_forecast() {
     apply(
         &mut s,
         Action::ApplyPlan {
+            extend_deadlines: None,
             blocks: vec![block],
             anchor: time(9, 0),
             reason: "Move after review".into(),
@@ -225,6 +226,7 @@ fn interruption_and_recovery_move_forecast_by_55_minutes() {
     apply(
         &mut s,
         Action::ApplyPlan {
+            extend_deadlines: None,
             blocks: vec![],
             anchor: time(9, 0),
             reason: "Baseline".into(),
@@ -484,6 +486,7 @@ fn timeline_actual_duration_corrections_recompute_credit_and_reports_and_keep_pl
         apply(
             &mut s,
             Action::ApplyPlan {
+                extend_deadlines: None,
                 blocks: plan.blocks,
                 anchor: time(9, 0),
                 reason: "Keep the accepted plan".into(),
@@ -699,6 +702,7 @@ fn fixed_meeting_and_commitment_revisions_preserve_baseline() {
     apply(
         &mut s,
         Action::ApplyPlan {
+            extend_deadlines: None,
             blocks: vec![],
             anchor: time(9, 0),
             reason: "First commitment".into(),
@@ -793,6 +797,7 @@ fn applying_live_preview_preserves_subsecond_capacity_across_lunch() {
     apply(
         &mut store,
         Action::ApplyPlan {
+            extend_deadlines: None,
             blocks: preview.blocks,
             anchor,
             reason: "Apply live preview".into(),
@@ -864,6 +869,7 @@ fn explicit_future_start_is_separate_from_due_date_and_persists_on_the_selected_
     apply(
         &mut store,
         Action::ApplyPlan {
+            extend_deadlines: None,
             blocks: vec![],
             anchor: time(9, 0),
             reason: "Existing plan".into(),
@@ -911,6 +917,7 @@ fn explicit_future_start_is_separate_from_due_date_and_persists_on_the_selected_
     apply(
         &mut store,
         Action::ApplyPlan {
+            extend_deadlines: None,
             blocks: preview.blocks,
             anchor: preview.anchor,
             reason: preview.reason,
@@ -984,6 +991,7 @@ fn scheduled_remaining_work_skips_breaks_fixed_events_and_other_manual_reservati
     apply(
         &mut store,
         Action::ApplyPlan {
+            extend_deadlines: None,
             blocks: vec![protected.clone()],
             anchor: time(9, 0),
             reason: "Protected placement".into(),
@@ -1046,6 +1054,7 @@ fn explicit_schedule_rejects_unavailable_starts_and_preserves_task_pins() {
     apply(
         &mut store,
         Action::ApplyPlan {
+            extend_deadlines: None,
             blocks: vec![Block {
                 id: id(),
                 task_id: task.clone(),
