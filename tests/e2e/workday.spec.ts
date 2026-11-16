@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { randomUUID } from "node:crypto";
 import type { Reply, Request, Preview } from "../../src/contracts";
-import { localDate, localInput } from "../../src/api";
+import { clock, localDate, localInput } from "../../src/api";
 test("a workday keeps plans, interruptions, actual records and reports separate", async ({
   page,
 }, testInfo) => {
@@ -2773,4 +2773,163 @@ test("a live task visibly grows from its planned finish through drag review appl
   await page.screenshot({
     path: testInfo.outputPath("open-work-visible-resize-applied.png"),
   });
+});
+
+test("a missed deadline freezes gap displays and offers bounded review without inventing work", async ({
+  page,
+}, testInfo) => {
+  await page.goto("/");
+  const request = async (body: Request): Promise<Reply> => {
+    const response = await page.request.post("/__openwork", { data: body });
+    const reply: Reply = await response.json();
+    expect(reply.error).toBeNull();
+    return reply;
+  };
+  const date = localDate(Date.now(), "UTC");
+  const get = async () => (await request({ kind: "snapshot", date })).snapshot!;
+  const execute = async (
+    action: Extract<Request, { kind: "execute" }>["action"],
+  ) =>
+    request({
+      kind: "execute",
+      operation: randomUUID(),
+      expected: (await get()).state.meta.version,
+      action,
+    });
+  await execute({ kind: "stop" });
+  await execute({
+    kind: "save_calendar",
+    calendar: {
+      ...(await get()).state.meta.calendar,
+      accepted: true,
+      timezone: "UTC",
+      workdays: [1, 2, 3, 4, 5, 6, 7],
+      start_minute: 0,
+      end_minute: 1440,
+      break_start: 0,
+      break_end: 0,
+      holidays: [],
+    },
+  });
+  await execute({
+    kind: "create_project",
+    name: "Timer gap fixture",
+    color: "#648ed6",
+  });
+  const project = (await get()).state.projects.find(
+    (p) => p.name === "Timer gap fixture",
+  )!;
+  const due = Date.now() + 8_000;
+  await execute({
+    kind: "create_task",
+    project_id: project.id,
+    title: "Review bounded timer gap",
+    estimate_seconds: 600,
+    deadline: due,
+    priority: "normal",
+    timer_mode: "deadline",
+    auto_start: true,
+    planned_start: due - 7_000,
+  });
+  const task = (await get()).state.tasks.find(
+    (t) => t.title === "Review bounded timer gap",
+  )!;
+  await execute({
+    kind: "start",
+    activity: {
+      task_id: task.id,
+      project_id: project.id,
+      title: task.title,
+      category: "focus",
+      notes: "",
+    },
+  });
+  const backup = (await request({ kind: "backup" })).artifact!;
+  // Restore a private active-timer backup to exercise the real restart-gap
+  // contract, without a testing endpoint or access to native workspace data.
+  await request({ kind: "restore", path: backup });
+  const unresolved = await get();
+  const heartbeat = unresolved.state.meta.heartbeat;
+  const session = unresolved.active!;
+  await page.reload();
+  await page.getByLabel("Timeline date", { exact: true }).fill(date);
+  await expect(page.getByRole("alert")).toContainText(
+    "Timer paused · review a gap",
+  );
+  const actual = page.locator(".actual-block").filter({ hasText: task.title });
+  await actual.scrollIntoViewIfNeeded();
+  await expect(actual).toHaveClass(/paused-record/);
+  await expect(actual).not.toHaveClass(/recording/);
+  await expect(actual).toContainText("Paused · gap review");
+  await expect(actual.getByRole("button")).toBeDisabled();
+  await actual.dblclick();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  const timer = page.getByRole("region", { name: "Activity timer" });
+  const frozen = await timer.getByLabel("Elapsed activity time").innerText();
+  await expect.poll(() => Date.now(), { timeout: 12_000 }).toBeGreaterThan(due);
+  await page.reload();
+  await page.clock.setFixedTime(new Date(due + 3_600_000));
+  await page.getByLabel("Timeline date", { exact: true }).fill(date);
+  await expect(page.getByRole("alert")).toContainText(
+    "Deadline reached · review the timer gap",
+  );
+  await expect(page.getByRole("alert")).toContainText(task.title);
+  await expect(
+    page.getByRole("button", { name: "Leave gap & resume now", exact: true }),
+  ).toBeDisabled();
+  await expect(actual).toContainText(
+    `${clock(session.start, "UTC")}–${clock(heartbeat, "UTC")}`,
+  );
+  await expect(actual).toContainText("Deadline reached · gap review");
+  await expect(timer.getByLabel("Elapsed activity time")).toHaveText(frozen);
+  await expect(timer).toContainText("Deadline reached · gap review");
+  await expect(
+    page.getByText(/recorded session.*paused for gap review/),
+  ).toBeVisible();
+  await page
+    .getByRole("complementary", { name: "Workspace navigation" })
+    .getByRole("button", { name: task.title, exact: true })
+    .click();
+  const inspector = page.getByRole("complementary", {
+    name: "Task inspector",
+    exact: true,
+  });
+  await expect(inspector).toContainText("Deadline reached · gap review");
+  await expect(inspector).toContainText("Started · gap review");
+  expect(
+    (await get()).state.segments.find((s) => s.id === session.id)?.end,
+  ).toBeNull();
+  await actual.scrollIntoViewIfNeeded();
+  await page.screenshot({
+    path: testInfo.outputPath("open-work-deadline-gap-review.png"),
+  });
+  await page
+    .getByRole("button", { name: "Discard gap & stop", exact: true })
+    .click();
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  const discarded = await get();
+  expect(discarded.active).toBeNull();
+  expect(discarded.state.segments.find((s) => s.id === session.id)?.end).toBe(
+    heartbeat,
+  );
+  await request({ kind: "restore", path: backup });
+  await page.reload();
+  await page
+    .getByRole("button", { name: "I worked until the deadline", exact: true })
+    .click();
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  const confirmed = await get();
+  expect(confirmed.active).toBeNull();
+  expect(confirmed.state.segments.find((s) => s.id === session.id)?.end).toBe(
+    due,
+  );
+  expect(confirmed.state.tasks.find((t) => t.id === task.id)?.status).toBe(
+    "open",
+  );
+  expect(
+    confirmed.state.audit.filter((a) => a.kind === "task_auto_stopped"),
+  ).toHaveLength(
+    unresolved.state.audit.filter((a) => a.kind === "task_auto_stopped")
+      .length + 1,
+  );
 });
