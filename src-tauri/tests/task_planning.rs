@@ -41,6 +41,7 @@ fn create(store: &mut Store, start: Option<i64>) -> Task {
     apply(
         store,
         Action::CreateTask {
+            auto_start: None,
             project_id: store.state.projects[0].id.clone(),
             title: format!("Work {}", store.state.tasks.len()),
             estimate_seconds: 1800,
@@ -301,7 +302,7 @@ fn schema_three_upgrade_backs_up_legacy_dates_and_failure_is_atomic() {
             .unwrap();
         store
             .conn
-            .execute("DELETE FROM schema_versions WHERE version=4", [])
+            .execute("DELETE FROM schema_versions WHERE version>=4", [])
             .unwrap();
         if fail {
             store.conn.execute_batch("CREATE TRIGGER reject_upgrade BEFORE INSERT ON schema_versions WHEN NEW.version=4 BEGIN SELECT RAISE(ABORT,'fixture failure'); END;").unwrap();
@@ -379,7 +380,7 @@ fn schema_three_completed_backlog_stays_unscheduled_even_when_dated_today() {
         .unwrap();
     store
         .conn
-        .execute("DELETE FROM schema_versions WHERE version=4", [])
+        .execute("DELETE FROM schema_versions WHERE version>=4", [])
         .unwrap();
     drop(store);
     let upgraded = Store::open(dir.path()).unwrap();

@@ -74,6 +74,9 @@ fn validate_priority(priority: &str) -> AppResult<()> {
     Ok(())
 }
 fn deactivate_task(state: &mut Workspace, task_id: &str, at: i64) {
+    if let Some(task) = state.tasks.iter_mut().find(|t| t.id == task_id) {
+        task.auto_start_at = None;
+    }
     if active(state).is_some_and(|s| s.activity.task_id.as_deref() == Some(task_id)) {
         close(state, due_deadline(state, at).unwrap_or(at));
     }
@@ -144,6 +147,15 @@ fn start(
     validate_activity(state, &mut activity)?;
     validate_start_time(state, &activity, at)?;
     close(state, at);
+    if let Some(task) = state
+        .tasks
+        .iter_mut()
+        .find(|t| Some(&t.id) == activity.task_id.as_ref())
+    {
+        if task.auto_start_at.take().is_some() {
+            task.version += 1;
+        }
+    }
     state.segments.push(Arc::new(Segment {
         id: id(),
         activity,
@@ -158,6 +170,24 @@ fn start(
     }));
     state.meta.heartbeat = at;
     Ok(())
+}
+pub(crate) fn begin_auto_start(state: &mut Workspace, task: &Task, at: i64) -> AppResult<()> {
+    if active(state).is_some() {
+        return Err(AppError::new("validation", "Another activity is running"));
+    }
+    state.meta.resume_stack.clear();
+    start(
+        state,
+        Activity {
+            task_id: Some(task.id.clone()),
+            project_id: Some(task.project_id.clone()),
+            title: task.title.clone(),
+            category: "focus".into(),
+            notes: String::new(),
+        },
+        at,
+        None,
+    )
 }
 fn validate_interval(
     state: &Workspace,
@@ -233,6 +263,7 @@ fn label(action: &Action) -> (String, String) {
     (kind, reason)
 }
 fn update_work_dates(state: &mut Workspace, proposed: &[Block], at: i64) {
+    let running = active(state).and_then(|s| s.activity.task_id.clone());
     for task in state.tasks.iter_mut().filter(|t| t.plannable()) {
         let previous: Vec<_> = state
             .meta
@@ -245,10 +276,19 @@ fn update_work_dates(state: &mut Workspace, proposed: &[Block], at: i64) {
             continue;
         }
         if let Some(start) = next.iter().filter(|b| b.end > at).map(|b| b.start).min() {
+            if task.auto_start
+                && running.as_deref() != Some(&task.id)
+                && (task.auto_start_at.is_some()
+                    || (task.planned_start != Some(start) && start > at))
+            {
+                task.auto_start_at = Some(start.max(at));
+            }
             if task.planned_start != Some(start) {
                 task.planned_start = Some(start);
                 task.version += 1;
             }
+        } else {
+            task.auto_start_at = None;
         }
     }
 }
@@ -348,6 +388,8 @@ pub fn apply(state: &mut Workspace, action: Action, at: i64) -> AppResult<Option
                 original_deadline: None,
                 deadline: None,
                 timer_mode: TimerMode::Manual,
+                auto_start: false,
+                auto_start_at: None,
                 planned_start: None,
                 created_at: at,
                 settled_at: None,
@@ -414,6 +456,7 @@ pub fn apply(state: &mut Workspace, action: Action, at: i64) -> AppResult<Option
             });
         }
         Action::CreateTask {
+            auto_start,
             project_id,
             title,
             estimate_seconds,
@@ -426,6 +469,13 @@ pub fn apply(state: &mut Workspace, action: Action, at: i64) -> AppResult<Option
             let timer_mode = timer_mode.unwrap_or_default();
             validate_timer_mode(&timer_mode, deadline, at, "open")?;
             validate_priority(&priority)?;
+            let auto_start = auto_start.unwrap_or(false);
+            if auto_start && planned_start.is_none() {
+                return Err(AppError::new(
+                    "validation",
+                    "Auto-start needs a scheduled start",
+                ));
+            }
             if estimate_seconds <= 0
                 || estimate_seconds > 31_536_000
                 || !state.projects.iter().any(|p| p.id == project_id)
@@ -447,6 +497,8 @@ pub fn apply(state: &mut Workspace, action: Action, at: i64) -> AppResult<Option
                 original_deadline: deadline,
                 deadline,
                 timer_mode,
+                auto_start,
+                auto_start_at: None,
                 planned_start,
                 created_at: at,
                 settled_at: None,
@@ -463,6 +515,7 @@ pub fn apply(state: &mut Workspace, action: Action, at: i64) -> AppResult<Option
             }
         }
         Action::EditTask {
+            auto_start,
             id,
             title,
             estimate_seconds,
@@ -493,6 +546,7 @@ pub fn apply(state: &mut Workspace, action: Action, at: i64) -> AppResult<Option
                 .find(|t| t.id == id && t.deleted_at.is_none())
                 .ok_or_else(|| AppError::new("validation", "Task not found"))?;
             let old_remaining = planner::remaining(current, &state.segments, at);
+            let enable_auto_start = auto_start == Some(true) && !current.auto_start;
             let timer_mode = timer_mode.unwrap_or_else(|| current.timer_mode.clone());
             validate_timer_mode(&timer_mode, deadline, at, &status)?;
             let old = serde_json::to_string(current)?;
@@ -516,6 +570,18 @@ pub fn apply(state: &mut Workspace, action: Action, at: i64) -> AppResult<Option
             }
             task.deadline = deadline;
             task.timer_mode = timer_mode;
+            if let Some(enabled) = auto_start {
+                task.auto_start = enabled;
+            }
+            if !task.auto_start || !task.plannable() {
+                task.auto_start_at = None;
+            }
+            if task.auto_start && task.plannable() && task.planned_start.is_none() {
+                return Err(AppError::new(
+                    "validation",
+                    "Auto-start needs a scheduled start",
+                ));
+            }
             task.original_deadline = task.original_deadline.or(deadline);
             task.version += 1;
             if old_remaining != estimate_seconds
@@ -527,15 +593,6 @@ pub fn apply(state: &mut Workspace, action: Action, at: i64) -> AppResult<Option
                 task.low_seconds = low_seconds;
                 task.high_seconds = high_seconds;
             }
-            state.audit.push(Arc::new(Audit {
-                id: crate::model::id(),
-                sequence: state.audit.len() as u64 + 1,
-                at,
-                kind: "task_revision".into(),
-                reason,
-                before: old,
-                after: serde_json::to_string(task)?,
-            }));
             if !state.tasks.iter().find(|t| t.id == id).unwrap().plannable() {
                 deactivate_task(state, &id, at);
             } else if let Some(schedule) = schedule {
@@ -559,6 +616,18 @@ pub fn apply(state: &mut Workspace, action: Action, at: i64) -> AppResult<Option
                     }
                 }
             }
+            if enable_auto_start {
+                crate::auto_start::arm(state, &id, at);
+            }
+            state.audit.push(Arc::new(Audit {
+                id: crate::model::id(),
+                sequence: state.audit.len() as u64 + 1,
+                at,
+                kind: "task_revision".into(),
+                reason,
+                before: old,
+                after: serde_json::to_string(state.tasks.iter().find(|t| t.id == id).unwrap())?,
+            }));
         }
         Action::UpdateTask {
             id: task_id,
@@ -602,10 +671,11 @@ pub fn apply(state: &mut Workspace, action: Action, at: i64) -> AppResult<Option
             }
             task.version += 1;
             let deactivate = !task.plannable();
-            let after = serde_json::to_string(task)?;
             if deactivate {
                 deactivate_task(state, &task_id, at);
             }
+            let after =
+                serde_json::to_string(state.tasks.iter().find(|t| t.id == task_id).unwrap())?;
             state.audit.push(Arc::new(Audit {
                 id: id(),
                 sequence: state.audit.len() as u64 + 1,
@@ -1227,6 +1297,8 @@ fn demo(state: &mut Workspace, at: i64) -> AppResult<()> {
             original_deadline: Some(day + 6 * 3_600_000),
             deadline: Some(day + 6 * 3_600_000),
             timer_mode: TimerMode::Manual,
+            auto_start: false,
+            auto_start_at: None,
             planned_start: Some(day),
             created_at: day,
             settled_at: None,

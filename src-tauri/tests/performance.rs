@@ -31,6 +31,8 @@ fn volume_budget() {
             deadline: None,
             priority: "normal".into(),
             timer_mode: TimerMode::Manual,
+            auto_start: false,
+            auto_start_at: None,
             status: "open".into(),
             order: i,
             version: 0,

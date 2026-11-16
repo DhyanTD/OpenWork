@@ -158,6 +158,7 @@ pub fn reserve(state: &mut Workspace, task_id: &str, requested: i64, at: i64) ->
         state.meta.baseline = initial.forecasts;
         state.meta.baseline_calendar = Some(state.meta.calendar.clone());
     }
+    crate::auto_start::arm(state, task_id, at);
     state.audit.push(Arc::new(Audit {
         id: id(),
         sequence: state.audit.len() as u64 + 1,

@@ -196,6 +196,7 @@ fn setup() -> (tempfile::TempDir, Store, String) {
     apply(
         &mut s,
         Action::CreateTask {
+            auto_start: None,
             timer_mode: None,
             project_id: project,
             title: "Task A".into(),
@@ -342,6 +343,7 @@ fn rejected_write_leaves_state_and_audit_unchanged() {
             &id(),
             s.state.meta.version,
             Action::CreateTask {
+                auto_start: None,
                 timer_mode: None,
                 project_id: "missing".into(),
                 title: "X".into(),
@@ -554,6 +556,7 @@ fn backdated_work_before_estimate_checkpoint_is_not_credited_twice() {
     apply(
         &mut s,
         Action::EditTask {
+            auto_start: None,
             timer_mode: None,
             id: t.clone(),
             title: task.title,
@@ -700,6 +703,7 @@ fn fixed_meeting_and_commitment_revisions_preserve_baseline() {
     apply(
         &mut s,
         Action::EditTask {
+            auto_start: None,
             timer_mode: None,
             id: t,
             title: "Task A".into(),
@@ -844,6 +848,7 @@ fn explicit_future_start_is_separate_from_due_date_and_persists_on_the_selected_
     apply(
         &mut store,
         Action::CreateTask {
+            auto_start: None,
             timer_mode: None,
             project_id,
             title: "Deploy feature".into(),
@@ -932,6 +937,7 @@ fn scheduled_remaining_work_skips_breaks_fixed_events_and_other_manual_reservati
     apply(
         &mut store,
         Action::CreateTask {
+            auto_start: None,
             timer_mode: None,
             project_id,
             title: "Protected work".into(),

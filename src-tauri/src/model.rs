@@ -30,6 +30,10 @@ pub struct Task {
     #[serde(default)]
     pub timer_mode: TimerMode,
     #[serde(default)]
+    pub auto_start: bool,
+    #[serde(default)]
+    pub auto_start_at: Option<i64>,
+    #[serde(default)]
     pub planned_start: Option<i64>,
     #[serde(default)]
     pub created_at: i64,
@@ -380,6 +384,9 @@ pub enum Action {
         color: String,
     },
     CreateTask {
+        #[serde(default)]
+        #[ts(optional)]
+        auto_start: Option<bool>,
         project_id: String,
         title: String,
         estimate_seconds: i64,
@@ -393,6 +400,9 @@ pub enum Action {
         planned_start: Option<i64>,
     },
     EditTask {
+        #[serde(default)]
+        #[ts(optional)]
+        auto_start: Option<bool>,
         id: String,
         title: String,
         estimate_seconds: i64,

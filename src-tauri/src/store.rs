@@ -24,6 +24,8 @@ pub struct Store {
     pub state: Workspace,
     pub directory: PathBuf,
     last_tick: std::time::Instant,
+    auto_start_floor: i64,
+    auto_start_check: i64,
     forecast_cache: Option<(u64, i64, Preview)>,
 }
 fn configure(conn: &SqlConnection) -> AppResult<()> {
@@ -45,12 +47,15 @@ impl Store {
             state: Workspace::default(),
             directory: directory.into(),
             last_tick: std::time::Instant::now(),
+            auto_start_floor: now(),
+            auto_start_check: now(),
             forecast_cache: None,
         };
         store.load()?;
         store.upgrade_planned_breaks()?;
         store.upgrade_deadline_timers()?;
         store.upgrade_task_planning()?;
+        store.upgrade_auto_start()?;
         if actions::active(&store.state).is_some() {
             let previous = store.state.clone();
             store.state.meta.recovery_required = true;
@@ -290,6 +295,59 @@ impl Store {
         self.state = upgraded;
         Ok(())
     }
+    fn upgrade_auto_start(&mut self) -> AppResult<()> {
+        let version: i64 =
+            self.conn
+                .query_row("SELECT max(version) FROM schema_versions", [], |r| r.get(0))?;
+        if version >= 5 {
+            return Ok(());
+        }
+        let populated: bool =
+            self.conn
+                .query_row("SELECT EXISTS(SELECT 1 FROM entities)", [], |r| r.get(0))?;
+        if populated || self.state.meta.version > 3 {
+            self.backup()?;
+        }
+        let mut upgraded = self.state.clone();
+        for task in &mut upgraded.tasks {
+            task.auto_start = false;
+            task.auto_start_at = None;
+        }
+        upgraded.meta.version += 1;
+        let audit = Audit {
+            id: id(),
+            sequence: upgraded.audit.len() as u64 + 1,
+            at: now(),
+            kind: "schema_migration".into(),
+            reason:
+                "Preserved existing timer choices; auto-start remains disabled for existing tasks"
+                    .into(),
+            before: "4".into(),
+            after: "5".into(),
+        };
+        let tx = self.conn.transaction()?;
+        for task in &upgraded.tasks {
+            tx.execute(
+                "UPDATE entities SET data=?1 WHERE id=?2 AND kind='task'",
+                params![serde_json::to_string(task)?, task.id],
+            )?;
+        }
+        if populated {
+            tx.execute(
+                "INSERT INTO entities(id,kind,data) VALUES(?1,'audit',?2)",
+                params![audit.id, serde_json::to_string(&audit)?],
+            )?;
+            upgraded.audit.push(std::sync::Arc::new(audit));
+        }
+        tx.execute(
+            "UPDATE metadata SET data=?1 WHERE id=1",
+            [serde_json::to_string(&upgraded.meta)?],
+        )?;
+        tx.execute_batch(include_str!("../migrations/005-auto-start.sql"))?;
+        tx.commit()?;
+        self.state = upgraded;
+        Ok(())
+    }
     pub fn persist(
         &mut self,
         previous: &Workspace,
@@ -471,6 +529,38 @@ impl Store {
                 self.execute_at(&id(), self.state.meta.version, Action::StopAtDeadline, at)?;
             }
         }
+        if (at - self.auto_start_check).abs() > 30_000 {
+            self.auto_start_floor = at;
+        }
+        if self
+            .state
+            .tasks
+            .iter()
+            .any(|t| t.auto_start_at.is_some_and(|start| start <= at))
+        {
+            let previous = self.state.clone();
+            match crate::auto_start::service(&mut self.state, at, self.auto_start_floor) {
+                Ok(true) => {
+                    self.state.meta.version += 1;
+                    if let Err(error) = self.persist(&previous, None) {
+                        self.state = previous;
+                        return Err(error);
+                    }
+                    if actions::active(&previous).is_none()
+                        && actions::active(&self.state).is_some()
+                    {
+                        self.last_tick = std::time::Instant::now();
+                    }
+                    self.forecast_cache = None;
+                }
+                Ok(false) => {}
+                Err(error) => {
+                    self.state = previous;
+                    return Err(error);
+                }
+            }
+        }
+        self.auto_start_check = at;
         Ok(before != (self.state.meta.version, self.state.meta.recovery_required))
     }
     pub fn backup(&self) -> AppResult<String> {
@@ -521,6 +611,9 @@ impl Store {
         self.upgrade_planned_breaks()?;
         self.upgrade_deadline_timers()?;
         self.upgrade_task_planning()?;
+        self.upgrade_auto_start()?;
+        self.auto_start_floor = now();
+        self.auto_start_check = self.auto_start_floor;
         let old = self.state.clone();
         self.state.meta.recovery_required = actions::active(&self.state).is_some();
         for allocation in &mut self.state.allocations {
@@ -538,6 +631,8 @@ impl Store {
             state: Workspace::default(),
             directory: PathBuf::new(),
             last_tick: std::time::Instant::now(),
+            auto_start_floor: now(),
+            auto_start_check: now(),
             forecast_cache: None,
         })
     }
@@ -709,7 +804,7 @@ fn check_schema(conn: &SqlConnection) -> AppResult<()> {
             [],
             |r| r.get(0),
         )?;
-        if ![1, 2, 3, 4].contains(&version) {
+        if ![1, 2, 3, 4, 5].contains(&version) {
             return Err(AppError::new(
                 "schema_version",
                 "This database belongs to an unsupported schema version. It has been preserved.",
@@ -717,4 +812,64 @@ fn check_schema(conn: &SqlConnection) -> AppResult<()> {
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod timer_tests {
+    use super::*;
+
+    #[test]
+    fn auto_start_after_long_idle_does_not_turn_idle_time_into_a_timer_gap() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut store = Store::open(dir.path()).unwrap();
+        let at = now();
+        let apply = |store: &mut Store, action| {
+            store
+                .execute_at(&id(), store.state.meta.version, action, at)
+                .unwrap()
+        };
+        apply(
+            &mut store,
+            Action::SaveCalendar {
+                calendar: Calendar {
+                    timezone: "UTC".into(),
+                    accepted: true,
+                    workdays: vec![1, 2, 3, 4, 5, 6, 7],
+                    start_minute: 0,
+                    end_minute: 1440,
+                    break_start: 0,
+                    break_end: 0,
+                    ..Calendar::default()
+                },
+            },
+        );
+        apply(
+            &mut store,
+            Action::CreateProject {
+                name: "Idle timer fixture".into(),
+                color: "#648ed6".into(),
+            },
+        );
+        let project_id = store.state.projects[0].id.clone();
+        apply(
+            &mut store,
+            Action::CreateTask {
+                auto_start: Some(true),
+                project_id,
+                title: "Start after idle".into(),
+                estimate_seconds: 600,
+                deadline: Some(at + 60_000),
+                priority: "normal".into(),
+                timer_mode: Some(TimerMode::Deadline),
+                planned_start: Some(at),
+            },
+        );
+        store.last_tick = std::time::Instant::now() - std::time::Duration::from_secs(120);
+        assert!(store.service_timers(at + 1).unwrap());
+        store.service_timers(at + 15_001).unwrap();
+        assert!(actions::active(&store.state).is_some());
+        assert!(!store.state.meta.recovery_required);
+        assert_eq!(store.state.segments.len(), 1);
+        assert_eq!(store.state.segments[0].start, at + 1);
+    }
 }

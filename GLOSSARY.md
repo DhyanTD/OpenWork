@@ -12,6 +12,10 @@ _Avoid_: Timer, time block
 A task whose running timer stops at its agreed deadline. Stopping the timer leaves the task open for review and does not mean the work is complete.
 _Avoid_: Automatic completion, forecast finish
 
+**Auto-start**:
+Permission to begin tracking a task at its reserved start while the app is running and no other activity is being tracked. Missed time is not recorded retrospectively, and stopping the timer does not automatically start it again.
+_Avoid_: Automatic scheduling, automatic completion
+
 **Activity**:
 What the person is doing at a particular time, such as task work, junior support, a client hotfix, a meeting, recovery, or a break.
 _Avoid_: Task when there is no defined work outcome
@@ -33,7 +37,7 @@ A task from an earlier work date that has not been explicitly settled. Its origi
 _Avoid_: Settled because its date passed
 
 **Planned start**:
-The chosen time to begin work on a task. Saving it reserves available time without starting a timer or changing a finish-by deadline.
+The chosen time to begin work on a task. It reserves available time independently of permission to start tracking and of a finish-by deadline.
 _Avoid_: Actual start, due time
 
 **Work segment**:
