@@ -36,6 +36,7 @@ type Props = {
   compact?: boolean;
   editEvent?: (event: CalendarEvent) => void;
   schedule?: () => void;
+  proposal?: Preview | null;
 };
 export default function Timeline({
   snapshot,
@@ -48,6 +49,7 @@ export default function Timeline({
   correct,
   selectedTaskId,
   schedule,
+  proposal,
 }: Props) {
   const { state, view_start: from, view_end: to } = snapshot;
   const [editor, setEditor] = useState<Block | null>(null);
@@ -61,6 +63,7 @@ export default function Timeline({
     delta: number;
     mode: string;
   } | null>(null);
+  const [actualDraft, setActualDraft] = useState<Block | null>(null);
   const drag = useRef<{
     id: string;
     y: number;
@@ -69,8 +72,10 @@ export default function Timeline({
   } | null>(null);
   const scale = compact ? 35 : 70;
   const height = ((to - from) / 3600000) * scale;
-  const plannedBlocks = state.meta.plan
+  const acceptedBlocks = state.meta.plan;
+  const plannedBlocks = (proposal?.blocks ?? acceptedBlocks)
     .slice()
+    .map((block) => (actualDraft?.id === block.id ? actualDraft : block))
     .sort((a, b) => a.start - b.start || a.id.localeCompare(b.id));
   const blocks = plannedBlocks.filter((b) => b.start < to && b.end > from);
   const taskCount = new Set(blocks.map((b) => b.task_id)).size;
@@ -94,7 +99,7 @@ export default function Timeline({
     split = false,
     reviseEstimate = false,
   ) {
-    const original = plannedBlocks.find((block) => block.id === changed.id);
+    const original = acceptedBlocks.find((block) => block.id === changed.id);
     if (!original)
       throw new Error("The planned block changed. Refresh and try again.");
     const reply = await call({
@@ -143,8 +148,10 @@ export default function Timeline({
     e.stopPropagation();
     const gesture = drag.current;
     drag.current = null;
-    setGhost(null);
-    if (!gesture || !gesture.delta) return;
+    if (!gesture || !gesture.delta) {
+      setGhost(null);
+      return;
+    }
     const next = {
       ...block,
       start: block.start + (gesture.mode === "move" ? gesture.delta : 0),
@@ -158,7 +165,9 @@ export default function Timeline({
             )
           : block.end + gesture.delta,
     };
-    void preview(next).catch((e: Error) => notify(e.message));
+    void preview(next)
+      .catch((e: Error) => notify(e.message))
+      .finally(() => setGhost(null));
   }
   const rows = Array.from(
     { length: Math.ceil((to - from) / 3600000) + 1 },
@@ -203,7 +212,11 @@ export default function Timeline({
               {taskCount} {taskCount === 1 ? "task" : "tasks"} · {blocks.length}{" "}
               {blocks.length === 1 ? "block" : "blocks"}
             </small>
-            <small>Accepted schedule · draggable</small>
+            <small>
+              {proposal
+                ? "Preview · apply or cancel"
+                : "Accepted schedule · draggable"}
+            </small>
           </span>
           <span className="break-heading">
             <b>
@@ -293,7 +306,8 @@ export default function Timeline({
                 parts.length > 1
                   ? `Part ${parts.findIndex((b) => b.id === block.id) + 1} of ${parts.length}`
                   : "";
-              const delta = ghost?.id === block.id ? ghost.delta : 0;
+              const delta =
+                !proposal && ghost?.id === block.id ? ghost.delta : 0;
               const start =
                 block.start + (ghost?.mode === "resize" ? 0 : delta);
               const end = block.end + delta;
@@ -302,9 +316,9 @@ export default function Timeline({
                   key={block.id}
                   role="button"
                   tabIndex={0}
-                  aria-label={`${item?.title}, planned ${clock(block.start, state.meta.calendar.timezone)}${part ? `, ${part}` : ""}. Enter to edit; arrow keys move five minutes; Shift and arrow keys resize.`}
-                  className={`plan-block ${position(start, end).height < 65 ? "short-block" : ""} ${selectedTaskId === block.task_id ? "selected" : ""} ${block.pinned ? "pinned" : ""} ${ghost?.id === block.id ? "dragging" : ""}`}
-                  title={`Planned: ${item?.title ?? "Task"}${part ? ` · ${part} · same task` : ""} · ${clock(start, state.meta.calendar.timezone)}–${clock(end, state.meta.calendar.timezone)}`}
+                  aria-label={`${item?.title}, planned ${clock(block.start, state.meta.calendar.timezone)}${part ? `, ${part}` : ""}. Enter to edit; arrow keys move five minutes; Shift and arrow keys resize.${proposal ? " Schedule preview; apply or cancel." : ""}`}
+                  className={`plan-block ${position(start, end).height < 65 ? "short-block" : ""} ${selectedTaskId === block.task_id ? "selected" : ""} ${block.pinned ? "pinned" : ""} ${ghost?.id === block.id || actualDraft?.id === block.id ? "dragging" : ""} ${proposal ? "proposal-block" : ""}`}
+                  title={`${proposal ? "Preview" : "Planned"}: ${item?.title ?? "Task"}${part ? ` · ${part} · same task` : ""} · ${clock(start, state.meta.calendar.timezone)}–${clock(end, state.meta.calendar.timezone)}`}
                   style={{
                     ...position(start, end),
                     left: `calc(${(column / columns) * 100}% + 3px)`,
@@ -356,7 +370,8 @@ export default function Timeline({
                 >
                   <span className="block-project">
                     <span className="block-kind">
-                      Plan{project ? ` · ${project.name}` : ""}
+                      {proposal ? "Preview" : "Plan"}
+                      {project ? ` · ${project.name}` : ""}
                     </span>
                     {block.pinned ? (
                       <LockKeyhole size={11} />
@@ -468,7 +483,7 @@ export default function Timeline({
               const item = state.tasks.find(
                 (t) => t.id === segment.activity.task_id && t.status !== "done",
               );
-              const related = plannedBlocks.filter(
+              const related = acceptedBlocks.filter(
                 (b) => b.task_id === segment.activity.task_id,
               );
               const now = Math.max(snapshot.now, Date.now());
@@ -484,6 +499,7 @@ export default function Timeline({
                   scale={scale}
                   compact={compact}
                   plan={plan}
+                  previewPlan={setActualDraft}
                   correct={correct}
                   inspect={() => {
                     if (inspectSegment) inspectSegment(segment);

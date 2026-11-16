@@ -26,6 +26,7 @@ export function ActualBlock({
   resizePlan,
   schedule,
   notify,
+  previewPlan,
 }: {
   segment: Segment;
   top: number;
@@ -42,12 +43,13 @@ export function ActualBlock({
   resizePlan: (block: Block) => Promise<void>;
   schedule?: () => void;
   notify: (message: string) => void;
+  previewPlan: (block: Block | null) => void;
 }) {
   const live = segment.end === null;
   const zone = snapshot.state.meta.calendar.timezone;
   const gesture = useRef<{
     y: number;
-    at: number;
+    baseEnd: number;
     delta: number;
     mode: "move" | "resize";
   } | null>(null);
@@ -55,9 +57,13 @@ export function ActualBlock({
   const [ghost, setGhost] = useState<TimeRange | null>(null);
   const now = () => Math.max(snapshot.now, Date.now());
   const original = { start: segment.start, end: segment.end ?? now() };
-  const range = (delta: number, mode: "move" | "resize", at = now()) =>
+  const range = (
+    delta: number,
+    mode: "move" | "resize",
+    baseEnd = plan?.end ?? now(),
+  ) =>
     live && plan
-      ? { start: plan.start, end: resizeEnd(plan.start, at, delta, now()) }
+      ? { start: plan.start, end: resizeEnd(plan.start, baseEnd, delta, now()) }
       : recordedRange(original, delta, mode, now());
   const begin = (event: PointerEvent<HTMLElement>, mode: "move" | "resize") => {
     event.stopPropagation();
@@ -67,14 +73,20 @@ export function ActualBlock({
     )
       return;
     event.currentTarget.setPointerCapture(event.pointerId);
-    gesture.current = { y: event.clientY, at: now(), delta: 0, mode };
+    gesture.current = {
+      y: event.clientY,
+      baseEnd: plan?.end ?? now(),
+      delta: 0,
+      mode,
+    };
     suppressClick.current = false;
   };
   const review = (changed: TimeRange) => {
     if (live && plan) {
-      void resizePlan({ ...plan, end: changed.end }).catch((error: Error) =>
-        notify(error.message),
-      );
+      previewPlan({ ...plan, end: changed.end });
+      void resizePlan({ ...plan, end: changed.end })
+        .catch((error: Error) => notify(error.message))
+        .finally(() => previewPlan(null));
     } else if (!live) correct(segment, changed, snapshot.state.meta.version);
   };
   const edit = () => {
@@ -118,7 +130,13 @@ export function ActualBlock({
             Math.round(((event.clientY - gesture.current.y) / scale) * 12) *
             300_000;
           gesture.current.delta = delta;
-          setGhost(range(delta, gesture.current.mode, gesture.current.at));
+          const next = range(
+            delta,
+            gesture.current.mode,
+            gesture.current.baseEnd,
+          );
+          setGhost(next);
+          if (live && plan) previewPlan({ ...plan, end: next.end });
         }}
         onPointerUp={(event) => {
           event.stopPropagation();
@@ -127,13 +145,16 @@ export function ActualBlock({
           setGhost(null);
           if (movement?.delta) {
             suppressClick.current = true;
-            review(range(movement.delta, movement.mode, movement.at));
+            review(range(movement.delta, movement.mode, movement.baseEnd));
+          } else {
+            previewPlan(null);
           }
         }}
         onPointerCancel={() => {
           gesture.current = null;
           suppressClick.current = true;
           setGhost(null);
+          previewPlan(null);
         }}
         onClick={() => {
           if (suppressClick.current) {

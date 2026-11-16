@@ -778,6 +778,7 @@ export default function App() {
                 {view === "day" ? (
                   <Timeline
                     snapshot={snapshot}
+                    proposal={proposal}
                     editEvent={(event) => setModal({ kind: "event", event })}
                     propose={propose}
                     notify={notify}
@@ -799,6 +800,7 @@ export default function App() {
                 ) : (
                   <Week
                     date={date}
+                    proposal={proposal}
                     propose={propose}
                     notify={notify}
                     task={select}
@@ -1076,6 +1078,7 @@ function Week({
   segment,
   correct,
   selectedTaskId,
+  proposal,
 }: {
   date: string;
   propose: (preview: Preview) => void;
@@ -1084,6 +1087,7 @@ function Week({
   segment: (segment: Segment) => void;
   correct: CorrectTime;
   selectedTaskId?: string;
+  proposal?: Preview | null;
 }) {
   const weekday = new Date(`${date}T12:00Z`).getUTCDay();
   const monday = addDays(date, -((weekday + 6) % 7));
@@ -1108,6 +1112,7 @@ function Week({
           {queries[i].data ? (
             <Timeline
               snapshot={queries[i].data!}
+              proposal={proposal}
               propose={propose}
               notify={notify}
               task={task}

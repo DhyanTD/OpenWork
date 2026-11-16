@@ -43,3 +43,9 @@ Due by and Remaining effort share one row in New/Edit task. Changing effort or S
 The planner joins adjacent generated continuations to their reservation. This also repairs existing adjoining fragments on reviewed Apply. It preserves intentional splits, pinned boundaries and real calendar gaps. Resize/move previews replace the edited task's automatic remainder instead of keeping it at the old location; deliberately moved future reservations are retained. Planner arithmetic keeps millisecond precision so repeated live reviews do not create fractional-second cards. Current category totals accumulate elapsed time before conversion to whole seconds; source segments and saved reports remain unchanged.
 
 Task-time review shows the resulting block count and explains when an unchanged effort estimate still requires time after a shortened reservation. Positive sub-minute reservations read <1m. Enter opens the editor without submitting it; Review change and Apply remain explicit actions. No schema migration is required.
+
+## Visible resize previews (0.1.14)
+
+Both task handles resize from the accepted planned finish. Dragging the live Actual handle updates the corresponding Planned card as well as its planned-end marker; recorded time keeps its real elapsed height. The proposed card remains visible while its schedule request is pending and during review. Day/week views label candidate blocks Preview and the lane says Apply or cancel. Cancel restores the accepted geometry; Apply and reload retain the changed reservation.
+
+An ongoing reservation keeps its accepted start instead of being visually clipped to the preview time. Capacity, effort and forecasts still use only the future portion, so preserving the historical prefix cannot credit it as additional work. No actual records or commitments are edited by the visual preview.

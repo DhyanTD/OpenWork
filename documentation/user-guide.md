@@ -10,6 +10,8 @@ Use **Review schedule**, inspect the revised finish times, then **Apply schedule
 
 Continuous work stays in one planned card when more remaining time is allocated beside its reservation. Older adjacent automatic fragments are joined when you review and apply a schedule. Actual records are not combined. Real gaps, pinned boundaries and **Split into two blocks** keep separate parts. The review shows the resulting block count; a real reservation shorter than a minute reads **<1m**. If you shorten a reservation without reducing effort, the estimate may still need later time; the review explains this. Select **Also change remaining effort** to shorten the task itself.
 
+When dragging a task handle, watch the Planned card grow or shrink. A running task's Actual handle adjusts from its existing planned finish and updates that same Planned card. The changed size remains visible as **Preview** while you review it. **Apply schedule** keeps it; closing the review restores the saved size. Ongoing reservations keep their accepted start. The Actual card continues to show only the time recorded so far.
+
 Fixed events reserve calendar space without logging work. Planning is bounded to a 90-day horizon and explains conflicts rather than inventing an achievable finish.
 
 ## Capture the real day

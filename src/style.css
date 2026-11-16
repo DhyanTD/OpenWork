@@ -985,6 +985,11 @@ textarea {
 .plan-block.pinned {
   cursor: default;
 }
+.plan-block.proposal-block {
+  border-style: solid;
+  outline: 1px dashed var(--accent);
+  outline-offset: 2px;
+}
 .block-project {
   display: flex;
   justify-content: space-between;

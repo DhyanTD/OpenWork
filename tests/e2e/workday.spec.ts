@@ -1099,8 +1099,7 @@ test("started task and break ends resize with a live lower bound", async ({
   const liveEnd = await dragEnd(liveHandle, 35);
   if (liveEnd.edit?.kind !== "task_time")
     throw new Error("Live handle should adjust the plan");
-  expect(liveEnd.edit.block.end).toBeGreaterThan(liveEnd.anchor + 29 * 60_000);
-  expect(liveEnd.edit.block.end).toBeLessThan(liveEnd.anchor + 31 * 60_000);
+  expect(liveEnd.edit.block.end).toBe(liveEnd.edit.original.end + 30 * 60_000);
   await apply();
   await checkContinuations();
   expect((await get()).state.segments).toEqual(actualTask);
@@ -2497,6 +2496,7 @@ test("repeated expansion and rescheduling keep continuous work in one card and p
     await expect(page.getByRole("dialog")).toHaveCount(0);
   };
   for (const pixels of [17.5, 17.5]) {
+    const beforeHeight = (await firstCard.boundingBox())!.height;
     const handle = firstCard.getByRole("button", {
       name: "Resize Expand without fragments",
       exact: true,
@@ -2510,11 +2510,24 @@ test("repeated expansion and rescheduling keep continuous work in one card and p
       rect.y + rect.height / 2 + pixels,
       { steps: 6 },
     );
+    await expect
+      .poll(async () => (await firstCard.boundingBox())!.height)
+      .toBeGreaterThan(beforeHeight + 10);
+    const draggedHeight = (await firstCard.boundingBox())!.height;
     await page.mouse.up();
     await expect(page.getByRole("dialog")).toContainText(
       "Result: 1 planned block.",
     );
+    await expect(firstCard).toHaveClass(/proposal-block/);
+    expect((await firstCard.boundingBox())!.height).toBeCloseTo(
+      draggedHeight,
+      0,
+    );
     await apply();
+    expect((await firstCard.boundingBox())!.height).toBeCloseTo(
+      draggedHeight,
+      0,
+    );
     await expect(firstCard).toHaveCount(1);
     await expect(secondCards).toHaveCount(1);
     expect(
@@ -2601,4 +2614,162 @@ test("repeated expansion and rescheduling keep continuous work in one card and p
       .locator(".time-lane.planned")
       .getByRole("button", { name: /^Short reservation, planned/ }),
   ).toContainText("<1m");
+});
+
+test("a live task visibly grows from its planned finish through drag review apply and reload", async ({
+  page,
+}, testInfo) => {
+  await page.goto("/");
+  const date = localDate(Date.now(), "UTC");
+  const request = async (body: Request): Promise<Reply> => {
+    const response = await page.request.post("/__openwork", { data: body });
+    const reply: Reply = await response.json();
+    expect(reply.error).toBeNull();
+    return reply;
+  };
+  const get = async () => (await request({ kind: "snapshot", date })).snapshot!;
+  const execute = async (
+    action: Extract<Request, { kind: "execute" }>["action"],
+  ) =>
+    request({
+      kind: "execute",
+      operation: randomUUID(),
+      expected: (await get()).state.meta.version,
+      action,
+    });
+  await execute({ kind: "stop" });
+  for (const task of (await get()).state.tasks.filter(
+    (t) => !t.deleted_at && t.status !== "done",
+  ))
+    await execute({
+      kind: "update_task",
+      id: task.id,
+      status: "done",
+      reason: "Close earlier private browser fixture",
+    });
+  await execute({
+    kind: "save_calendar",
+    calendar: {
+      ...(await get()).state.meta.calendar,
+      accepted: true,
+      timezone: "UTC",
+      workdays: [1, 2, 3, 4, 5, 6, 7],
+      start_minute: 0,
+      end_minute: 1440,
+      break_start: 0,
+      break_end: 0,
+      holidays: [],
+    },
+  });
+  await execute({
+    kind: "create_project",
+    name: "Visible task resizing",
+    color: "#648ed6",
+  });
+  const project = (await get()).state.projects.find(
+    (p) => p.name === "Visible task resizing",
+  )!;
+  const start = Date.now() + 1800;
+  await execute({
+    kind: "create_task",
+    project_id: project.id,
+    title: "Visible live extension",
+    estimate_seconds: 7200,
+    deadline: null,
+    priority: "normal",
+    planned_start: start,
+  });
+  const task = (await get()).state.tasks.find(
+    (t) => t.title === "Visible live extension",
+  )!;
+  await expect.poll(() => Date.now()).toBeGreaterThan(start);
+  await execute({
+    kind: "start",
+    activity: {
+      task_id: task.id,
+      project_id: project.id,
+      title: task.title,
+      category: "focus",
+      notes: "",
+    },
+  });
+  await page.reload();
+  await page.getByLabel("Timeline date", { exact: true }).fill(date);
+  const planned = page
+    .locator(".time-lane.planned")
+    .getByRole("button", { name: /^Visible live extension, planned/ });
+  const actual = page
+    .locator(".actual-block.recording")
+    .filter({ hasText: task.title });
+  const handle = actual.getByRole("button", {
+    name: `Adjust planned end for ${task.title}`,
+    exact: true,
+  });
+  const original = (await get()).state.meta.plan.find(
+    (b) => b.task_id === task.id,
+  )!;
+  const actualRecords = (await get()).state.segments;
+  const initialHeight = (await planned.boundingBox())!.height;
+  const drag = async () => {
+    await handle.scrollIntoViewIfNeeded();
+    const rect = (await handle.boundingBox())!;
+    await page.mouse.move(rect.x + rect.width / 2, rect.y + rect.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(
+      rect.x + rect.width / 2,
+      rect.y + rect.height / 2 + 35,
+      { steps: 6 },
+    );
+    await expect
+      .poll(async () => (await planned.boundingBox())!.height)
+      .toBeGreaterThan(initialHeight + 33);
+    expect((await actual.boundingBox())!.height).toBeLessThan(45);
+    await page.screenshot({
+      path: testInfo.outputPath("open-work-visible-resize-drag.png"),
+    });
+    await page.mouse.up();
+    await expect(
+      page.getByRole("heading", {
+        name: "Review your revised plan",
+        exact: true,
+      }),
+    ).toBeVisible();
+    await expect(planned).toHaveClass(/proposal-block/);
+    expect((await planned.boundingBox())!.height).toBeCloseTo(
+      initialHeight + 35,
+      0,
+    );
+    const untouched = (await get()).state.meta.plan.find(
+      (b) => b.task_id === task.id,
+    )!;
+    expect(untouched).toEqual(original);
+  };
+  await drag();
+  await page.getByRole("button", { name: "Close dialog", exact: true }).click();
+  expect((await planned.boundingBox())!.height).toBeCloseTo(initialHeight, 0);
+  await expect(planned).not.toHaveClass(/proposal-block/);
+  await drag();
+  await page
+    .getByRole("button", { name: "Apply schedule", exact: true })
+    .click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  expect((await planned.boundingBox())!.height).toBeCloseTo(
+    initialHeight + 35,
+    0,
+  );
+  const applied = (await get()).state.meta.plan.find(
+    (b) => b.task_id === task.id,
+  )!;
+  expect(applied.start).toBe(original.start);
+  expect(applied.end).toBe(original.end + 1_800_000);
+  expect((await get()).state.segments).toEqual(actualRecords);
+  await page.reload();
+  await page.getByLabel("Timeline date", { exact: true }).fill(date);
+  expect((await planned.boundingBox())!.height).toBeCloseTo(
+    initialHeight + 35,
+    0,
+  );
+  await page.screenshot({
+    path: testInfo.outputPath("open-work-visible-resize-applied.png"),
+  });
 });
