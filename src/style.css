@@ -288,7 +288,7 @@ textarea {
 }
 .project-tree {
   flex: 1;
-  min-height: 0;
+  min-height: 56px;
   overflow: auto;
   scrollbar-width: thin;
 }

@@ -1855,6 +1855,9 @@ test("the sidebar keeps one project open and collapses history at the bottom", a
     .getByRole("button", { name: backlog.title, exact: true })
     .scrollIntoViewIfNeeded();
   await expect(settledToggle).toBeInViewport();
+  expect(
+    (await sidebar.locator(".project-tree").boundingBox())!.height,
+  ).toBeGreaterThanOrEqual(56);
   await expect(
     sidebar.getByRole("button", { name: "Settings", exact: true }),
   ).toBeInViewport();
