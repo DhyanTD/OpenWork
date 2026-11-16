@@ -106,7 +106,13 @@ test("a workday keeps plans, interruptions, actual records and reports separate"
     const timerBefore = await page
       .getByRole("region", { name: "Activity timer" })
       .boundingBox();
+    await expect(page.locator(".time-axis > span")).toHaveCount(25);
+    await expect(page.locator(".time-axis > span").first()).toHaveText("00:00");
+    await expect(page.locator(".time-axis > span").last()).toHaveText("24:00");
     await page.locator(".time-axis > span").last().scrollIntoViewIfNeeded();
+    await page.screenshot({
+      path: testInfo.outputPath("open-work-full-day-end.png"),
+    });
     const timerAfter = await page
       .getByRole("region", { name: "Activity timer" })
       .boundingBox();
@@ -117,6 +123,9 @@ test("a workday keeps plans, interruptions, actual records and reports separate"
       ),
     ).toBe(true);
     await page.locator(".time-axis > span").first().scrollIntoViewIfNeeded();
+    await page.screenshot({
+      path: testInfo.outputPath("open-work-full-day-start.png"),
+    });
     await page.keyboard.press("Control+Shift+i");
     await expect(page.getByRole("dialog")).toContainText("interruption");
     await page.keyboard.press("Escape");
@@ -888,6 +897,7 @@ test("break chips and task duration changes are reviewed before saving", async (
     name: "Resize Lunch break",
     exact: true,
   });
+  await handle.scrollIntoViewIfNeeded();
   const rect = await handle.boundingBox();
   expect(rect).not.toBeNull();
   await page.mouse.move(rect!.x + rect!.width / 2, rect!.y + rect!.height / 2);
@@ -904,6 +914,7 @@ test("break chips and task duration changes are reviewed before saving", async (
     .click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(lunch).toHaveAttribute("title", /13:00–14:10/);
+  await lunch.scrollIntoViewIfNeeded();
   const lunchRect = await lunch.boundingBox();
   expect(lunchRect).not.toBeNull();
   await page.mouse.move(lunchRect!.x + lunchRect!.width / 2, lunchRect!.y + 10);
@@ -1381,6 +1392,12 @@ test("planned handles and recorded duration corrections work directly on the tim
     path: testInfo.outputPath("open-work-actual-handles.png"),
   });
   await page.getByRole("button", { name: "Week", exact: true }).click();
+  await expect(page.locator(".week-day .time-axis")).toHaveCount(7);
+  for (const axis of await page.locator(".week-day .time-axis").all()) {
+    await expect(axis.locator("span")).toHaveCount(25);
+    await expect(axis.locator("span").first()).toHaveText("00:00");
+    await expect(axis.locator("span").last()).toHaveText("24:00");
+  }
   await expect(
     page.getByRole("button", {
       name: "Resize actual Timeline correction work",
