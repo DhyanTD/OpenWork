@@ -50,6 +50,7 @@ impl Store {
         store.load()?;
         store.upgrade_planned_breaks()?;
         store.upgrade_deadline_timers()?;
+        store.upgrade_task_planning()?;
         if actions::active(&store.state).is_some() {
             let previous = store.state.clone();
             store.state.meta.recovery_required = true;
@@ -210,6 +211,79 @@ impl Store {
             [serde_json::to_string(&upgraded.meta)?],
         )?;
         tx.execute_batch(include_str!("../migrations/003-deadline-timers.sql"))?;
+        tx.commit()?;
+        self.state = upgraded;
+        Ok(())
+    }
+    fn upgrade_task_planning(&mut self) -> AppResult<()> {
+        let version: i64 =
+            self.conn
+                .query_row("SELECT max(version) FROM schema_versions", [], |r| r.get(0))?;
+        if version >= 4 {
+            return Ok(());
+        }
+        let populated: bool =
+            self.conn
+                .query_row("SELECT EXISTS(SELECT 1 FROM entities)", [], |r| r.get(0))?;
+        if populated || self.state.meta.version > 2 {
+            self.backup()?;
+        }
+        let mut upgraded = self.state.clone();
+        let at = now();
+        let zone = planner::zone(&upgraded.meta.calendar)?;
+        let today = planner::date_at(at, zone);
+        for task in &mut upgraded.tasks {
+            if task.created_at == 0 {
+                task.created_at = task.estimate_at;
+            }
+            if task.planned_start.is_none() {
+                task.planned_start = upgraded
+                    .meta
+                    .plan
+                    .iter()
+                    .filter(|b| b.task_id == task.id)
+                    .map(|b| b.start)
+                    .min();
+                if task.planned_start.is_none() && planner::date_at(task.created_at, zone) == today
+                {
+                    task.planned_start = Some(task.created_at);
+                }
+            }
+            if task.status == "done" && task.settled_at.is_none() {
+                task.settled_at = Some(task.created_at);
+            }
+        }
+        crate::task_planning::reserve_today(&mut upgraded, at)?;
+        upgraded.meta.version += 1;
+        let audit = Audit { id: id(), sequence: upgraded.audit.len() as u64 + 1, at,
+            kind: "schema_migration".into(), reason: "Preserved work dates; previous open work remains unsettled; enabled task planning and menus".into(), before: "3".into(), after: "4".into() };
+        if populated {
+            upgraded.audit.push(std::sync::Arc::new(audit));
+        }
+        let tx = self.conn.transaction()?;
+        for task in &upgraded.tasks {
+            tx.execute(
+                "UPDATE entities SET data=?1 WHERE id=?2 AND kind='task'",
+                params![serde_json::to_string(task)?, task.id],
+            )?;
+        }
+        for entry in &upgraded.breaks {
+            tx.execute(
+                "UPDATE entities SET data=?1 WHERE id=?2 AND kind='break'",
+                params![serde_json::to_string(entry)?, entry.id],
+            )?;
+        }
+        for entry in upgraded.audit.iter().skip(self.state.audit.len()) {
+            tx.execute(
+                "INSERT INTO entities(id,kind,data) VALUES(?1,'audit',?2)",
+                params![entry.id, serde_json::to_string(entry)?],
+            )?;
+        }
+        tx.execute(
+            "UPDATE metadata SET data=?1 WHERE id=1",
+            [serde_json::to_string(&upgraded.meta)?],
+        )?;
+        tx.execute_batch(include_str!("../migrations/004-task-planning.sql"))?;
         tx.commit()?;
         self.state = upgraded;
         Ok(())
@@ -444,6 +518,7 @@ impl Store {
         self.load()?;
         self.upgrade_planned_breaks()?;
         self.upgrade_deadline_timers()?;
+        self.upgrade_task_planning()?;
         let old = self.state.clone();
         self.state.meta.recovery_required = actions::active(&self.state).is_some();
         for allocation in &mut self.state.allocations {
@@ -497,7 +572,18 @@ impl Store {
                 reply.allocation_preview =
                     Some(actions::export_preview(&self.state, &segment_ids, &date)?)
             }
-            Request::Snapshot { date } => reply.snapshot = Some(self.snapshot(&date, at)?),
+            Request::Snapshot { date } => {
+                let old = self.state.clone();
+                if crate::task_planning::reserve_today(&mut self.state, at)? {
+                    self.state.meta.version += 1;
+                    if let Err(error) = self.persist(&old, None) {
+                        self.state = old;
+                        return Err(error);
+                    }
+                    self.forecast_cache = None;
+                }
+                reply.snapshot = Some(self.snapshot(&date, at)?);
+            }
             Request::Execute {
                 operation,
                 expected,
@@ -621,7 +707,7 @@ fn check_schema(conn: &SqlConnection) -> AppResult<()> {
             [],
             |r| r.get(0),
         )?;
-        if ![1, 2, 3].contains(&version) {
+        if ![1, 2, 3, 4].contains(&version) {
             return Err(AppError::new(
                 "schema_version",
                 "This database belongs to an unsupported schema version. It has been preserved.",

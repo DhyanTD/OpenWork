@@ -1,0 +1,356 @@
+use chrono::{TimeZone, Utc};
+use open_work::{actions, model::*, store::Store, task_planning};
+
+fn at(hour: u32, minute: u32) -> i64 {
+    Utc.with_ymd_and_hms(2026, 11, 16, hour, minute, 0)
+        .unwrap()
+        .timestamp_millis()
+}
+fn apply(store: &mut Store, action: Action, time: i64) {
+    store
+        .execute_at(&id(), store.state.meta.version, action, time)
+        .unwrap();
+}
+fn setup() -> (tempfile::TempDir, Store) {
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = Store::open(dir.path()).unwrap();
+    apply(
+        &mut store,
+        Action::SaveCalendar {
+            calendar: Calendar {
+                accepted: true,
+                timezone: "UTC".into(),
+                break_start: 0,
+                break_end: 0,
+                ..Calendar::default()
+            },
+        },
+        at(9, 0),
+    );
+    apply(
+        &mut store,
+        Action::CreateProject {
+            name: "Planning".into(),
+            color: "#648ed6".into(),
+        },
+        at(9, 0),
+    );
+    (dir, store)
+}
+fn create(store: &mut Store, start: Option<i64>) -> Task {
+    apply(
+        store,
+        Action::CreateTask {
+            project_id: store.state.projects[0].id.clone(),
+            title: format!("Work {}", store.state.tasks.len()),
+            estimate_seconds: 1800,
+            deadline: Some(at(17, 0)),
+            priority: "normal".into(),
+            timer_mode: None,
+            planned_start: start,
+        },
+        at(9, 0),
+    );
+    store.state.tasks.last().unwrap().clone()
+}
+fn update(id: &str, status: Option<&str>, deleted: Option<bool>) -> Action {
+    Action::UpdateTask {
+        id: id.into(),
+        status: status.map(str::to_string),
+        priority: None,
+        deleted,
+        reason: "Reviewed task change".into(),
+    }
+}
+fn start(task: &Task) -> Action {
+    Action::Start {
+        activity: Activity {
+            task_id: Some(task.id.clone()),
+            project_id: Some(task.project_id.clone()),
+            title: task.title.clone(),
+            category: "focus".into(),
+            notes: String::new(),
+        },
+    }
+}
+
+#[test]
+fn saving_a_start_reserves_once_without_starting_timer_or_changing_existing_work() {
+    let (_dir, mut store) = setup();
+    let first = create(&mut store, Some(at(11, 0)));
+    let existing = store.state.meta.plan.clone();
+    let second = create(&mut store, Some(at(11, 0)));
+    assert_eq!(store.state.meta.plan[0], existing[0]);
+    let block = store
+        .state
+        .meta
+        .plan
+        .iter()
+        .find(|b| b.task_id == second.id)
+        .unwrap();
+    assert_eq!((block.start, block.end), (at(11, 30), at(12, 0)));
+    assert_eq!(store.state.tasks[1].planned_start, Some(at(11, 0)));
+    assert_eq!(store.state.tasks[0], first);
+    assert!(store.state.segments.is_empty());
+    let before = store.state.clone();
+    assert!(!task_planning::reserve_today(&mut store.state, at(9, 0)).unwrap());
+    assert_eq!(store.state, before);
+}
+
+#[test]
+fn today_planning_runs_once_in_start_order_and_never_carries_yesterday_forward() {
+    let (_dir, mut store) = setup();
+    let later = create(&mut store, None);
+    let earlier = create(&mut store, None);
+    store.state.tasks[0].planned_start = Some(at(12, 0));
+    store.state.tasks[1].planned_start = Some(at(11, 0));
+    assert!(task_planning::reserve_today(&mut store.state, at(9, 0)).unwrap());
+    assert_eq!(store.state.meta.plan[0].task_id, earlier.id);
+    assert_eq!(store.state.meta.plan[1].task_id, later.id);
+    assert!(!task_planning::reserve_today(&mut store.state, at(9, 0)).unwrap());
+    let before = store.state.clone();
+    assert!(!task_planning::reserve_today(&mut store.state, at(9, 0) + 86_400_000).unwrap());
+    assert_eq!(store.state, before);
+    assert!(store.state.segments.is_empty());
+}
+
+#[test]
+fn reviewed_schedule_dates_are_audited_and_restored_by_undo() {
+    let (_dir, mut store) = setup();
+    let task = create(&mut store, Some(at(11, 0)));
+    let plan = store.state.meta.plan.clone();
+    let mut moved = plan.clone();
+    moved[0].start += 86_400_000;
+    moved[0].end += 86_400_000;
+    apply(
+        &mut store,
+        Action::ApplyPlan {
+            blocks: moved,
+            anchor: at(9, 0),
+            reason: "Move to tomorrow".into(),
+        },
+        at(9, 0),
+    );
+    assert_eq!(
+        store.state.tasks[0].planned_start,
+        Some(at(11, 0) + 86_400_000)
+    );
+    let audit_id = store
+        .state
+        .audit
+        .iter()
+        .rev()
+        .find(|a| a.kind == "apply_plan")
+        .unwrap()
+        .id
+        .clone();
+    apply(&mut store, Action::UndoPlan { audit_id }, at(9, 0));
+    assert_eq!(store.state.tasks[0].planned_start, task.planned_start);
+    assert_eq!(store.state.meta.plan, plan);
+    assert_eq!(
+        store.state.tasks[0].original_deadline,
+        task.original_deadline
+    );
+}
+
+#[test]
+fn future_starts_backlog_and_flexible_breaks_remain_distinct() {
+    let (_dir, mut store) = setup();
+    let backlog = create(&mut store, None);
+    store.state.breaks.push(PlannedBreak {
+        id: format!("break-{}", id()),
+        title: "Coffee".into(),
+        break_type: "coffee".into(),
+        preferred_start: at(11, 15),
+        start: at(11, 15),
+        end: at(11, 35),
+        mode: "after_task".into(),
+        archived: false,
+    });
+    let task = create(&mut store, Some(at(11, 0)));
+    let block = store
+        .state
+        .meta
+        .plan
+        .iter()
+        .find(|b| b.task_id == task.id)
+        .unwrap();
+    assert_eq!((block.start, block.end), (at(11, 0), at(11, 30)));
+    assert_eq!(
+        (store.state.breaks[0].start, store.state.breaks[0].end),
+        (at(11, 30), at(11, 50))
+    );
+    assert!(!store
+        .state
+        .meta
+        .plan
+        .iter()
+        .any(|b| b.task_id == backlog.id));
+    let future = create(&mut store, Some(at(11, 0) + 86_400_000));
+    assert_eq!(
+        store
+            .state
+            .meta
+            .plan
+            .iter()
+            .find(|b| b.task_id == future.id)
+            .unwrap()
+            .start,
+        at(11, 0) + 86_400_000
+    );
+    assert!(store.state.segments.is_empty());
+}
+
+#[test]
+fn settling_closes_only_its_timer_and_keeps_work_commitments_and_saved_reports() {
+    let (dir, mut store) = setup();
+    let task = create(&mut store, Some(at(11, 0)));
+    apply(&mut store, start(&task), at(11, 0));
+    let original = store.state.segments[0].clone();
+    let report = open_work::reports::report(&store.state, "2026-11-16", at(11, 9)).unwrap();
+    apply(&mut store, Action::SaveReport { report }, at(11, 9));
+    let saved = store.state.reports.clone();
+    apply(&mut store, update(&task.id, Some("done"), None), at(11, 10));
+    assert!(actions::active(&store.state).is_none());
+    assert_eq!(store.state.tasks[0].settled_at, Some(at(11, 10)));
+    assert_eq!(store.state.tasks[0].status, "done");
+    assert_eq!(store.state.segments[0].id, original.id);
+    assert_eq!(store.state.segments[0].start, original.start);
+    assert_eq!(store.state.segments[0].end, Some(at(11, 10)));
+    assert_eq!(
+        store.state.tasks[0].original_deadline,
+        task.original_deadline
+    );
+    assert_eq!(store.state.reports, saved);
+    assert!(store
+        .execute_at(&id(), store.state.meta.version, start(&task), at(11, 11))
+        .is_err());
+    apply(&mut store, update(&task.id, Some("open"), None), at(11, 11));
+    assert_eq!(store.state.tasks[0].settled_at, None);
+    let reopened = store.state.clone();
+    assert!(!task_planning::reserve_today(&mut store.state, at(11, 11) + 86_400_000).unwrap());
+    assert_eq!(store.state, reopened); // Earlier work remains unsettled, not silently moved.
+    let segments = store.state.segments.clone();
+    apply(&mut store, update(&task.id, None, Some(true)), at(11, 12));
+    assert_eq!(store.state.tasks[0].deleted_at, Some(at(11, 12)));
+    assert_eq!(store.state.segments, segments);
+    assert_eq!(store.state.reports, saved);
+    drop(store);
+    let store = Store::open(dir.path()).unwrap();
+    assert_eq!(store.state.tasks[0].deleted_at, Some(at(11, 12)));
+    assert_eq!(store.state.segments, segments);
+}
+
+#[test]
+fn blocked_and_deleted_tasks_release_time_and_failures_roll_back_everything() {
+    let (_dir, mut store) = setup();
+    let task = create(&mut store, Some(at(11, 0)));
+    apply(&mut store, start(&task), at(11, 0));
+    store.conn.execute_batch("CREATE TRIGGER reject_task BEFORE UPDATE OF data ON entities WHEN NEW.kind='task' BEGIN SELECT RAISE(ABORT,'fixture failure'); END;").unwrap();
+    let before = store.state.clone();
+    assert!(store
+        .execute_at(
+            &id(),
+            store.state.meta.version,
+            update(&task.id, Some("done"), None),
+            at(11, 5)
+        )
+        .is_err());
+    assert_eq!(store.state, before);
+    store
+        .conn
+        .execute_batch("DROP TRIGGER reject_task")
+        .unwrap();
+    apply(
+        &mut store,
+        update(&task.id, Some("blocked"), None),
+        at(11, 5),
+    );
+    assert!(actions::active(&store.state).is_none());
+    assert!(!store.state.meta.plan.iter().any(|b| b.end > at(11, 5)));
+    assert!(store
+        .execute_at(&id(), store.state.meta.version, start(&task), at(11, 6))
+        .is_err());
+    let other = create(&mut store, Some(at(12, 0)));
+    apply(&mut store, start(&other), at(12, 0));
+    let active = actions::active(&store.state).unwrap().clone();
+    apply(&mut store, update(&task.id, None, Some(true)), at(12, 1));
+    assert_eq!(actions::active(&store.state).unwrap(), &active);
+}
+
+#[test]
+fn schema_three_upgrade_backs_up_legacy_dates_and_failure_is_atomic() {
+    for fail in [false, true] {
+        let (dir, store) = setup();
+        let mut store = store;
+        let task = create(&mut store, Some(at(11, 0)));
+        let mut legacy = serde_json::to_value(&task).unwrap();
+        for key in ["planned_start", "created_at", "settled_at", "deleted_at"] {
+            legacy.as_object_mut().unwrap().remove(key);
+        }
+        store
+            .conn
+            .execute(
+                "UPDATE entities SET data=?1 WHERE id=?2",
+                rusqlite::params![legacy.to_string(), task.id],
+            )
+            .unwrap();
+        store
+            .conn
+            .execute("DELETE FROM schema_versions WHERE version=4", [])
+            .unwrap();
+        if fail {
+            store.conn.execute_batch("CREATE TRIGGER reject_upgrade BEFORE INSERT ON schema_versions WHEN NEW.version=4 BEGIN SELECT RAISE(ABORT,'fixture failure'); END;").unwrap();
+        }
+        let metadata: String = store
+            .conn
+            .query_row("SELECT data FROM metadata WHERE id=1", [], |r| r.get(0))
+            .unwrap();
+        drop(store);
+        let result = Store::open(dir.path());
+        if fail {
+            assert!(result.is_err());
+            let conn = rusqlite::Connection::open(dir.path().join("open-work.sqlite")).unwrap();
+            assert_eq!(
+                conn.query_row("SELECT max(version) FROM schema_versions", [], |r| r
+                    .get::<_, i64>(0))
+                    .unwrap(),
+                3
+            );
+            assert_eq!(
+                conn.query_row("SELECT data FROM metadata WHERE id=1", [], |r| r
+                    .get::<_, String>(0))
+                    .unwrap(),
+                metadata
+            );
+            assert_eq!(
+                conn.query_row("SELECT data FROM entities WHERE id=?1", [&task.id], |r| {
+                    r.get::<_, String>(0)
+                })
+                .unwrap(),
+                legacy.to_string()
+            );
+        } else {
+            let mut upgraded = result.unwrap();
+            assert_eq!(upgraded.state.tasks[0].created_at, task.estimate_at);
+            assert_eq!(upgraded.state.tasks[0].planned_start, Some(at(11, 0)));
+            assert_eq!(
+                upgraded.state.tasks[0].original_deadline,
+                task.original_deadline
+            );
+            let backup = std::fs::read_dir(dir.path().join("backups"))
+                .unwrap()
+                .filter_map(Result::ok)
+                .map(|e| e.path())
+                .find(|p| p.extension().is_some_and(|e| e == "sqlite"))
+                .unwrap();
+            assert!(upgraded
+                .handle(Request::Restore {
+                    path: backup.to_string_lossy().into()
+                })
+                .error
+                .is_none());
+            assert_eq!(upgraded.state.tasks[0].planned_start, Some(at(11, 0)));
+        }
+    }
+}

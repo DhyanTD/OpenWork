@@ -82,7 +82,7 @@ pub fn report(state: &Workspace, date: &str, at: i64) -> AppResult<Report> {
         })
         .unwrap_or_else(|| "—".into())
     };
-    for task in &state.tasks {
+    for task in state.tasks.iter().filter(|t| t.deleted_at.is_none()) {
         let f = preview.forecasts.iter().find(|f| f.task_id == task.id);
         text.push_str(&format!(
             "| {} | {} min | {} | {} | {} | {} min |\n",

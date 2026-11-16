@@ -21,12 +21,20 @@ A reservation of future time for a task or activity. Moving a planned block chan
 _Avoid_: Time log, actual work
 
 **Scheduled date**:
-The first planned-work date for a task on or after the date being reviewed. It organizes the task list without changing the task's plan.
+The local date on which work on a task is intended to begin. A reservation may start later when that time is unavailable.
 _Avoid_: Deadline, forecast finish
 
 **Settled task**:
-A task placed in the past-work view because it is completed or all of its planned blocks are before the date being reviewed. Settling does not complete, archive or otherwise change the task.
-_Avoid_: Completed task when the task remains open
+A task explicitly marked completed and put aside from active planning after review. Its recorded time and commitment history are retained.
+_Avoid_: Automatically completed, previous-date task
+
+**Unsettled task**:
+A task from an earlier work date that has not been explicitly settled. Its original work date stays visible until it is rescheduled or settled.
+_Avoid_: Settled because its date passed
+
+**Planned start**:
+The chosen time to begin work on a task. Saving it reserves available time without starting a timer or changing a finish-by deadline.
+_Avoid_: Actual start, due time
 
 **Work segment**:
 A recorded interval of actual activity. One person can have only one active activity at a time.

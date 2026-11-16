@@ -202,6 +202,7 @@ fn setup() -> (tempfile::TempDir, Store, String) {
             estimate_seconds: 7200,
             deadline: Some(time(11, 0)),
             priority: "normal".into(),
+            planned_start: None,
         },
         time(9, 0),
     );
@@ -346,7 +347,8 @@ fn rejected_write_leaves_state_and_audit_unchanged() {
                 title: "X".into(),
                 estimate_seconds: 1,
                 deadline: None,
-                priority: "normal".into()
+                priority: "normal".into(),
+                planned_start: None,
             },
             time(9, 0)
         )
@@ -561,6 +563,8 @@ fn backdated_work_before_estimate_checkpoint_is_not_credited_twice() {
             deadline: task.deadline,
             status: "open".into(),
             reason: "Re-estimated".into(),
+            priority: None,
+            schedule: None,
         },
         time(10, 0),
     );
@@ -705,6 +709,8 @@ fn fixed_meeting_and_commitment_revisions_preserve_baseline() {
             deadline: Some(time(12, 0)),
             status: "open".into(),
             reason: "Manager approved new commitment".into(),
+            priority: None,
+            schedule: None,
         },
         time(9, 0),
     );
@@ -844,6 +850,7 @@ fn explicit_future_start_is_separate_from_due_date_and_persists_on_the_selected_
             estimate_seconds: 1800,
             deadline: Some(monday),
             priority: "normal".into(),
+            planned_start: None,
         },
         time(9, 0),
     );
@@ -880,7 +887,10 @@ fn explicit_future_start_is_separate_from_due_date_and_persists_on_the_selected_
         },
         time(9, 0),
     );
-    assert_eq!(store.state.tasks[1], task); // No deadline/estimate rewrite.
+    let mut scheduled_task = task.clone();
+    scheduled_task.planned_start = Some(monday);
+    scheduled_task.version += 1;
+    assert_eq!(store.state.tasks[1], scheduled_task); // No deadline/estimate rewrite.
     assert!(store.state.segments.is_empty());
     let snapshot = store.snapshot("2026-11-02", time(9, 0)).unwrap();
     let placed = snapshot
@@ -928,6 +938,7 @@ fn scheduled_remaining_work_skips_breaks_fixed_events_and_other_manual_reservati
             estimate_seconds: 1800,
             deadline: None,
             priority: "normal".into(),
+            planned_start: None,
         },
         time(9, 0),
     );

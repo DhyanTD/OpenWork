@@ -99,7 +99,7 @@ pub fn preview(state: &Workspace, at: i64, edit: &TimelineEdit) -> AppResult<Pre
             let task = candidate
                 .tasks
                 .iter_mut()
-                .find(|t| t.id == block.task_id && t.status != "done")
+                .find(|t| t.id == block.task_id && t.plannable())
                 .ok_or_else(|| AppError::new("validation", "Choose an open task"))?;
             if original.id != block.id
                 || original.task_id != block.task_id

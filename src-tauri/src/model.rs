@@ -29,6 +29,14 @@ pub struct Task {
     pub deadline: Option<i64>,
     #[serde(default)]
     pub timer_mode: TimerMode,
+    #[serde(default)]
+    pub planned_start: Option<i64>,
+    #[serde(default)]
+    pub created_at: i64,
+    #[serde(default)]
+    pub settled_at: Option<i64>,
+    #[serde(default)]
+    pub deleted_at: Option<i64>,
     pub priority: String,
     pub status: String,
     pub order: i64,
@@ -42,6 +50,19 @@ pub struct ExternalTask {
     pub due_date: Option<String>,
     pub status: Option<String>,
     pub fetched_at: i64,
+}
+impl Task {
+    pub fn plannable(&self) -> bool {
+        self.deleted_at.is_none()
+            && self.settled_at.is_none()
+            && ["open", "in_progress"].contains(&self.status.as_str())
+    }
+}
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum TaskSchedule {
+    Backlog,
+    Start { at: i64 },
 }
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, TS)]
 pub struct CalendarEvent {
@@ -367,6 +388,9 @@ pub enum Action {
         #[serde(default)]
         #[ts(optional)]
         timer_mode: Option<TimerMode>,
+        #[serde(default)]
+        #[ts(optional)]
+        planned_start: Option<i64>,
     },
     EditTask {
         id: String,
@@ -380,6 +404,25 @@ pub enum Action {
         #[serde(default)]
         #[ts(optional)]
         timer_mode: Option<TimerMode>,
+        #[serde(default)]
+        #[ts(optional)]
+        priority: Option<String>,
+        #[serde(default)]
+        #[ts(optional)]
+        schedule: Option<TaskSchedule>,
+    },
+    UpdateTask {
+        id: String,
+        #[serde(default)]
+        #[ts(optional)]
+        status: Option<String>,
+        #[serde(default)]
+        #[ts(optional)]
+        priority: Option<String>,
+        #[serde(default)]
+        #[ts(optional)]
+        deleted: Option<bool>,
+        reason: String,
     },
     Start {
         activity: Activity,
@@ -553,6 +596,7 @@ mod bindings {
             TimerMode::decl(),
             Project::decl(),
             Task::decl(),
+            TaskSchedule::decl(),
             ExternalTask::decl(),
             CalendarEvent::decl(),
             PlannedBreak::decl(),

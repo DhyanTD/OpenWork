@@ -38,6 +38,7 @@ fn setup(mode: TimerMode, deadline: Option<i64>, at: i64) -> (tempfile::TempDir,
             deadline,
             priority: "normal".into(),
             timer_mode: Some(mode),
+            planned_start: None,
         },
         at,
     );
@@ -65,6 +66,8 @@ fn edit(store: &mut Store, due: Option<i64>, mode: Option<TimerMode>, at: i64) {
             status: "open".into(),
             reason: "Reviewed timer limit".into(),
             timer_mode: mode,
+            priority: None,
+            schedule: None,
         },
         at,
     );
@@ -275,7 +278,7 @@ fn schema_two_upgrade_preserves_manual_defaults_and_failure_preserves_database()
             .unwrap();
         store
             .conn
-            .execute("DELETE FROM schema_versions WHERE version=3", [])
+            .execute("DELETE FROM schema_versions WHERE version>=3", [])
             .unwrap();
         if fail {
             store.conn.execute_batch("CREATE TRIGGER reject_timer_upgrade BEFORE INSERT ON schema_versions WHEN NEW.version=3 BEGIN SELECT RAISE(ABORT,'reject upgrade'); END;").unwrap();
@@ -306,7 +309,7 @@ fn schema_two_upgrade_preserves_manual_defaults_and_failure_preserves_database()
                     .query_row("SELECT max(version) FROM schema_versions", [], |r| r
                         .get::<_, i64>(0))
                     .unwrap(),
-                3
+                4
             );
             let backup = std::fs::read_dir(dir.path().join("backups"))
                 .unwrap()
@@ -343,7 +346,9 @@ fn auto_stop_tasks_reject_missing_or_past_due_times() {
                     deadline: due,
                     status: "open".into(),
                     reason: "Missing future due time".into(),
-                    timer_mode: Some(TimerMode::Deadline)
+                    timer_mode: Some(TimerMode::Deadline),
+                    priority: None,
+                    schedule: None,
                 },
                 START
             )

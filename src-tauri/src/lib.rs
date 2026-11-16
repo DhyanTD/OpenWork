@@ -7,5 +7,6 @@ pub mod planner;
 pub mod reports;
 pub mod store;
 
+pub mod task_planning;
 pub mod timeline;
 pub mod timer;

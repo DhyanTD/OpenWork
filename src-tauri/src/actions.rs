@@ -1,4 +1,4 @@
-use crate::{model::*, planner, timeline};
+use crate::{model::*, planner, task_planning, timeline};
 use chrono::{Duration, TimeZone};
 use std::sync::Arc;
 
@@ -49,10 +49,50 @@ pub fn due_deadline(state: &Workspace, at: i64) -> Option<i64> {
         .filter(|due| *due <= at)
 }
 fn validate_start_time(state: &Workspace, activity: &Activity, at: i64) -> AppResult<()> {
+    if activity
+        .task_id
+        .as_ref()
+        .is_some_and(|id| state.tasks.iter().any(|t| &t.id == id && !t.plannable()))
+    {
+        return Err(AppError::new(
+            "validation",
+            "Reopen or unblock this task before starting it",
+        ));
+    }
     if activity_deadline(state, activity).is_some_and(|due| due <= at) {
         return Err(AppError::new("deadline_passed", "This task's auto-stop deadline has passed. Extend its due time or choose a standard task."));
     }
     Ok(())
+}
+fn validate_priority(priority: &str) -> AppResult<()> {
+    if !["low", "normal", "high"].contains(&priority) {
+        return Err(AppError::new(
+            "validation",
+            "Choose Low, Normal or High priority",
+        ));
+    }
+    Ok(())
+}
+fn deactivate_task(state: &mut Workspace, task_id: &str, at: i64) {
+    if active(state).is_some_and(|s| s.activity.task_id.as_deref() == Some(task_id)) {
+        close(state, due_deadline(state, at).unwrap_or(at));
+    }
+    state
+        .meta
+        .resume_stack
+        .retain(|a| a.task_id.as_deref() != Some(task_id));
+    for block in state
+        .meta
+        .plan
+        .iter_mut()
+        .filter(|b| b.task_id == task_id && b.start < at && b.end > at)
+    {
+        block.end = at;
+    }
+    state
+        .meta
+        .plan
+        .retain(|b| b.task_id != task_id || b.end <= at);
 }
 fn validate_timer_mode(
     mode: &TimerMode,
@@ -179,6 +219,7 @@ fn label(action: &Action) -> (String, String) {
         .unwrap_or_default();
     let reason = match action {
         Action::EditTask { reason, .. }
+        | Action::UpdateTask { reason, .. }
         | Action::Manual { reason, .. }
         | Action::CorrectSegment { reason, .. }
         | Action::ApplyPlan { reason, .. }
@@ -191,24 +232,31 @@ fn label(action: &Action) -> (String, String) {
     };
     (kind, reason)
 }
+fn update_work_dates(state: &mut Workspace, proposed: &[Block], at: i64) {
+    for task in state.tasks.iter_mut().filter(|t| t.plannable()) {
+        let previous: Vec<_> = state
+            .meta
+            .plan
+            .iter()
+            .filter(|b| b.task_id == task.id)
+            .collect();
+        let next: Vec<_> = proposed.iter().filter(|b| b.task_id == task.id).collect();
+        if previous == next {
+            continue;
+        }
+        if let Some(start) = next.iter().filter(|b| b.end > at).map(|b| b.start).min() {
+            if task.planned_start != Some(start) {
+                task.planned_start = Some(start);
+                task.version += 1;
+            }
+        }
+    }
+}
 pub fn apply(state: &mut Workspace, action: Action, at: i64) -> AppResult<Option<Preview>> {
     let (kind, reason) = label(&action);
     let changed_tasks: Vec<String> = match &action {
-        Action::ApplyTimeline {
-            edit,
-            extend_deadlines,
-            ..
-        } => {
-            let mut ids = extend_deadlines.clone();
-            if let TimelineEdit::TaskTime {
-                block,
-                revise_estimate: true,
-                ..
-            } = edit
-            {
-                ids.push(block.task_id.clone());
-            }
-            ids
+        Action::ApplyPlan { .. } | Action::ApplyTimeline { .. } => {
+            state.tasks.iter().map(|t| t.id.clone()).collect()
         }
         _ => vec![],
     };
@@ -300,6 +348,10 @@ pub fn apply(state: &mut Workspace, action: Action, at: i64) -> AppResult<Option
                 original_deadline: None,
                 deadline: None,
                 timer_mode: TimerMode::Manual,
+                planned_start: None,
+                created_at: at,
+                settled_at: None,
+                deleted_at: None,
                 priority: "normal".into(),
                 status: "open".into(),
                 order: state.tasks.len() as i64,
@@ -368,10 +420,12 @@ pub fn apply(state: &mut Workspace, action: Action, at: i64) -> AppResult<Option
             deadline,
             priority,
             timer_mode,
+            planned_start,
         } => {
             text(&title, "Task title")?;
             let timer_mode = timer_mode.unwrap_or_default();
             validate_timer_mode(&timer_mode, deadline, at, "open")?;
+            validate_priority(&priority)?;
             if estimate_seconds <= 0
                 || estimate_seconds > 31_536_000
                 || !state.projects.iter().any(|p| p.id == project_id)
@@ -393,12 +447,20 @@ pub fn apply(state: &mut Workspace, action: Action, at: i64) -> AppResult<Option
                 original_deadline: deadline,
                 deadline,
                 timer_mode,
+                planned_start,
+                created_at: at,
+                settled_at: None,
+                deleted_at: None,
                 priority,
                 status: "open".into(),
                 order: state.tasks.len() as i64,
                 version: 0,
                 external: None,
             });
+            if let Some(start) = planned_start {
+                let task_id = state.tasks.last().unwrap().id.clone();
+                task_planning::reserve(state, &task_id, start, at)?;
+            }
         }
         Action::EditTask {
             id,
@@ -410,13 +472,15 @@ pub fn apply(state: &mut Workspace, action: Action, at: i64) -> AppResult<Option
             status,
             reason,
             timer_mode,
+            priority,
+            schedule,
         } => {
             text(&title, "Task title")?;
             text(&reason, "Change reason")?;
             if estimate_seconds < 0
                 || low_seconds.is_some_and(|s| s < 0 || s > estimate_seconds)
                 || high_seconds.is_some_and(|s| s < estimate_seconds)
-                || !["open", "done"].contains(&status.as_str())
+                || !["open", "in_progress", "blocked", "done"].contains(&status.as_str())
             {
                 return Err(AppError::new(
                     "validation",
@@ -426,7 +490,7 @@ pub fn apply(state: &mut Workspace, action: Action, at: i64) -> AppResult<Option
             let current = state
                 .tasks
                 .iter()
-                .find(|t| t.id == id)
+                .find(|t| t.id == id && t.deleted_at.is_none())
                 .ok_or_else(|| AppError::new("validation", "Task not found"))?;
             let old_remaining = planner::remaining(current, &state.segments, at);
             let timer_mode = timer_mode.unwrap_or_else(|| current.timer_mode.clone());
@@ -435,6 +499,21 @@ pub fn apply(state: &mut Workspace, action: Action, at: i64) -> AppResult<Option
             let task = state.tasks.iter_mut().find(|t| t.id == id).unwrap();
             task.title = title;
             task.status = status;
+            task.settled_at = if task.status == "done" {
+                Some(task.settled_at.unwrap_or(at))
+            } else {
+                None
+            };
+            if let Some(priority) = priority {
+                validate_priority(&priority)?;
+                task.priority = priority;
+            }
+            if let Some(schedule) = &schedule {
+                task.planned_start = match schedule {
+                    TaskSchedule::Backlog => None,
+                    TaskSchedule::Start { at } => Some(*at),
+                };
+            }
             task.deadline = deadline;
             task.timer_mode = timer_mode;
             task.original_deadline = task.original_deadline.or(deadline);
@@ -456,6 +535,85 @@ pub fn apply(state: &mut Workspace, action: Action, at: i64) -> AppResult<Option
                 reason,
                 before: old,
                 after: serde_json::to_string(task)?,
+            }));
+            if !state.tasks.iter().find(|t| t.id == id).unwrap().plannable() {
+                deactivate_task(state, &id, at);
+            } else if let Some(schedule) = schedule {
+                if state
+                    .meta
+                    .plan
+                    .iter()
+                    .any(|b| b.task_id == id && b.pinned && b.end > at)
+                {
+                    return Err(AppError::new(
+                        "schedule_conflict",
+                        "Unpin this task before changing its planned start",
+                    ));
+                }
+                match schedule {
+                    TaskSchedule::Backlog => {
+                        state.meta.plan.retain(|b| b.task_id != id || b.end <= at)
+                    }
+                    TaskSchedule::Start { at: start } => {
+                        task_planning::reserve(state, &id, start, at)?
+                    }
+                }
+            }
+        }
+        Action::UpdateTask {
+            id: task_id,
+            status,
+            priority,
+            deleted,
+            reason,
+        } => {
+            text(&reason, "Task change reason")?;
+            if status
+                .as_ref()
+                .is_some_and(|s| !["open", "in_progress", "blocked", "done"].contains(&s.as_str()))
+            {
+                return Err(AppError::new("validation", "Choose a valid task status"));
+            }
+            if let Some(value) = &priority {
+                validate_priority(value)?;
+            }
+            let task = state
+                .tasks
+                .iter_mut()
+                .find(|t| t.id == task_id)
+                .ok_or_else(|| AppError::new("validation", "Task not found"))?;
+            if task.deleted_at.is_some() && deleted != Some(false) {
+                return Err(AppError::new("validation", "This task has been deleted"));
+            }
+            let before = serde_json::to_string(task)?;
+            if let Some(status) = status {
+                task.settled_at = if status == "done" {
+                    Some(task.settled_at.unwrap_or(at))
+                } else {
+                    None
+                };
+                task.status = status;
+            }
+            if let Some(priority) = priority {
+                task.priority = priority;
+            }
+            if let Some(deleted) = deleted {
+                task.deleted_at = if deleted { Some(at) } else { None };
+            }
+            task.version += 1;
+            let deactivate = !task.plannable();
+            let after = serde_json::to_string(task)?;
+            if deactivate {
+                deactivate_task(state, &task_id, at);
+            }
+            state.audit.push(Arc::new(Audit {
+                id: id(),
+                sequence: state.audit.len() as u64 + 1,
+                at,
+                kind: "task_revision".into(),
+                reason,
+                before,
+                after,
             }));
         }
         Action::Start { mut activity } => {
@@ -730,6 +888,7 @@ pub fn apply(state: &mut Workspace, action: Action, at: i64) -> AppResult<Option
                     proposed.conflicts.join(". "),
                 ));
             }
+            update_work_dates(state, &proposed.blocks, at);
             state.meta.plan = proposed.blocks;
             state.breaks = proposed.breaks;
             if state.meta.baseline.is_empty() {
@@ -777,6 +936,7 @@ pub fn apply(state: &mut Workspace, action: Action, at: i64) -> AppResult<Option
                 task.deadline = Some(option.after);
                 task.version += 1;
             }
+            update_work_dates(state, &proposed.blocks, at);
             state.meta.plan = proposed.blocks;
             state.breaks = proposed.breaks;
             if state.meta.baseline.is_empty() {
@@ -1067,6 +1227,10 @@ fn demo(state: &mut Workspace, at: i64) -> AppResult<()> {
             original_deadline: Some(day + 6 * 3_600_000),
             deadline: Some(day + 6 * 3_600_000),
             timer_mode: TimerMode::Manual,
+            planned_start: Some(day),
+            created_at: day,
+            settled_at: None,
+            deleted_at: None,
             priority: priority.into(),
             status: "open".into(),
             order: index as i64,

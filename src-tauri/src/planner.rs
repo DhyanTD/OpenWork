@@ -167,7 +167,7 @@ pub fn schedule_task(state: &Workspace, at: i64, task_id: &str, start: i64) -> A
     let task = state
         .tasks
         .iter()
-        .find(|t| t.id == task_id && t.status != "done")
+        .find(|t| t.id == task_id && t.plannable())
         .ok_or_else(|| AppError::new("validation", "Choose an open task"))?;
     let horizon = windows(&state.meta.calendar, at, 90)?
         .last()
@@ -302,7 +302,13 @@ fn schedule(
     let mut blocks = vec![];
     let mut earliest: std::collections::HashMap<String, i64> = std::collections::HashMap::new();
     let busy_end = interruption_end(state, anchor);
-    for original in placements.iter().filter(|b| b.end > anchor) {
+    for original in placements.iter().filter(|b| {
+        b.end > anchor
+            && state
+                .tasks
+                .iter()
+                .any(|t| t.id == b.task_id && t.plannable())
+    }) {
         let mut block = original.clone();
         block.start = block.start.max(anchor);
         if !block.pinned && block.start < busy_end {
@@ -374,7 +380,7 @@ fn schedule(
         }
     }
     let mut free = subtract(windows(&state.meta.calendar, anchor, 90)?, &occupied);
-    let mut tasks: Vec<_> = state.tasks.iter().filter(|t| t.status != "done").collect();
+    let mut tasks: Vec<_> = state.tasks.iter().filter(|t| t.plannable()).collect();
     tasks.sort_by_key(|t| (t.order, t.id.clone()));
     let mut forecasts = vec![];
     let mut reservations: std::collections::HashMap<String, Vec<Block>> =

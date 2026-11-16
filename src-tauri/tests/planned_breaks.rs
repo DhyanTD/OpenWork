@@ -43,6 +43,7 @@ fn setup(running: bool) -> (tempfile::TempDir, Store, Block) {
             estimate_seconds: 3600,
             deadline: Some(at(12, 0)),
             priority: "normal".into(),
+            planned_start: None,
         },
         at(10, 0),
     );
@@ -564,7 +565,7 @@ fn v1_upgrade_backs_up_and_preserves_original_records_and_calendar_baseline() {
             .query_row("SELECT max(version) FROM schema_versions", [], |r| r
                 .get::<_, i64>(0))
             .unwrap(),
-        3
+        4
     );
     let backup = std::fs::read_dir(directory.path().join("backups"))
         .unwrap()

@@ -35,6 +35,10 @@ fn volume_budget() {
             order: i,
             version: 0,
             external: None,
+            planned_start: None,
+            created_at: at,
+            settled_at: None,
+            deleted_at: None,
         });
     }
     for i in 0..100_000 {
