@@ -121,6 +121,14 @@ Schema 4 adds planned starts, creation dates and explicit settlement/deletion da
 
 Schema 6 adds optional project working hours and preserves inherited baseline calendars. Existing projects keep using workspace hours; upgrading does not move accepted tasks. Modified/populated workspaces are backed up before upgrade, and schema 1–5 backups can be restored and upgraded. Older builds cannot open schema 6. Earlier schema 5 adds auto-start permission, disabled for existing tasks; new-task defaults do not change old choices.
 
+## Repair a skipped auto-start
+
+An auto-stop task cannot start at or after its agreed Due by. Moving its reserved work does not silently move that cutoff. For example, a 00:13 start with a 00:10 deadline will be skipped, even with auto-start enabled. Task details now show **Blocked by deadline**, **Deadline passed**, or the recorded skip reason instead of only No pending start.
+
+Use **Schedule task**, choose a future start and open the preview. Select **Extend [task] to…** for the tasks whose agreed deadlines you want to revise. If you deliberately keep deadlines that prevent automatic starting, explicitly select **Keep current deadlines; skip these auto-starts**. Then apply. Extensions are also offered when moving a task earlier if it still finishes after its deadline, and when resizing a reservation without worsening its forecast. Unrelated unchanged deadline issues are excluded from a task or break edit's extension choices.
+
+A missed start is never filled in as actual work. Repair reserves future work and rearms its timer; the original deadline, original plan, recorded work and journal remain retained. A manual stop still consumes that start, so it will not restart by itself. To record work you really did during a missed period, use Log past work and review the actual entry separately.
+
 ## Project working hours and archiving
 
 Use the three-dot menu beside a project → **Edit project & working hours**, or **Edit project hours** in task details. Use **Manage projects** beside the Projects heading or in Settings to create/edit projects and manage archived ones. The folder button adds a project directly. Project name and color are editable.

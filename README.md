@@ -117,3 +117,7 @@ Each project can inherit workspace hours or use its own weekdays, all-day availa
 ## Cleaner sidebar (0.1.19)
 
 Unsettled and Settled sit above the bottom tools and start collapsed. Only one project opens at a time across all three lists. Empty Unscheduled sections are hidden; Scheduled remains available. Search temporarily reveals a matching project, then restores your previous view when cleared. Expanded history scrolls within its section while both history headings and Settings/Integrations stay accessible. These are presentation preferences; schema remains 6.
+
+## Auto-start deadline repair (0.1.20)
+
+Task details explain when an auto-start is blocked or skipped by its agreed auto-stop deadline. Task scheduling and timeline reviews offer explicit deadline extensions even when work moves earlier but remains after the cutoff. When a proposed automatic start cannot run with its existing deadline, review requires an extension or an explicit choice to keep deadlines and skip those starts. A future reschedule can repair a missed start; it does not backfill work or change original commitments. Schema remains 6.
