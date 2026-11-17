@@ -121,3 +121,7 @@ Unsettled and Settled sit above the bottom tools and start collapsed. Only one p
 ## Auto-start deadline repair (0.1.20)
 
 Task details explain when an auto-start is blocked or skipped by its agreed auto-stop deadline. Task scheduling and timeline reviews offer explicit deadline extensions even when work moves earlier but remains after the cutoff. When a proposed automatic start cannot run with its existing deadline, review requires an extension or an explicit choice to keep deadlines and skip those starts. A future reschedule can repair a missed start; it does not backfill work or change original commitments. Schema remains 6.
+
+## Deleted task timelines (0.1.21)
+
+Deleted tasks no longer appear as planned cards or original-plan outlines after adding work, resizing, changing views or reloading. Their recorded actual time and saved history remain available. This also handles past reservations retained by earlier builds without rewriting the workspace. Schema remains 6.

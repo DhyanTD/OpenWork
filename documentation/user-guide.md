@@ -58,6 +58,8 @@ Click a project name or its chevron to collapse or expand it. Only one project i
 
 Every sidebar task has a **three-dot menu**. Choose Edit, Reschedule, Settle, status (Open, In progress, Blocked, Completed), priority or Delete. **Settle marks the task completed and moves it to Settled**; Reopen clears settlement. Blocking, settling or deleting releases future reservations and stops only that task's timer. Choosing In progress changes status without starting a timer. Delete asks for confirmation, hides the task from current lists, and preserves recorded time, reports and audit evidence. An earlier reopened task remains Unsettled until rescheduled. The menu supports arrow keys, Home/End and Escape.
 
+Deleted tasks are also hidden from Planned in Day and Week, including their original-plan outlines. Adding or readjusting another task will not bring them back. Actual time already recorded for a deleted task remains visible as history; it is not another scheduled task. Past reservations and original baselines stay retained in stored history, including those created by older builds.
+
 Use Ctrl+K for commands and task search, Ctrl+Shift+I for interruption capture, Ctrl+B to show/hide the sidebar and Ctrl+Shift+B for task details. Escape dismisses dialogs. Resize panes with their dividers; the arrow keys also work when a divider has keyboard focus. Pane preferences are remembered on this device. Change the theme in Settings → Appearance.
 
 In the native app, drag the top bar to move the window and use its minimize/maximize/close controls. Closing while tracking offers a choice to keep recording in the background or stop first. Review an unexplained timer gap before choosing Stop and close. Browser previews omit these native window controls.
