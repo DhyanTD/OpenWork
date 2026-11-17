@@ -1,25 +1,25 @@
 {
   "product": "Open Work",
-  "version": "0.1.24",
-  "qualification": "Accurate break/task boundaries and synchronized preview verified by automated browser workflows and isolated packaged startup; full native qualification remains incomplete",
+  "version": "0.1.25",
+  "qualification": "Planned-finish timers, effort resizing and explicit recorded coffee verified in automated core/browser workflows and isolated packaged startup; full native qualification remains incomplete",
   "platform": "CachyOS/Hyprland x86_64",
-  "artifact": "src-tauri/target/release/bundle/appimage/Open Work_0.1.24_amd64.AppImage",
-  "bytes": 117942776,
-  "sha256": "2a9709b998d830af390b2e60a0e49065b33402bfebe80e658fe853a3ac73fa8f",
-  "application_source_commit": "4e08b0045fc78e43bb28185a0f5056e3f4dbe0d8",
-  "recorded_at": "2026-11-17T11:15:41Z",
+  "artifact": "src-tauri/target/release/bundle/appimage/Open Work_0.1.25_amd64.AppImage",
+  "bytes": 117967352,
+  "sha256": "952d894029f1612d1c1991036a5b8f8d14b91eff7c304e09d2a94341e4879b58",
+  "application_source_commit": "cc34fcdb7f6bfbd3653f040b605eec6b99c8b0c8",
+  "recorded_at": "2026-11-17T12:46:32Z",
   "browser_workflow_verified": true,
   "checks": {
-    "frontend_unit_tests": 27,
+    "frontend_unit_tests": 30,
     "core_scenarios": 30,
     "planned_break_and_migration_scenarios": 12,
     "fake_ozt_scenarios": 3,
-    "browser_workflows": 19,
-    "browser_workflows_reported_duration": "2.1m including startup; coffee-boundary workflow 5.9s in full suite, focused interaction run 8.9s including startup",
-    "volume_capture_p95_ms": 49.335648000000006,
-    "volume_day_snapshot_ms": 30.169901999999997,
-    "volume_report_ms": 138.890979,
-    "volume_fixture_evidence_from_version": "0.1.23; presentation-only change, no new backend volume measurement",
+    "browser_workflows": 20,
+    "browser_workflows_reported_duration": "2.9m including startup; new timer/coffee workflow 38.0s in full suite, focused fresh run 39.6s including startup",
+    "volume_capture_p95_ms": 51.703882,
+    "volume_day_snapshot_ms": 33.373781,
+    "volume_report_ms": 146.295365,
+    "volume_fixture_evidence_from_version": "0.1.25; unchanged 10,000-task/100,000-segment release fixture and budgets",
     "deadline_worker_migration_scenarios": 8,
     "auto_start_worker_migration_scenarios": 11,
     "auto_start_idle_regressions": 1,
@@ -52,11 +52,17 @@
     "time_axis_geometry_unit_cases": 3,
     "coffee_task_boundary_workflow_verified": true,
     "break_preview_mode_switch_cancel_and_reload_verified": true,
-    "short_span_pointer_resize_verified": true
+    "short_span_pointer_resize_verified": true,
+    "planned_finish_timer_scenarios": 8,
+    "planned_finish_timer_display_unit_cases": 3,
+    "planned_finish_resize_coffee_worker_browser_workflow_verified": true,
+    "schema_six_upgrade_and_backup_restore_verified": true,
+    "planned_timer_hidden_worker_stop_verified": true,
+    "recorded_break_pause_resume_without_future_actuals_verified": true
   },
   "native_startup_smoke": {
     "running": true,
-    "schema": 6,
+    "schema": 7,
     "integrity": "ok",
     "records": 0,
     "test_group_terminated": true
@@ -65,6 +71,7 @@
   "live_zoho_verified": false,
   "visible_browser_control_access": "Earlier local-preview URL-policy rejection remains; this release uses automated Playwright UI evidence, not direct visible-tab qualification",
   "development_previews": {
-    "management": "Development session left under user control; reload the renderer or restart npm run dev to load current assets"
-  }
+    "management": "Development session left under user control; restart npm run dev to load the new Rust worker and assets. Existing task modes remain unchanged."
+  },
+  "schema": 7
 }

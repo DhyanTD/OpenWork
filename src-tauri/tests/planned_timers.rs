@@ -391,6 +391,40 @@ fn schema_six_upgrade_preserves_choices_and_rolls_back_with_a_consistent_backup(
                 .error
                 .is_none());
             assert_eq!(upgraded.state.tasks, before.tasks);
+            let legacy = std::fs::read_dir(dir.path().join("backups"))
+                .unwrap()
+                .filter_map(Result::ok)
+                .map(|e| e.path())
+                .find(|path| {
+                    path.extension().is_some_and(|e| e == "sqlite")
+                        && rusqlite::Connection::open_with_flags(
+                            path,
+                            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+                        )
+                        .unwrap()
+                        .query_row("SELECT max(version) FROM schema_versions", [], |r| {
+                            r.get::<_, i64>(0)
+                        })
+                        .unwrap()
+                            == 6
+                })
+                .unwrap();
+            assert!(upgraded
+                .handle(Request::Restore {
+                    path: legacy.to_string_lossy().into_owned()
+                })
+                .error
+                .is_none());
+            assert_eq!(upgraded.state.tasks, before.tasks);
+            assert_eq!(upgraded.state.meta.plan, before.meta.plan);
+            assert_eq!(
+                upgraded
+                    .conn
+                    .query_row("SELECT max(version) FROM schema_versions", [], |r| r
+                        .get::<_, i64>(0))
+                    .unwrap(),
+                7
+            );
         }
         assert!(std::fs::read_dir(dir.path().join("backups"))
             .unwrap()
