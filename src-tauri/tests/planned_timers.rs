@@ -116,6 +116,11 @@ fn break_moves_planned_cutoff_without_changing_effort_deadline_or_actuals() {
         .state
         .audit
         .iter()
+        .any(|entry| entry.kind == "stop_at_timer_limit"));
+    assert!(store
+        .state
+        .audit
+        .iter()
         .any(|e| e.kind == "task_auto_stopped" && e.reason.contains("planned finish")));
 }
 #[test]

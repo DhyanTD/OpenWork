@@ -355,12 +355,13 @@ test("a workday keeps plans, interruptions, actual records and reports separate"
     await expect(page.getByRole("dialog")).toContainText(
       "Remaining effort for Prepare deployment notes",
     );
-    await page
-      .getByRole("checkbox", {
-        name: "Update remaining effort to match planned work",
-        exact: true,
-      })
-      .uncheck();
+    const effortChoice = page.getByRole("checkbox", {
+      name: "Update remaining effort to match planned work",
+      exact: true,
+    });
+    await effortChoice.click();
+    await expect(effortChoice).not.toBeChecked();
+    await expect(effortChoice).toBeEnabled();
     await expect(page.getByRole("dialog")).toContainText(
       "Extra reservation is a buffer",
     );
@@ -3467,12 +3468,13 @@ test("a skipped auto-start explains its cutoff and can be repaired with an expli
     name: "Apply schedule",
     exact: true,
   });
-  await dialog
-    .getByRole("checkbox", {
-      name: "Update remaining effort to match planned work",
-      exact: true,
-    })
-    .uncheck();
+  const effortChoice = dialog.getByRole("checkbox", {
+    name: "Update remaining effort to match planned work",
+    exact: true,
+  });
+  await effortChoice.click();
+  await expect(effortChoice).not.toBeChecked();
+  await expect(effortChoice).toBeEnabled();
   await expect(dialog).toContainText("Auto-start would be skipped");
   await expect(apply).toBeDisabled();
   await expect(

@@ -287,6 +287,13 @@ fn split_overlaps(state: &mut Workspace, start: i64, end: i64, at: i64) {
     state.segments.extend(additions);
 }
 fn label(action: &Action) -> (String, String) {
+    // Keep the legacy command compatible, but name the recorded action for both policies.
+    if matches!(action, Action::StopAtDeadline) {
+        return (
+            "stop_at_timer_limit".into(),
+            "Stopped the timer at its selected limit".into(),
+        );
+    }
     let kind = serde_json::to_value(action)
         .ok()
         .and_then(|v| v.get("kind").and_then(|v| v.as_str()).map(str::to_string))
