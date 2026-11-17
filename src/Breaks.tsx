@@ -3,7 +3,7 @@ import { Coffee, GripHorizontal, Utensils, X } from "lucide-react";
 import type { PlannedBreak, Preview, Snapshot } from "./contracts";
 import { call, clock, duration, instant, localInput } from "./api";
 import { Dialog, Form } from "./components";
-import type { IntervalPosition } from "./timeline-layout";
+import { intervalGeometry, type IntervalPosition } from "./timeline-layout";
 import { resizeEnd } from "./timeline-gestures";
 
 export const breakPresets = [
@@ -203,7 +203,7 @@ export function BreakChip({
   propose: (preview: Preview) => void;
   notify: (message: string) => void;
 }) {
-  const { item: entry, top, height, column, columns } = position;
+  const { item: entry, column, columns } = position;
   const drag = useRef<{
     y: number;
     mode: "move" | "resize";
@@ -215,6 +215,13 @@ export function BreakChip({
   } | null>(null);
   const shownStart = entry.start + (ghost?.mode === "move" ? ghost.delta : 0);
   const shownEnd = entry.end + (ghost?.delta ?? 0);
+  const geometry = intervalGeometry(
+    shownStart,
+    shownEnd,
+    snapshot.view_start,
+    snapshot.view_end,
+    scale,
+  );
   async function review(delta: number, mode: "move" | "resize") {
     const now = Math.max(snapshot.now, Date.now());
     if (mode === "move" && entry.start <= now) return;
@@ -255,15 +262,9 @@ export function BreakChip({
       tabIndex={0}
       aria-label={`${entry.title} break, planned ${clock(entry.start, snapshot.state.meta.calendar.timezone)}, ${duration((entry.end - entry.start) / 1000)}. Enter to edit; arrow keys move five minutes; Shift and arrow keys resize.`}
       title={`${entry.title} · ${clock(shownStart, snapshot.state.meta.calendar.timezone)}–${clock(shownEnd, snapshot.state.meta.calendar.timezone)} · ${duration((shownEnd - shownStart) / 1000)}${entry.start !== entry.preferred_start ? " · moved after work" : ""}`}
-      className={`break-chip ${entry.break_type} ${ghost ? "dragging" : ""}`}
+      className={`break-chip ${entry.break_type} ${geometry.height < 40 ? "condensed-interval" : ""} ${geometry.height < 18 ? "interval-callout" : ""} ${ghost ? "dragging" : ""}`}
       style={{
-        top:
-          top + (ghost?.mode === "move" ? (ghost.delta / 3600000) * scale : 0),
-        height: Math.max(
-          compact ? 18 : 40,
-          height +
-            (ghost?.mode === "resize" ? (ghost.delta / 3600000) * scale : 0),
-        ),
+        ...geometry,
         left: `calc(${(column / columns) * 100}% + 2px)`,
         right: `calc(${((columns - column - 1) / columns) * 100}% + 2px)`,
       }}
@@ -308,15 +309,17 @@ export function BreakChip({
         }
       }}
     >
-      <strong>
-        <Icon size={12} />
-        <span>{entry.title}</span>
-      </strong>
-      <small>
-        {duration((shownEnd - shownStart) / 1000)}
-        {!compact &&
-          ` · ${clock(shownStart, snapshot.state.meta.calendar.timezone)}–${clock(shownEnd, snapshot.state.meta.calendar.timezone)}`}
-      </small>
+      <div className="interval-details">
+        <strong>
+          <Icon size={12} />
+          <span>{entry.title}</span>
+        </strong>
+        <small>
+          {duration((shownEnd - shownStart) / 1000)}
+          {!compact &&
+            ` · ${clock(shownStart, snapshot.state.meta.calendar.timezone)}–${clock(shownEnd, snapshot.state.meta.calendar.timezone)}`}
+        </small>
+      </div>
       <button
         className="resize-handle"
         aria-label={`Resize ${entry.title} break`}

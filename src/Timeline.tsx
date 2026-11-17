@@ -21,7 +21,11 @@ import type {
 } from "./contracts";
 import { call, clock, duration, instant, localInput } from "./api";
 import { Dialog, Form } from "./components";
-import { arrangeSegments, arrangeIntervals } from "./timeline-layout";
+import {
+  arrangeSegments,
+  arrangeIntervals,
+  intervalGeometry,
+} from "./timeline-layout";
 import { BreakEditor, BreakChip, breakPresets } from "./Breaks";
 import { resizeEnd } from "./timeline-gestures";
 import { ActualBlock, type CorrectTime } from "./ActualBlock";
@@ -94,6 +98,8 @@ export default function Timeline({
     .map((block) => (actualDraft?.id === block.id ? actualDraft : block))
     .sort((a, b) => a.start - b.start || a.id.localeCompare(b.id));
   const blocks = plannedBlocks.filter((b) => b.start < to && b.end > from);
+  // A review must draw its tasks and breaks from the same proposed schedule.
+  const plannedBreaks = proposal?.breaks ?? state.breaks;
   const taskCount = new Set(blocks.map((b) => b.task_id)).size;
   const plannedPositions = arrangeIntervals(
     blocks,
@@ -103,13 +109,8 @@ export default function Timeline({
     scale,
     compact ? 24 : 40,
   );
-  const position = (start: number, end: number) => ({
-    top: Math.max(0, ((start - from) / 3600000) * scale),
-    height: Math.max(
-      compact ? 24 : 40,
-      ((Math.min(end, to) - Math.max(start, from)) / 3600000) * scale,
-    ),
-  });
+  const position = (start: number, end: number) =>
+    intervalGeometry(start, end, from, to, scale);
   async function preview(
     changed: Block,
     split = false,
@@ -247,7 +248,7 @@ export default function Timeline({
             </b>
             <small>
               {
-                state.breaks.filter(
+                plannedBreaks.filter(
                   (b) => !b.archived && b.start < to && b.end > from,
                 ).length
               }{" "}
@@ -340,16 +341,17 @@ export default function Timeline({
               const start =
                 block.start + (ghost?.mode === "resize" ? 0 : delta);
               const end = block.end + delta;
+              const geometry = position(start, end);
               return (
                 <div
                   key={block.id}
                   role="button"
                   tabIndex={0}
                   aria-label={`${item?.title}, planned ${clock(block.start, state.meta.calendar.timezone)}${part ? `, ${part}` : ""}. Enter to edit; arrow keys move five minutes; Shift and arrow keys resize.${proposal ? " Schedule preview; apply or cancel." : ""}`}
-                  className={`plan-block ${position(start, end).height < 65 ? "short-block" : ""} ${selectedTaskId === block.task_id ? "selected" : ""} ${block.pinned ? "pinned" : ""} ${ghost?.id === block.id || actualDraft?.id === block.id ? "dragging" : ""} ${proposal ? "proposal-block" : ""}`}
+                  className={`plan-block ${geometry.height < 65 ? "short-block" : ""} ${geometry.height < 40 ? "condensed-interval" : ""} ${geometry.height < 18 ? "interval-callout" : ""} ${selectedTaskId === block.task_id ? "selected" : ""} ${block.pinned ? "pinned" : ""} ${ghost?.id === block.id || actualDraft?.id === block.id ? "dragging" : ""} ${proposal ? "proposal-block" : ""}`}
                   title={`${proposal ? "Preview" : "Planned"}: ${item?.title ?? "Task"}${part ? ` · ${part} · same task` : ""} · ${clock(start, state.meta.calendar.timezone)}–${clock(end, state.meta.calendar.timezone)}`}
                   style={{
-                    ...position(start, end),
+                    ...geometry,
                     left: `calc(${(column / columns) * 100}% + 3px)`,
                     right: `calc(${((columns - column - 1) / columns) * 100}% + 3px)`,
                   }}
@@ -397,35 +399,37 @@ export default function Timeline({
                     }
                   }}
                 >
-                  <span className="block-project">
-                    <span className="block-kind">
-                      {proposal ? "Preview" : "Plan"}
-                      {project ? ` · ${project.name}` : ""}
+                  <div className="interval-details">
+                    <span className="block-project">
+                      <span className="block-kind">
+                        {proposal ? "Preview" : "Plan"}
+                        {project ? ` · ${project.name}` : ""}
+                      </span>
+                      {block.pinned ? (
+                        <LockKeyhole size={11} />
+                      ) : (
+                        <Move size={11} />
+                      )}
                     </span>
-                    {block.pinned ? (
-                      <LockKeyhole size={11} />
-                    ) : (
-                      <Move size={11} />
-                    )}
-                  </span>
-                  <strong className="block-title">
-                    <CalendarDays size={12} />
-                    <span>{item?.title ?? "Task"}</span>
-                    {part && (
-                      <em className="block-part">
-                        {compact
-                          ? `${parts.findIndex((b) => b.id === block.id) + 1}/${parts.length}`
-                          : part}
-                      </em>
-                    )}
-                  </strong>
-                  <span className="block-time">
-                    {clock(start, state.meta.calendar.timezone)}–
-                    {clock(end, state.meta.calendar.timezone)} ·{" "}
-                    {end > start && end - start < 60_000
-                      ? "<1m"
-                      : duration((end - start) / 1000)}
-                  </span>
+                    <strong className="block-title">
+                      <CalendarDays size={12} />
+                      <span>{item?.title ?? "Task"}</span>
+                      {part && (
+                        <em className="block-part">
+                          {compact
+                            ? `${parts.findIndex((b) => b.id === block.id) + 1}/${parts.length}`
+                            : part}
+                        </em>
+                      )}
+                    </strong>
+                    <span className="block-time">
+                      {clock(start, state.meta.calendar.timezone)}–
+                      {clock(end, state.meta.calendar.timezone)} ·{" "}
+                      {end > start && end - start < 60_000
+                        ? "<1m"
+                        : duration((end - start) / 1000)}
+                    </span>
+                  </div>
                   {!block.pinned && (
                     <button
                       className="resize-handle"
@@ -480,7 +484,7 @@ export default function Timeline({
               />
             ))}
             {arrangeIntervals(
-              state.breaks.filter((b) => !b.archived),
+              plannedBreaks.filter((b) => !b.archived),
               from,
               to,
               snapshot.now,
@@ -568,7 +572,8 @@ export default function Timeline({
         {!compact && (
           <p className="timeline-hint">
             Drag task handles to resize. In Actual, closed records open a
-            correction review; a live task handle adjusts its planned end.
+            correction review; a live task handle adjusts its planned end. Short
+            planned spans use a time rail with a label beside it.
           </p>
         )}
         {actualPositions.some((item) => item.columns > 1) && (

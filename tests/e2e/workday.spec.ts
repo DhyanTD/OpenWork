@@ -4169,3 +4169,242 @@ test("dragging a new ticket never appends untracked minutes to another task", as
     path: testInfo.outputPath("open-work-new-ticket-resize.png"),
   });
 });
+
+test("fixed coffee breaks have accurate visual boundaries beside the displaced task", async ({
+  page,
+}, testInfo) => {
+  await page.emulateMedia({ colorScheme: "dark" });
+  const date = localDate(Date.now() + 7 * 86_400_000, "UTC");
+  const request = async (body: Request): Promise<Reply> => {
+    const reply: Reply = await (
+      await page.request.post("/__openwork", { data: body })
+    ).json();
+    expect(reply.error).toBeNull();
+    return reply;
+  };
+  const get = async () => (await request({ kind: "snapshot", date })).snapshot!;
+  const execute = async (
+    action: Extract<Request, { kind: "execute" }>["action"],
+  ) =>
+    request({
+      kind: "execute",
+      operation: randomUUID(),
+      expected: (await get()).state.meta.version,
+      action,
+    });
+  await execute({ kind: "stop" });
+  for (const old of (await get()).state.tasks.filter(
+    (t) =>
+      t.deleted_at == null && t.status !== "done" && t.status !== "blocked",
+  ))
+    await execute({
+      kind: "update_task",
+      id: old.id,
+      status: "blocked",
+      reason: "Isolate visual break fixture",
+    });
+  await execute({
+    kind: "save_calendar",
+    calendar: {
+      ...(await get()).state.meta.calendar,
+      accepted: true,
+      timezone: "UTC",
+      start_minute: 0,
+      end_minute: 1440,
+      workdays: [1, 2, 3, 4, 5, 6, 7],
+      holidays: [],
+      break_start: 0,
+      break_end: 0,
+    },
+  });
+  await execute({
+    kind: "apply_plan",
+    blocks: [],
+    anchor: Date.now(),
+    reason: "Clear private fixture plan",
+  });
+  for (const entry of (await get()).state.breaks.filter((b) => !b.archived))
+    await execute({
+      kind: "apply_timeline",
+      edit: { kind: "break", entry: { ...entry, archived: true } },
+      anchor: Date.now(),
+      extend_deadlines: [],
+      reason: "Clear private fixture breaks",
+    });
+  await execute({
+    kind: "create_project",
+    name: "Coffee boundary fixture",
+    color: "#648ed6",
+  });
+  const project = (await get()).state.projects.find(
+    (p) => p.name === "Coffee boundary fixture",
+  )!;
+  const start = Date.parse(`${date}T11:06:18Z`);
+  await execute({
+    kind: "create_task",
+    project_id: project.id,
+    title: "Work around coffee",
+    estimate_seconds: 3600,
+    deadline: start + 3600000,
+    priority: "normal",
+  });
+  const task = (await get()).state.tasks.find(
+    (t) => t.title === "Work around coffee",
+  )!;
+  const scheduled = (
+    await request({ kind: "schedule_task", task_id: task.id, start })
+  ).preview!;
+  await execute({
+    kind: "apply_plan",
+    blocks: scheduled.blocks,
+    anchor: scheduled.anchor,
+    reason: "Accept private coffee fixture",
+  });
+  const before = await get();
+  await page.goto("/");
+  await page.getByLabel("Timeline date", { exact: true }).fill(date);
+  await page
+    .locator(".break-palette")
+    .getByRole("button", { name: "Coffee 20m", exact: true })
+    .click();
+  await page.getByLabel(/Preferred start ·/).fill(`${date}T11:30`);
+  await page
+    .getByLabel("Keep break time; move remaining work later", { exact: true })
+    .check();
+  await page
+    .getByRole("button", { name: "Preview break", exact: true })
+    .click();
+  const cards = page.locator(".time-lane.planned").getByRole("button", {
+    name: /^Work around coffee, planned/,
+    includeHidden: true,
+  });
+  const coffee = page.locator(".break-chip.coffee");
+  const checkGeometry = async (scale: number, breakMinutes = 20) => {
+    const geometry = await cards.evaluateAll((elements) =>
+      elements.map((element) => {
+        const rect = element.getBoundingClientRect();
+        return { top: rect.top, bottom: rect.bottom, height: rect.height };
+      }),
+    );
+    const pause = (await coffee.boundingBox())!;
+    expect(geometry.length).toBeGreaterThanOrEqual(2);
+    // The pre-break card must end where coffee starts, and coffee where work resumes.
+    expect(geometry[0].bottom).toBeLessThanOrEqual(pause.y + 0.1);
+    expect(pause.y + pause.height).toBeLessThanOrEqual(geometry[1].top + 0.1);
+    for (const span of geometry)
+      expect(
+        span.bottom <= pause.y + 0.1 ||
+          span.top >= pause.y + pause.height - 0.1,
+      ).toBe(true);
+    expect(pause.height).toBeCloseTo((breakMinutes / 60) * scale, 1);
+  };
+  await expect(page.getByRole("dialog")).toBeVisible();
+  await checkGeometry(70);
+  expect((await get()).state.meta.plan).toEqual(before.state.meta.plan);
+  await page
+    .getByLabel("Break overlap behavior", { exact: true })
+    .selectOption("after_task");
+  await expect(cards).toHaveCount(1);
+  await expect(coffee).toHaveAttribute("title", /12:06–12:26/);
+  const continuous = (await cards.boundingBox())!;
+  expect((await coffee.boundingBox())!.y).toBeCloseTo(
+    continuous.y + continuous.height,
+    1,
+  );
+  await page
+    .getByLabel("Break overlap behavior", { exact: true })
+    .selectOption("at_time");
+  await expect(cards).toHaveCount(2);
+  await checkGeometry(70);
+  await page.getByRole("button", { name: "Close dialog", exact: true }).click();
+  await expect(cards).toHaveCount(1);
+  await page
+    .locator(".break-palette")
+    .getByRole("button", { name: "Coffee 20m", exact: true })
+    .click();
+  await page.getByLabel(/Preferred start ·/).fill(`${date}T11:30`);
+  await page
+    .getByLabel("Keep break time; move remaining work later", { exact: true })
+    .check();
+  await page
+    .getByRole("button", { name: "Preview break", exact: true })
+    .click();
+  await applyReviewedSchedule(page);
+  const after = await get();
+  const work = after.state.meta.plan.filter((b) => b.task_id === task.id);
+  const pause = after.state.breaks.find(
+    (b) => b.break_type === "coffee" && !b.archived,
+  )!;
+  expect(work).toHaveLength(2);
+  expect(work[0].start).toBe(start);
+  expect(work[0].end).toBe(pause.start);
+  expect(work[1].start).toBe(pause.end);
+  expect(work[1].end).toBe(start + 80 * 60000);
+  expect(work.reduce((sum, b) => sum + b.end - b.start, 0)).toBe(3600000);
+  expect(after.state.tasks.find((t) => t.id === task.id)).toEqual(
+    before.state.tasks.find((t) => t.id === task.id),
+  );
+  expect(after.state.segments).toEqual(before.state.segments);
+  expect(after.state.reports).toEqual(before.state.reports);
+  expect(after.state.meta.baseline_blocks).toEqual(
+    before.state.meta.baseline_blocks,
+  );
+  await checkGeometry(70);
+  await coffee.scrollIntoViewIfNeeded();
+  await page.screenshot({
+    path: testInfo.outputPath("open-work-coffee-boundaries.png"),
+  });
+  await page.reload();
+  await page.getByLabel("Timeline date", { exact: true }).fill(date);
+  await expect(cards).toHaveCount(2);
+  await checkGeometry(70);
+  await page.getByRole("button", { name: "Week", exact: true }).click();
+  await expect(cards).toHaveCount(2);
+  await checkGeometry(35);
+  await coffee.scrollIntoViewIfNeeded();
+  await page.screenshot({
+    path: testInfo.outputPath("open-work-coffee-week.png"),
+  });
+  await page.getByRole("button", { name: "Day", exact: true }).click();
+  await coffee.focus();
+  await coffee.press("Shift+ArrowDown");
+  await expect(page.getByRole("dialog")).toBeVisible();
+  await checkGeometry(70, 25);
+  await page.getByRole("button", { name: "Close dialog", exact: true }).click();
+  await checkGeometry(70);
+  // Also keep a sub-minute prefix selectable, with a visible time marker instead of inflating it.
+  await coffee.dblclick();
+  await page.getByLabel(/Preferred start ·/).fill(`${date}T11:07`);
+  await page
+    .getByRole("button", { name: "Preview break", exact: true })
+    .click();
+  await applyReviewedSchedule(page);
+  await checkGeometry(70);
+  await expect(cards.first()).toContainText("Work around coffee");
+  await cards.first().focus();
+  await cards.first().press("Enter");
+  await expect(page.getByRole("dialog")).toContainText("Adjust task time");
+  await page.getByRole("button", { name: "Close dialog", exact: true }).click();
+  const tinySaved = (await get()).state.meta.plan;
+  const handle = cards
+    .first()
+    .getByRole("button", { name: "Resize Work around coffee", exact: true });
+  await handle.scrollIntoViewIfNeeded();
+  const rect = (await handle.boundingBox())!;
+  await page.mouse.move(rect.x + rect.width / 2, rect.y + rect.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(
+    rect.x + rect.width / 2,
+    rect.y + rect.height / 2 + 70 / 6,
+    { steps: 3 },
+  );
+  await page.mouse.up();
+  await expect(page.getByRole("dialog")).toContainText("Requested end: 11:17");
+  await checkGeometry(70);
+  await page.getByRole("button", { name: "Close dialog", exact: true }).click();
+  expect((await get()).state.meta.plan).toEqual(tinySaved);
+  await page.screenshot({
+    path: testInfo.outputPath("open-work-coffee-short-span.png"),
+  });
+  expect((await get()).state.segments).toEqual(before.state.segments);
+});

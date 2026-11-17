@@ -2270,3 +2270,94 @@ kbd {
 .project-review td small {
   display: block;
 }
+
+/* Time spans follow the axis. Labels may need more room than a short span. */
+.interval-details {
+  display: flex;
+  flex-direction: column;
+  gap: inherit;
+  min-width: 0;
+}
+.plan-block.condensed-interval,
+.break-chip.condensed-interval {
+  padding: 0 24px 0 4px;
+  justify-content: center;
+  gap: 0;
+}
+.condensed-interval .interval-details {
+  gap: 0;
+}
+.condensed-interval .interval-details strong {
+  font-size: 10px;
+  line-height: 11px;
+  min-width: 0;
+}
+.condensed-interval .block-title svg {
+  display: none;
+}
+.plan-block.condensed-interval .block-time,
+.condensed-interval small {
+  font-size: 9px;
+  line-height: 10px;
+  white-space: nowrap;
+}
+.plan-block.condensed-interval .resize-handle,
+.break-chip.condensed-interval .resize-handle {
+  left: auto;
+  right: 1px;
+  bottom: 0;
+  transform: none;
+  width: 20px;
+  height: 10px;
+}
+.plan-block.interval-callout,
+.break-chip.interval-callout {
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  overflow: visible;
+  box-shadow: none;
+  outline: none;
+  --rail-color: var(--accent);
+  --rail-bg: var(--accent-bg);
+}
+.break-chip.interval-callout {
+  --rail-color: var(--orange);
+  --rail-bg: var(--orange-bg);
+}
+.break-chip.lunch.interval-callout {
+  --rail-color: var(--violet);
+  --rail-bg: var(--violet-bg);
+}
+.interval-callout::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  width: 7px;
+  border-block: 1px solid var(--rail-color);
+  border-left: 3px solid var(--rail-color);
+  background: var(--rail-bg);
+}
+.interval-callout .interval-details {
+  position: absolute;
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+  top: 0;
+  left: 12px;
+  max-width: calc(100% - 36px);
+  min-height: 24px;
+  padding: 3px 5px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--surface);
+}
+.interval-callout.selected .interval-details,
+.interval-callout:focus-visible .interval-details {
+  border-color: var(--rail-color);
+}
+.plan-block.interval-callout .resize-handle,
+.break-chip.interval-callout .resize-handle {
+  bottom: -5px;
+}

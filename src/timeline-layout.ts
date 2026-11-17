@@ -6,7 +6,23 @@ export type IntervalPosition<T> = {
   column: number;
   columns: number;
 };
-// Layout only: minimum clickable rectangles never change source timestamps.
+// The shaded time span must follow the axis even when its label needs more room.
+export function intervalGeometry(
+  start: number,
+  end: number,
+  from: number,
+  to: number,
+  pixelsPerHour: number,
+) {
+  return {
+    top: Math.max(0, ((start - from) / 3_600_000) * pixelsPerHour),
+    height:
+      (Math.max(0, Math.min(end, to) - Math.max(start, from)) / 3_600_000) *
+      pixelsPerHour,
+  };
+}
+// Minimum label/interaction rectangles only determine horizontal staggering.
+// Use intervalGeometry for the visible planned/break span, never this hit height.
 export function arrangeIntervals<
   T extends { start: number; end: number | null },
 >(
@@ -19,18 +35,22 @@ export function arrangeIntervals<
 ): IntervalPosition<T>[] {
   const entries = intervals
     .filter((item) => item.start < to && (item.end ?? at) > from)
-    .map((item) => ({
-      item,
-      top: Math.max(0, ((item.start - from) / 3_600_000) * pixelsPerHour),
-      height: Math.max(
-        minimumHeight,
-        ((Math.min(item.end ?? at, to) - Math.max(item.start, from)) /
-          3_600_000) *
-          pixelsPerHour,
-      ),
-      column: 0,
-      columns: 1,
-    }))
+    .map((item) => {
+      const geometry = intervalGeometry(
+        item.start,
+        item.end ?? at,
+        from,
+        to,
+        pixelsPerHour,
+      );
+      return {
+        item,
+        top: geometry.top,
+        height: Math.max(minimumHeight, geometry.height),
+        column: 0,
+        columns: 1,
+      };
+    })
     .sort((a, b) => a.top - b.top || a.item.start - b.item.start);
   let cluster: IntervalPosition<T>[] = [];
   let ends: number[] = [];

@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { arrangeIntervals, arrangeSegments } from "../../src/timeline-layout";
+import {
+  arrangeIntervals,
+  arrangeSegments,
+  intervalGeometry,
+} from "../../src/timeline-layout";
 import type { Segment } from "../../src/contracts";
 function segment(id: string, start: number, end: number): Segment {
   return {
@@ -57,4 +61,41 @@ it("keeps adjacent short reservations and break chips individually selectable", 
   expect(positions.map((p) => p.column)).toEqual([0, 1]);
   expect(positions.every((p) => p.columns === 2)).toBe(true);
   expect(source).toEqual(saved);
+});
+
+describe("time-accurate planned spans", () => {
+  it.each([35, 70])(
+    "keeps task and coffee edges touching at %s pixels per hour",
+    (scale) => {
+      const minute = 60000;
+      const prefix = intervalGeometry(0, 24 * minute, 0, 3600000, scale);
+      const pause = intervalGeometry(
+        24 * minute,
+        44 * minute,
+        0,
+        3600000,
+        scale,
+      );
+      const resumed = intervalGeometry(
+        44 * minute,
+        60 * minute,
+        0,
+        3600000,
+        scale,
+      );
+      expect(prefix.top + prefix.height).toBeCloseTo(pause.top);
+      expect(pause.top + pause.height).toBeCloseTo(resumed.top);
+      expect(pause.height).toBeCloseTo(scale / 3);
+    },
+  );
+  it("clips overnight spans at the visible date without inflating sub-minute work", () => {
+    expect(intervalGeometry(-60000, 30000, 0, 3600000, 70)).toEqual({
+      top: 0,
+      height: 70 / 120,
+    });
+    expect(intervalGeometry(3540000, 3660000, 0, 3600000, 70)).toEqual({
+      top: (59 / 60) * 70,
+      height: 70 / 60,
+    });
+  });
 });
