@@ -125,3 +125,7 @@ Task details explain when an auto-start is blocked or skipped by its agreed auto
 ## Deleted task timelines (0.1.21)
 
 Deleted tasks no longer appear as planned cards or original-plan outlines after adding work, resizing, changing views or reloading. Their recorded actual time and saved history remain available. This also handles past reservations retained by earlier builds without rewriting the workspace. Schema remains 6.
+
+## Timeline edits keep unscheduled work separate (0.1.22)
+
+Moving, extending or removing a break adjusts only work already reserved. Older unfinished tasks and unscheduled backlog are not pulled into the plan or allowed to move lunch. Task duration edits follow the same rule. Use Schedule task or the separate Review schedule action to deliberately plan additional work. Original dates, commitments and actual history stay retained; schema remains 6.

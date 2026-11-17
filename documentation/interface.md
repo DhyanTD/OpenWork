@@ -85,3 +85,7 @@ Rust marks deadline-extension options that block a proposed auto-start. Review d
 ## Hide deleted reservations (0.1.21)
 
 Day and Week exclude deleted task IDs before laying out accepted/proposed planned blocks, counting tasks/parts or drawing original-plan outlines. This applies to existing stored past reservations as well as fresh deletion. Refreshes, new task creation and rescheduling cannot reveal these retained records as planned cards. Actual sessions stay visible and inspectable, and non-deleted tasks keep their existing presentation. This is a display rule; no stored task, plan baseline, actual record, audit entry or saved report is rewritten by rendering.
+
+## Timeline review stays within reserved work (0.1.22)
+
+A break review explains that only already scheduled work is adjusted and other unfinished/unscheduled tasks are not added. With no scheduled work, its table says No scheduled tasks are affected by this change, and Planned remains empty through preview, cancel, apply and reload. The flexible break stays at its requested start when no accepted work overlaps it. Targeted task-duration reviews likewise omit unrelated backlog. These limits are calculated by Rust and apply to the persisted result as well as the visible preview; the separate Review schedule command still opens a broader planning proposal.
