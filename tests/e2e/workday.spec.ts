@@ -2,6 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { randomUUID } from "node:crypto";
 import type { Reply, Request, Preview } from "../../src/contracts";
 import { clock, localDate, localInput } from "../../src/api";
+
 async function applyReviewedSchedule(page: Page) {
   const keep = page.getByRole("checkbox", {
     name: "Keep current deadlines; skip these auto-starts",
@@ -3551,4 +3552,198 @@ test("a skipped auto-start explains its cutoff and can be repaired with an expli
   expect(
     (await get()).state.tasks.find((t) => t.id === task.id)?.auto_start_at,
   ).toBe(start);
+});
+
+test("deleted tasks stay out of planned lanes after creation, readjustment and reload", async ({
+  page,
+}, testInfo) => {
+  await page.emulateMedia({ colorScheme: "dark" });
+  const date = localDate(Date.now(), "UTC");
+  const request = async (body: Request): Promise<Reply> => {
+    const reply: Reply = await (
+      await page.request.post("/__openwork", { data: body })
+    ).json();
+    expect(reply.error).toBeNull();
+    return reply;
+  };
+  const get = async () => (await request({ kind: "snapshot", date })).snapshot!;
+  const execute = async (
+    action: Extract<Request, { kind: "execute" }>["action"],
+  ) =>
+    request({
+      kind: "execute",
+      operation: randomUUID(),
+      expected: (await get()).state.meta.version,
+      action,
+    });
+  await execute({ kind: "stop" });
+  for (const old of (await get()).state.tasks.filter(
+    (t) =>
+      t.deleted_at == null && t.status !== "done" && t.status !== "blocked",
+  ))
+    await execute({
+      kind: "update_task",
+      id: old.id,
+      status: "blocked",
+      reason: "Isolate the synthetic deleted-task fixture",
+    });
+  await execute({
+    kind: "save_calendar",
+    calendar: {
+      ...(await get()).state.meta.calendar,
+      accepted: true,
+      timezone: "UTC",
+      start_minute: 0,
+      end_minute: 1440,
+      workdays: [1, 2, 3, 4, 5, 6, 7],
+      holidays: [],
+      break_start: 0,
+      break_end: 0,
+    },
+  });
+  await execute({
+    kind: "create_project",
+    name: "Deletion regression",
+    color: "#648ed6",
+  });
+  const project = (await get()).state.projects.find(
+    (p) => p.name === "Deletion regression",
+  )!;
+  await page.goto("/");
+  await page.getByLabel("Timeline date", { exact: true }).fill(date);
+  const sidebar = page.getByRole("complementary", {
+    name: "Workspace navigation",
+    exact: true,
+  });
+  const planned = page.locator(".time-lane.planned");
+  const title = "Removed reservation fixture";
+  const create = async (name: string, start: number) => {
+    await page
+      .locator(".workspace-toolbar")
+      .getByRole("button", { name: "New task", exact: true })
+      .click();
+    await page.getByLabel("Task name", { exact: true }).fill(name);
+    await page.getByLabel("Project", { exact: true }).selectOption(project.id);
+    await page.getByLabel("Task type", { exact: true }).selectOption("manual");
+    await page.getByLabel("Auto-start timer", { exact: true }).uncheck();
+    await page
+      .getByLabel("Remaining effort · minutes", { exact: true })
+      .fill("30");
+    await page
+      .getByLabel("Start at · UTC", { exact: true })
+      .fill(localInput(start, "UTC"));
+    await page
+      .getByRole("button", { name: "Create task", exact: true })
+      .click();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    return (await get()).state.tasks.find((t) => t.title === name)!;
+  };
+  const task = await create(title, Date.now() - 60_000);
+  await openSidebarProject(page, project.name);
+  const card = planned.getByRole("button", {
+    name: new RegExp(`^${title}, planned`),
+    includeHidden: true,
+  });
+  await expect(card).toBeVisible();
+  await card.scrollIntoViewIfNeeded();
+  await sidebar
+    .getByRole("button", { name: `Start ${title}`, exact: true })
+    .click();
+  await expect(page.locator(".active-bar")).toContainText(title);
+  const before = await get();
+  const report = (await request({ kind: "report", date })).report!;
+  await execute({ kind: "save_report", report });
+  const savedReports = (await get()).state.reports;
+  await page.reload();
+  await openSidebarProject(page, project.name);
+  await sidebar
+    .getByRole("button", { name: `Task actions for ${title}`, exact: true })
+    .click();
+  await page
+    .getByRole("menuitem", { name: "Delete task…", exact: true })
+    .click();
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: "Delete task", exact: true })
+    .click();
+  await expect(
+    sidebar.getByRole("button", { name: title, exact: true }),
+  ).toHaveCount(0);
+  // The past reservation and baseline remain in durable history. Neither may
+  // render as a current planned card or an unlabeled original-plan outline.
+  await expect(card).toHaveCount(0);
+  await expect(
+    planned.locator(`.baseline-block[title="Original plan: ${title}"]`),
+  ).toHaveCount(0);
+  const deleted = await get();
+  const removed = deleted.state.tasks.find((t) => t.id === task.id)!;
+  expect(removed.deleted_at).not.toBeNull();
+  expect(deleted.state.meta.plan.some((b) => b.task_id === task.id)).toBe(true);
+  expect(deleted.active).toBeNull();
+  const records = deleted.state.segments.filter(
+    (s) => s.activity.task_id === task.id,
+  );
+  expect(records).toHaveLength(1);
+  expect(records[0].start).toBe(before.active!.start);
+  expect(records[0].end).not.toBeNull();
+  const retained = await create(
+    "Replacement reservation fixture",
+    Date.now() + 600_000,
+  );
+  await expect(card).toHaveCount(0);
+  const replacement = planned.getByRole("button", {
+    name: /^Replacement reservation fixture, planned/,
+  });
+  await replacement.scrollIntoViewIfNeeded();
+  await replacement.focus();
+  await replacement.press("Shift+ArrowDown");
+  const review = page.getByRole("dialog");
+  await expect(review).toBeVisible();
+  await expect(
+    review.getByRole("heading", { name: "Review your revised plan" }),
+  ).toBeVisible();
+  await expect(
+    planned.getByRole("button", {
+      name: new RegExp(`^${title}, planned`),
+      includeHidden: true,
+    }),
+  ).toHaveCount(0);
+  await applyReviewedSchedule(page);
+  await expect(review).toHaveCount(0);
+  await expect(card).toHaveCount(0);
+  await page.reload();
+  await expect(replacement).toBeVisible();
+  await expect(card).toHaveCount(0);
+  await expect(
+    page.locator(".time-lane.actual").getByRole("button", {
+      name: new RegExp(`^${title}, actual focus`),
+    }),
+  ).toHaveCount(1);
+  await expect(
+    planned.locator(`.baseline-block[title="Original plan: ${title}"]`),
+  ).toHaveCount(0);
+  await page.getByRole("button", { name: "Week", exact: true }).click();
+  await expect(
+    page
+      .locator(".time-lane.planned")
+      .getByRole("button", { name: new RegExp(`^${title}, planned`) }),
+  ).toHaveCount(0);
+  const after = await get();
+  expect(after.state.tasks.find((t) => t.id === task.id)).toEqual(removed);
+  expect(
+    after.state.tasks.find((t) => t.id === retained.id)?.deleted_at,
+  ).toBeNull();
+  expect(
+    after.state.segments.filter((s) => s.activity.task_id === task.id),
+  ).toEqual(records);
+  expect(after.state.reports).toEqual(savedReports);
+  expect(after.state.meta.baseline_blocks).toEqual(
+    before.state.meta.baseline_blocks,
+  );
+  expect(after.state.meta.baseline).toEqual(before.state.meta.baseline);
+  await page.getByRole("button", { name: "Day", exact: true }).click();
+  await replacement.scrollIntoViewIfNeeded();
+  await page.screenshot({
+    path: testInfo.outputPath("open-work-deleted-task-hidden.png"),
+  });
 });
