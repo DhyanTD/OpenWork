@@ -3747,3 +3747,233 @@ test("deleted tasks stay out of planned lanes after creation, readjustment and r
     path: testInfo.outputPath("open-work-deleted-task-hidden.png"),
   });
 });
+
+test("extending a lone lunch break never schedules unrelated unfinished tasks", async ({
+  page,
+}, testInfo) => {
+  await page.emulateMedia({ colorScheme: "dark" });
+  let date = localDate(Date.now(), "UTC");
+  const request = async (body: Request): Promise<Reply> => {
+    const reply: Reply = await (
+      await page.request.post("/__openwork", { data: body })
+    ).json();
+    expect(reply.error).toBeNull();
+    return reply;
+  };
+  const get = async () => (await request({ kind: "snapshot", date })).snapshot!;
+  const execute = async (
+    action: Extract<Request, { kind: "execute" }>["action"],
+  ) =>
+    request({
+      kind: "execute",
+      operation: randomUUID(),
+      expected: (await get()).state.meta.version,
+      action,
+    });
+  await execute({ kind: "stop" });
+  for (const old of (await get()).state.tasks.filter(
+    (t) =>
+      t.deleted_at == null && t.status !== "done" && t.status !== "blocked",
+  ))
+    await execute({
+      kind: "update_task",
+      id: old.id,
+      status: "blocked",
+      reason: "Isolate the synthetic lunch-only fixture",
+    });
+  await execute({
+    kind: "save_calendar",
+    calendar: {
+      ...(await get()).state.meta.calendar,
+      accepted: true,
+      timezone: "UTC",
+      start_minute: 0,
+      end_minute: 1440,
+      workdays: [1, 2, 3, 4, 5, 6, 7],
+      holidays: [],
+      break_start: 0,
+      break_end: 0,
+    },
+  });
+  await execute({
+    kind: "apply_plan",
+    blocks: [],
+    anchor: Date.now(),
+    reason: "Clear private fixture reservations",
+  });
+  for (const entry of (await get()).state.breaks.filter((b) => !b.archived))
+    await execute({
+      kind: "apply_timeline",
+      edit: { kind: "break", entry: { ...entry, archived: true } },
+      anchor: Date.now(),
+      extend_deadlines: [],
+      reason: "Clear private fixture breaks",
+    });
+  await execute({
+    kind: "create_project",
+    name: "Lunch-only review",
+    color: "#648ed6",
+  });
+  const project = (await get()).state.projects.find(
+    (p) => p.name === "Lunch-only review",
+  )!;
+  const start = Math.ceil((Date.now() + 600_000) / 60_000) * 60_000;
+  date = localDate(start, "UTC");
+  await execute({
+    kind: "apply_timeline",
+    edit: {
+      kind: "break",
+      entry: {
+        id: `break-${randomUUID()}`,
+        title: "Lunch",
+        break_type: "lunch",
+        preferred_start: start,
+        start,
+        end: start + 3_600_000,
+        mode: "after_task",
+        archived: false,
+      },
+    },
+    anchor: Date.now(),
+    extend_deadlines: [],
+    reason: "Lunch without reserved tasks",
+  });
+  for (const title of [
+    "Leave unfinished work unscheduled",
+    "Leave backlog unscheduled",
+  ])
+    await execute({
+      kind: "create_task",
+      project_id: project.id,
+      title,
+      estimate_seconds: 7200,
+      deadline: Date.now() - 86_400_000,
+      planned_start: null,
+      auto_start: false,
+      timer_mode: "manual",
+      priority: "high",
+    });
+  await page.goto("/");
+  await page.getByLabel("Timeline date", { exact: true }).fill(date);
+  const planned = page.locator(".time-lane.planned .plan-block");
+  const lunch = page.locator(".break-chip.lunch");
+  await expect(planned).toHaveCount(0);
+  await expect(lunch).toHaveCount(1);
+  const before = await get();
+  const resizeLunch = async () => {
+    const handle = lunch.getByRole("button", {
+      name: "Resize Lunch break",
+      exact: true,
+    });
+    await handle.scrollIntoViewIfNeeded();
+    const rect = (await handle.boundingBox())!;
+    await page.mouse.move(rect.x + rect.width / 2, rect.y + rect.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(
+      rect.x + rect.width / 2,
+      rect.y + rect.height / 2 + 35,
+      { steps: 5 },
+    );
+    await page.mouse.up();
+    await expect(page.getByRole("dialog")).toBeVisible();
+    await expect(planned).toHaveCount(0);
+    await expect(page.locator(".break-review")).toContainText("1h 30m");
+    await expect(page.locator(".break-review")).toContainText(
+      `${clock(start, "UTC")}–${clock(start + 5_400_000, "UTC")}`,
+    );
+    await expect(page.locator(".deadline-review")).toHaveCount(0);
+    await expect(
+      page
+        .getByRole("dialog")
+        .getByText("Leave unfinished work unscheduled", { exact: true }),
+    ).toHaveCount(0);
+    await expect(
+      page
+        .getByRole("dialog")
+        .getByText("Leave backlog unscheduled", { exact: true }),
+    ).toHaveCount(0);
+  };
+  await resizeLunch();
+  await page.getByRole("button", { name: "Close dialog", exact: true }).click();
+  const cancelled = await get();
+  expect(cancelled.state.meta.version).toBe(before.state.meta.version);
+  expect(cancelled.state.breaks).toEqual(before.state.breaks);
+  expect(cancelled.state.tasks).toEqual(before.state.tasks);
+  await resizeLunch();
+  await page.screenshot({
+    path: testInfo.outputPath("open-work-lunch-only-review.png"),
+  });
+  await applyReviewedSchedule(page);
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(planned).toHaveCount(0);
+  await expect(lunch).toHaveAttribute(
+    "title",
+    new RegExp(`${clock(start, "UTC")}–${clock(start + 5_400_000, "UTC")}`),
+  );
+  await page.reload();
+  await expect(planned).toHaveCount(0);
+  await expect(lunch).toHaveCount(1);
+  await lunch.dblclick();
+  await page.getByRole("button", { name: "Remove break", exact: true }).click();
+  await expect(planned).toHaveCount(0);
+  await expect(page.locator(".deadline-review")).toHaveCount(0);
+  await applyReviewedSchedule(page);
+  await expect(lunch).toHaveCount(0);
+  const after = await get();
+  expect(after.state.meta.plan).toEqual([]);
+  expect(after.state.tasks).toEqual(before.state.tasks);
+  expect(after.state.segments).toEqual(before.state.segments);
+  expect(after.state.reports).toEqual(before.state.reports);
+  expect(after.state.meta.baseline_blocks).toEqual(
+    before.state.meta.baseline_blocks,
+  );
+  expect(after.state.meta.baseline).toEqual(before.state.meta.baseline);
+  await execute({
+    kind: "create_task",
+    project_id: project.id,
+    title: "Explicitly reserved work",
+    estimate_seconds: 1800,
+    deadline: null,
+    planned_start: start + 10_800_000,
+    auto_start: false,
+    timer_mode: "manual",
+    priority: "normal",
+  });
+  await page.reload();
+  const reserved = page
+    .locator(".time-lane.planned")
+    .getByRole("button", { name: /^Explicitly reserved work, planned/ });
+  await reserved.scrollIntoViewIfNeeded();
+  await reserved.focus();
+  await reserved.press("Shift+ArrowDown");
+  await expect(page.getByRole("dialog")).toBeVisible();
+  await expect(planned).toHaveCount(1);
+  await expect(
+    page
+      .getByRole("dialog")
+      .getByText("Leave backlog unscheduled", { exact: true }),
+  ).toHaveCount(0);
+  await applyReviewedSchedule(page);
+  const adjusted = await get();
+  const reservedTask = adjusted.state.tasks.find(
+    (t) => t.title === "Explicitly reserved work",
+  )!;
+  expect(
+    adjusted.state.meta.plan.every((b) => b.task_id === reservedTask.id),
+  ).toBe(true);
+  expect(adjusted.state.tasks.filter((t) => t.id !== reservedTask.id)).toEqual(
+    before.state.tasks,
+  );
+  // Deliberate whole-schedule review may still propose backlog. A break/task
+  // resize must not opt the user into that broader operation.
+  await page
+    .getByRole("button", { name: "Review schedule", exact: true })
+    .click();
+  await expect(
+    page
+      .getByRole("dialog")
+      .getByText("Leave backlog unscheduled", { exact: true }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Close dialog", exact: true }).click();
+  expect((await get()).state.meta.plan).toEqual(adjusted.state.meta.plan);
+});

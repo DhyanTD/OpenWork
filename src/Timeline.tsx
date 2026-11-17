@@ -983,6 +983,12 @@ export function ScheduleReview({
             passes, or review a new change.
           </p>
         )}
+        {preview.edit?.kind === "break" && (
+          <p className="hint">
+            Only already scheduled work is adjusted. Other unfinished and
+            unscheduled tasks are not added to this plan.
+          </p>
+        )}
         {preview.task_changes.map((task) => (
           <p className="hint" key={task.id}>
             Remaining effort for {task.title}: {duration(task.estimate_seconds)}{" "}
@@ -1067,6 +1073,13 @@ export function ScheduleReview({
             </tr>
           </thead>
           <tbody>
+            {preview.forecasts.length === 0 && (
+              <tr>
+                <td colSpan={5}>
+                  No scheduled tasks are affected by this change.
+                </td>
+              </tr>
+            )}
             {preview.forecasts.map((f) => {
               const task = snapshot.state.tasks.find((t) => t.id === f.task_id);
               const blocks = preview.blocks.filter(

@@ -98,6 +98,154 @@ fn pause(mode: &str, minutes: i64) -> TimelineEdit {
         },
     }
 }
+
+#[test]
+fn break_edits_do_not_reserve_backlog_or_carry_expired_work_forward() {
+    for mode in ["after_task", "at_time", "remove"] {
+        let (directory, mut store, _) = setup(false);
+        let anchor = at(12, 40) + 3 * 86_400_000;
+        let project_id = store.state.projects[0].id.clone();
+        apply(
+            &mut store,
+            Action::CreateTask {
+                project_id,
+                title: "Unscheduled backlog".into(),
+                estimate_seconds: 1800,
+                deadline: Some(anchor + 600_000),
+                priority: "high".into(),
+                planned_start: None,
+                auto_start: Some(false),
+                timer_mode: Some(TimerMode::Deadline),
+            },
+            anchor,
+        );
+        let lunch = PlannedBreak {
+            id: format!("break-{}", id()),
+            title: "Lunch".into(),
+            break_type: "lunch".into(),
+            preferred_start: at(13, 0) + 3 * 86_400_000,
+            start: at(13, 0) + 3 * 86_400_000,
+            end: at(14, 0) + 3 * 86_400_000,
+            mode: "after_task".into(),
+            archived: false,
+        };
+        store.state.breaks = vec![lunch.clone()];
+        let before = store.state.clone();
+        let mut entry = lunch.clone();
+        entry.end += 30 * 60_000;
+        if mode == "remove" {
+            entry.archived = true;
+        } else {
+            entry.mode = mode.into();
+        }
+        let edit = TimelineEdit::Break { entry };
+        let preview = timeline::preview(&store.state, anchor, &edit).unwrap();
+        assert_eq!(store.state, before);
+        assert!(
+            preview.blocks.is_empty(),
+            "A break edit accepted unrelated work"
+        );
+        assert!(preview.forecasts.is_empty());
+        assert!(preview.deadline_options.is_empty());
+        assert!(preview.conflicts.is_empty());
+        assert_eq!(preview.breaks[0].start, lunch.start);
+        assert_eq!(preview.breaks[0].end, lunch.end + 30 * 60_000);
+        assert!(store
+            .execute_at(
+                &id(),
+                store.state.meta.version,
+                Action::ApplyTimeline {
+                    edit: edit.clone(),
+                    anchor,
+                    extend_deadlines: vec![store.state.tasks[1].id.clone()],
+                    reason: "Reject an unrelated backlog deadline extension".into(),
+                },
+                anchor,
+            )
+            .is_err());
+        assert_eq!(store.state, before);
+        apply(
+            &mut store,
+            Action::ApplyTimeline {
+                edit,
+                anchor,
+                extend_deadlines: vec![],
+                reason: "Change only lunch".into(),
+            },
+            anchor,
+        );
+        assert!(store.state.meta.plan.is_empty());
+        assert_eq!(store.state.tasks, before.tasks);
+        assert_eq!(store.state.segments, before.segments);
+        assert_eq!(store.state.reports, before.reports);
+        assert_eq!(store.state.meta.baseline, before.meta.baseline);
+        assert_eq!(
+            store.state.meta.baseline_blocks,
+            before.meta.baseline_blocks
+        );
+        drop(store);
+        let reopened = Store::open(directory.path()).unwrap();
+        assert!(reopened.state.meta.plan.is_empty());
+        assert_eq!(reopened.state.tasks, before.tasks);
+    }
+}
+
+#[test]
+fn task_duration_edits_adjust_reserved_work_without_accepting_other_backlog() {
+    let (_directory, mut store, block) = setup(false);
+    let project_id = store.state.projects[0].id.clone();
+    apply(
+        &mut store,
+        Action::CreateTask {
+            project_id,
+            title: "Leave unscheduled".into(),
+            estimate_seconds: 7200,
+            deadline: None,
+            priority: "high".into(),
+            planned_start: None,
+            auto_start: Some(false),
+            timer_mode: Some(TimerMode::Manual),
+        },
+        at(10, 0),
+    );
+    let before = store.state.clone();
+    let mut changed = block.clone();
+    changed.end += 15 * 60_000;
+    let edit = TimelineEdit::TaskTime {
+        original: block.clone(),
+        block: changed,
+        revise_estimate: true,
+        split: false,
+    };
+    let preview = timeline::preview(&store.state, at(10, 0), &edit).unwrap();
+    assert_eq!(store.state, before);
+    assert!(preview.blocks.iter().all(|b| b.task_id == block.task_id));
+    assert_eq!(preview.forecasts.len(), 1);
+    assert_eq!(preview.forecasts[0].task_id, block.task_id);
+    apply(
+        &mut store,
+        Action::ApplyTimeline {
+            edit,
+            anchor: at(10, 0),
+            extend_deadlines: vec![],
+            reason: "Extend only reserved work".into(),
+        },
+        at(10, 0),
+    );
+    assert!(store
+        .state
+        .meta
+        .plan
+        .iter()
+        .all(|b| b.task_id == block.task_id));
+    assert_eq!(store.state.tasks[1], before.tasks[1]);
+    assert_eq!(
+        store.state.meta.baseline_blocks,
+        before.meta.baseline_blocks
+    );
+    assert_eq!(store.state.segments, before.segments);
+}
+
 #[test]
 fn flexible_break_moves_after_ongoing_work_without_splitting_or_deadline_changes() {
     let (_d, mut store, _) = setup(true);

@@ -58,7 +58,25 @@ pub fn preview(state: &Workspace, at: i64, edit: &TimelineEdit) -> AppResult<Pre
         ));
     }
     validate_time(state, at, edit)?;
-    let mut candidate = state.clone();
+    // A timeline edit revises accepted reservations, not the whole backlog.
+    // Expired reservations do not opt earlier unfinished work into a new day.
+    // An explicitly edited task may be included without a future reservation.
+    let target = match edit {
+        TimelineEdit::TaskTime { block, .. } => Some(block.task_id.as_str()),
+        _ => None,
+    };
+    let reserved: std::collections::HashSet<_> = state
+        .meta
+        .plan
+        .iter()
+        .filter(|b| b.end > at)
+        .map(|b| b.task_id.as_str())
+        .collect();
+    let mut scoped = state.clone();
+    scoped
+        .tasks
+        .retain(|t| reserved.contains(t.id.as_str()) || target == Some(t.id.as_str()));
+    let mut candidate = scoped.clone();
     let mut placements: Vec<_> = state
         .meta
         .plan
@@ -196,11 +214,7 @@ pub fn preview(state: &Workspace, at: i64, edit: &TimelineEdit) -> AppResult<Pre
     result.edit = Some(edit.clone());
     result.task_changes = task_changes;
     if !result.deadline_options.is_empty() {
-        let before = planner::current(state, at, "Before timeline change")?;
-        let target = match edit {
-            TimelineEdit::TaskTime { block, .. } => Some(block.task_id.as_str()),
-            _ => None,
-        };
+        let before = planner::current(&scoped, at, "Before timeline change")?;
         planner::scope_deadlines(&before, &mut result, target);
     }
     Ok(result)
