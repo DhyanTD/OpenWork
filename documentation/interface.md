@@ -89,3 +89,7 @@ Day and Week exclude deleted task IDs before laying out accepted/proposed planne
 ## Timeline review stays within reserved work (0.1.22)
 
 A break review explains that only already scheduled work is adjusted and other unfinished/unscheduled tasks are not added. With no scheduled work, its table says No scheduled tasks are affected by this change, and Planned remains empty through preview, cancel, apply and reload. The flexible break stays at its requested start when no accepted work overlaps it. Targeted task-duration reviews likewise omit unrelated backlog. These limits are calculated by Rust and apply to the persisted result as well as the visible preview; the separate Review schedule command still opens a broader planning proposal.
+
+## Resizing a new ticket without extra cards (0.1.23)
+
+Task-time review explains that other tasks keep their reserved duration even if their forecasts change. An earlier task with a passed planned start but no tracked time keeps its original card, rather than gaining a later continuation or a longer reservation when a new ticket is resized. The preview, applied plan and reloaded view share the same Rust layout. Break previews also move only already reserved capacity, independently of untracked remaining effort. Already-saved unwanted blocks from an older revision remain available to Undo schedule or explicit task rescheduling; no historical plan is silently rewritten.

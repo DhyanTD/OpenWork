@@ -107,6 +107,10 @@ For a completed Actual record, drag the bottom grip to extend or shorten it, or 
 
 For a running task, the Actual grip adjusts that task's **planned end** while its actual elapsed time continues recording. During the drag, a dashed line says **Planned end**; review and Apply to change the reservation. Shift+arrow adjusts the existing planned end by five minutes. If the task has no accepted reservation, click the grip to schedule it first. Stop recording before correcting the completed actual record. The live grip does not create future actual work.
 
+Resizing one task preserves the reserved duration of other tasks. If another task's planned start passed without its timer running, its remaining estimate is still unchanged. Its forecast may move later, but resizing your new task will not add those untracked minutes as another planned card. Break edits move only time already reserved; original estimates and recorded work stay separate.
+
+If an older build already saved an unwanted extra block, use **Undo schedule** when that change is still the latest revision, then review the resize again. If newer changes prevent Undo, use **Schedule task** to explicitly review a replacement reservation for the affected task. Existing saved blocks are not silently deleted by this fix.
+
 ## Stop a task timer at its deadline
 
 In **New task** or **Edit task**, choose **Task type → Auto-stop at deadline**, enter a future **Due by** time and save. The timer stops at the latest agreed due time; the task stays open for you to review or complete. The timer bar shows its cutoff. Standard tasks keep manual stopping, and existing tasks retain their chosen type after upgrade.

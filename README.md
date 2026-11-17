@@ -129,3 +129,7 @@ Deleted tasks no longer appear as planned cards or original-plan outlines after 
 ## Timeline edits keep unscheduled work separate (0.1.22)
 
 Moving, extending or removing a break adjusts only work already reserved. Older unfinished tasks and unscheduled backlog are not pulled into the plan or allowed to move lunch. Task duration edits follow the same rule. Use Schedule task or the separate Review schedule action to deliberately plan additional work. Original dates, commitments and actual history stay retained; schema remains 6.
+
+## Keep untracked time in forecasts (0.1.23)
+
+Resizing a new ticket keeps other tasks' accepted reservations intact even when their planned start has passed without a running timer. Untracked minutes may move their forecast finish, but do not become extra cards or enlarge their reserved time. Break edits likewise displace only the capacity already reserved. Existing history and explicit splits remain retained; schema stays at 6.

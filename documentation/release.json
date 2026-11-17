@@ -1,32 +1,32 @@
 {
   "product": "Open Work",
-  "version": "0.1.22",
-  "qualification": "Reserved-work scope for timeline edits verified in automated browser UI/core regressions and isolated packaged startup; full native qualification remains incomplete",
+  "version": "0.1.23",
+  "qualification": "Untracked effort stays separate from accepted reservation capacity in automated browser/core regressions and isolated packaged startup; full native qualification remains incomplete",
   "platform": "CachyOS/Hyprland x86_64",
-  "artifact": "src-tauri/target/release/bundle/appimage/Open Work_0.1.22_amd64.AppImage",
-  "bytes": 117950968,
-  "sha256": "6eacf2f91a0812f2ab0f0ee8efbf1efbd345010d15a9f9a849f04df355281688",
-  "application_source_commit": "89163c4bf93b1702f8591da9473f7a527a9ea2e0",
-  "recorded_at": "2026-11-17T07:28:17Z",
+  "artifact": "src-tauri/target/release/bundle/appimage/Open Work_0.1.23_amd64.AppImage",
+  "bytes": 117938680,
+  "sha256": "30768e46cce2fb891264800b2ff3657fba41ce33b64486fbd29b0f7b5ce79361",
+  "application_source_commit": "725318bc00b51129207bf36f745c89d812445704",
+  "recorded_at": "2026-11-17T09:37:54Z",
   "browser_workflow_verified": true,
   "checks": {
     "frontend_unit_tests": 24,
     "core_scenarios": 30,
     "planned_break_and_migration_scenarios": 12,
     "fake_ozt_scenarios": 3,
-    "browser_workflows": 17,
-    "browser_workflows_reported_duration": "2.4m including startup; focused fresh-data lunch-only workflow passed in 9.8s including startup before the final whole-schedule review assertion",
-    "volume_capture_p95_ms": 60.543631,
-    "volume_day_snapshot_ms": 38.198447,
-    "volume_report_ms": 136.13183800000002,
-    "volume_fixture_evidence_from_version": "0.1.22; unchanged 10,000-task/100,000-segment release fixture and budgets",
+    "browser_workflows": 18,
+    "browser_workflows_reported_duration": "2.2m including startup; focused fresh-data new-ticket pointer workflow passed in 10.7s including startup",
+    "volume_capture_p95_ms": 49.335648000000006,
+    "volume_day_snapshot_ms": 30.169901999999997,
+    "volume_report_ms": 138.890979,
+    "volume_fixture_evidence_from_version": "0.1.23; unchanged 10,000-task/100,000-segment release fixture and budgets",
     "deadline_worker_migration_scenarios": 8,
     "auto_start_worker_migration_scenarios": 11,
     "auto_start_idle_regressions": 1,
     "task_planning_lifecycle_migration_scenarios": 8,
     "sidebar_disclosure_workflow_verified": true,
     "task_timing_scenarios": 4,
-    "schedule_continuity_scenarios": 6,
+    "schedule_continuity_scenarios": 8,
     "visible_resize_workflow_verified": true,
     "ongoing_reservation_start_regression": true,
     "timer_gap_presentation_unit_cases": 4,
@@ -45,7 +45,10 @@
     "timeline_reserved_work_scope_regressions": 2,
     "lunch_only_resize_cancel_apply_remove_workflow_verified": true,
     "task_resize_does_not_accept_backlog_verified": true,
-    "explicit_whole_schedule_review_preserved": true
+    "explicit_whole_schedule_review_preserved": true,
+    "untracked_reservation_capacity_regressions": 2,
+    "new_ticket_pointer_resize_workflow_verified": true,
+    "unrelated_untracked_reservation_retention_verified": true
   },
   "native_startup_smoke": {
     "running": true,
@@ -58,7 +61,6 @@
   "live_zoho_verified": false,
   "visible_browser_control_access": "Earlier local-preview URL-policy rejection remains; this release uses automated Playwright UI evidence, not direct visible-tab qualification",
   "development_previews": {
-    "port_1420_backend_updated": true,
-    "port_1436": "Kept running because it has an active timer; backend restart deferred"
+    "management": "Development session left under user control; restart npm run dev to load current Rust code"
   }
 }
