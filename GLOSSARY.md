@@ -17,8 +17,20 @@ A piece of work with an intended outcome, a remaining effort estimate, and a com
 _Avoid_: Timer, time block
 
 **Auto-stop task**:
-A task whose running timer stops at its agreed deadline. Stopping the timer leaves the task open for review and does not mean the work is complete.
+A task whose running timer stops at its selected timer limit. The limit can follow the planned finish or the agreed deadline. Stopping leaves the task open for review.
 _Avoid_: Automatic completion, forecast finish
+
+**Planned finish**:
+The end of the task's last accepted reservation. It changes when the accepted work schedule changes.
+_Avoid_: Actual end, agreed deadline
+
+**Timer limit**:
+The time when an active task timer must stop under its selected rule. Manual timers have no timer limit.
+_Avoid_: Completion, recorded work
+
+**Recorded break**:
+Time the person explicitly starts recording as a break. It pauses task tracking and stays separate from a planned break.
+_Avoid_: Scheduled break as proof of a break taken
 
 **Auto-start**:
 Permission to begin tracking a task at its reserved start while the app is running and no other activity is being tracked. Missed time is not recorded retrospectively, and stopping the timer does not automatically start it again.

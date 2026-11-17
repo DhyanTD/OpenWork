@@ -25,6 +25,7 @@ pub enum TimerMode {
     #[default]
     Manual,
     Deadline,
+    Planned,
 }
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, TS)]
 pub struct Task {
@@ -457,6 +458,9 @@ pub enum Action {
     },
     Start {
         activity: Activity,
+    },
+    StartBreak {
+        id: String,
     },
     Interrupt {
         title: String,

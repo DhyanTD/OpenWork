@@ -126,7 +126,7 @@ fn stage(state: &mut Workspace, project: &Project, replan: bool, at: i64) -> App
                     .as_ref()
                     .is_some_and(|id| task_ids.contains(id))
         }) {
-            let boundary = actions::due_deadline(state, at).unwrap_or(at);
+            let boundary = actions::due_timer_limit(state, at).unwrap_or(at);
             actions::close(state, boundary);
             for incident in state.interruptions.iter_mut().filter(|i| i.end.is_none()) {
                 incident.end = Some(boundary.max(incident.start));

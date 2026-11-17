@@ -57,6 +57,7 @@ impl Store {
         store.upgrade_task_planning()?;
         store.upgrade_auto_start()?;
         store.upgrade_project_hours()?;
+        store.upgrade_planned_timers()?;
         if actions::active(&store.state).is_some() {
             let previous = store.state.clone();
             store.state.meta.recovery_required = true;
@@ -349,6 +350,49 @@ impl Store {
         self.state = upgraded;
         Ok(())
     }
+    fn upgrade_planned_timers(&mut self) -> AppResult<()> {
+        let version: i64 =
+            self.conn
+                .query_row("SELECT max(version) FROM schema_versions", [], |r| r.get(0))?;
+        if version >= 7 {
+            return Ok(());
+        }
+        let populated: bool =
+            self.conn
+                .query_row("SELECT EXISTS(SELECT 1 FROM entities)", [], |r| r.get(0))?;
+        if populated || self.state.meta.version > 5 {
+            self.backup()?;
+        }
+        let mut upgraded = self.state.clone();
+        upgraded.meta.version += 1;
+        let entry = Audit {
+            id: id(),
+            sequence: upgraded.audit.len() as u64 + 1,
+            at: now(),
+            kind: "schema_migration".into(),
+            reason:
+                "Enabled planned-finish timers; preserved existing timer choices and accepted work"
+                    .into(),
+            before: "6".into(),
+            after: "7".into(),
+        };
+        let tx = self.conn.transaction()?;
+        if populated {
+            tx.execute(
+                "INSERT INTO entities(id,kind,data) VALUES(?1,'audit',?2)",
+                params![entry.id, serde_json::to_string(&entry)?],
+            )?;
+            upgraded.audit.push(std::sync::Arc::new(entry));
+        }
+        tx.execute(
+            "UPDATE metadata SET data=?1 WHERE id=1",
+            [serde_json::to_string(&upgraded.meta)?],
+        )?;
+        tx.execute_batch(include_str!("../migrations/007-planned-timers.sql"))?;
+        tx.commit()?;
+        self.state = upgraded;
+        Ok(())
+    }
     fn upgrade_project_hours(&mut self) -> AppResult<()> {
         let version: i64 =
             self.conn
@@ -538,12 +582,12 @@ impl Store {
         if actions::active(&self.state).is_some() {
             if at - self.state.meta.heartbeat >= 15_000
                 || self.last_tick.elapsed().as_secs() >= 15
-                || actions::due_deadline(&self.state, at).is_some()
+                || actions::due_timer_limit(&self.state, at).is_some()
             {
                 self.heartbeat(at)?;
             }
             if !self.state.meta.recovery_required
-                && actions::due_deadline(&self.state, at).is_some()
+                && actions::due_timer_limit(&self.state, at).is_some()
             {
                 self.execute_at(&id(), self.state.meta.version, Action::StopAtDeadline, at)?;
             }
@@ -632,6 +676,7 @@ impl Store {
         self.upgrade_task_planning()?;
         self.upgrade_auto_start()?;
         self.upgrade_project_hours()?;
+        self.upgrade_planned_timers()?;
         self.auto_start_floor = now();
         self.auto_start_check = self.auto_start_floor;
         let old = self.state.clone();
@@ -834,7 +879,7 @@ fn check_schema(conn: &SqlConnection) -> AppResult<()> {
             [],
             |r| r.get(0),
         )?;
-        if ![1, 2, 3, 4, 5, 6].contains(&version) {
+        if ![1, 2, 3, 4, 5, 6, 7].contains(&version) {
             return Err(AppError::new(
                 "schema_version",
                 "This database belongs to an unsupported schema version. It has been preserved.",

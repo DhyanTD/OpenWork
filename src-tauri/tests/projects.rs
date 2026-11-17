@@ -366,7 +366,7 @@ fn schema_five_upgrade_backs_up_inheritance_and_failure_preserves_original_rows(
             .unwrap();
         store
             .conn
-            .execute("DELETE FROM schema_versions WHERE version=6", [])
+            .execute("DELETE FROM schema_versions WHERE version>=6", [])
             .unwrap();
         if fail {
             store.conn.execute_batch("CREATE TRIGGER fail_hours BEFORE INSERT ON schema_versions WHEN NEW.version=6 BEGIN SELECT RAISE(ABORT,'reject upgrade'); END;").unwrap();

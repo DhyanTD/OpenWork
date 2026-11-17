@@ -36,16 +36,26 @@ pub fn close(state: &mut Workspace, at: i64) {
         segment.end = Some(at.max(segment.start));
     }
 }
-pub fn activity_deadline(state: &Workspace, activity: &Activity) -> Option<i64> {
-    state
+pub fn activity_timer_limit(state: &Workspace, activity: &Activity) -> Option<i64> {
+    let task = state
         .tasks
         .iter()
-        .find(|t| Some(&t.id) == activity.task_id.as_ref() && t.timer_mode == TimerMode::Deadline)
-        .and_then(|t| t.deadline)
+        .find(|t| Some(&t.id) == activity.task_id.as_ref())?;
+    match task.timer_mode {
+        TimerMode::Manual => None,
+        TimerMode::Deadline => task.deadline,
+        TimerMode::Planned => state
+            .meta
+            .plan
+            .iter()
+            .filter(|b| b.task_id == task.id)
+            .map(|b| b.end)
+            .max(),
+    }
 }
-pub fn due_deadline(state: &Workspace, at: i64) -> Option<i64> {
+pub fn due_timer_limit(state: &Workspace, at: i64) -> Option<i64> {
     active(state)
-        .and_then(|s| activity_deadline(state, &s.activity))
+        .and_then(|s| activity_timer_limit(state, &s.activity))
         .filter(|due| *due <= at)
 }
 fn validate_start_time(state: &Workspace, activity: &Activity, at: i64) -> AppResult<()> {
@@ -69,7 +79,21 @@ fn validate_start_time(state: &Workspace, activity: &Activity, at: i64) -> AppRe
             "Reopen or unblock this task before starting it",
         ));
     }
-    if activity_deadline(state, activity).is_some_and(|due| due <= at) {
+    if let Some(task) = state
+        .tasks
+        .iter()
+        .find(|t| Some(&t.id) == activity.task_id.as_ref())
+    {
+        if task.timer_mode == TimerMode::Planned
+            && activity_timer_limit(state, activity).is_none_or(|end| end <= at)
+        {
+            return Err(AppError::new(
+                "timer_limit_passed",
+                "Schedule this task with a future planned finish before starting it.",
+            ));
+        }
+    }
+    if activity_timer_limit(state, activity).is_some_and(|due| due <= at) {
         return Err(AppError::new("deadline_passed", "This task's auto-stop deadline has passed. Extend its due time or choose a standard task."));
     }
     Ok(())
@@ -88,7 +112,7 @@ fn deactivate_task(state: &mut Workspace, task_id: &str, at: i64) {
         task.auto_start_at = None;
     }
     if active(state).is_some_and(|s| s.activity.task_id.as_deref() == Some(task_id)) {
-        close(state, due_deadline(state, at).unwrap_or(at));
+        close(state, due_timer_limit(state, at).unwrap_or(at));
     }
     state
         .meta
@@ -123,8 +147,8 @@ fn validate_timer_mode(
     }
     Ok(())
 }
-fn stop_at_deadline(state: &mut Workspace, at: i64) -> AppResult<bool> {
-    let Some(due) = due_deadline(state, at) else {
+fn stop_at_timer_limit(state: &mut Workspace, at: i64) -> AppResult<bool> {
+    let Some(due) = due_timer_limit(state, at) else {
         return Ok(false);
     };
     let previous = active(state).unwrap().clone();
@@ -140,8 +164,18 @@ fn stop_at_deadline(state: &mut Workspace, at: i64) -> AppResult<bool> {
         at,
         kind: "task_auto_stopped".into(),
         reason: format!(
-            "Stopped {} at its agreed deadline; task remains open",
-            previous.activity.title
+            "Stopped {} at its {}; task remains open",
+            previous.activity.title,
+            if state
+                .tasks
+                .iter()
+                .any(|t| Some(&t.id) == previous.activity.task_id.as_ref()
+                    && t.timer_mode == TimerMode::Planned)
+            {
+                "planned finish"
+            } else {
+                "agreed deadline"
+            }
         ),
         before: serde_json::to_string(&previous)?,
         after: serde_json::to_string(closed)?,
@@ -757,6 +791,44 @@ pub fn apply(state: &mut Workspace, action: Action, at: i64) -> AppResult<Option
             }
             start(state, activity, at, None)?;
         }
+        Action::StartBreak { id: break_id } => {
+            let entry = state
+                .breaks
+                .iter()
+                .find(|b| b.id == break_id && !b.archived)
+                .ok_or_else(|| AppError::new("validation", "Choose an existing planned break"))?
+                .clone();
+            let previous = active(state).cloned();
+            if previous
+                .as_ref()
+                .is_some_and(|s| s.activity.category == "break")
+            {
+                return Err(AppError::new(
+                    "validation",
+                    "Finish the current break before starting another",
+                ));
+            }
+            if let Some(previous) = previous {
+                if validate_start_time(state, &previous.activity, at).is_ok() {
+                    state.meta.resume_stack.push(previous.activity.clone());
+                }
+                let boundary =
+                    activity_timer_limit(state, &previous.activity).map_or(at, |end| end.min(at));
+                close(state, boundary);
+            }
+            start(
+                state,
+                Activity {
+                    task_id: None,
+                    project_id: None,
+                    title: entry.title,
+                    category: "break".into(),
+                    notes: format!("Planned break {}", entry.id),
+                },
+                at,
+                None,
+            )?;
+        }
         Action::Interrupt {
             title,
             category,
@@ -858,7 +930,7 @@ pub fn apply(state: &mut Workspace, action: Action, at: i64) -> AppResult<Option
             }
         }
         Action::StopAtDeadline => {
-            if !stop_at_deadline(state, at)? {
+            if !stop_at_timer_limit(state, at)? {
                 return Ok(None);
             }
         }
@@ -870,7 +942,7 @@ pub fn apply(state: &mut Workspace, action: Action, at: i64) -> AppResult<Option
             if mode != "continue" {
                 let boundary = previous
                     .as_ref()
-                    .and_then(|s| activity_deadline(state, &s.activity))
+                    .and_then(|s| activity_timer_limit(state, &s.activity))
                     .map_or(state.meta.heartbeat, |due| due.min(state.meta.heartbeat));
                 close(state, boundary);
                 if mode == "split" {
@@ -887,7 +959,7 @@ pub fn apply(state: &mut Workspace, action: Action, at: i64) -> AppResult<Option
             }
             state.meta.recovery_required = false;
             state.meta.heartbeat = at;
-            stop_at_deadline(state, at)?;
+            stop_at_timer_limit(state, at)?;
         }
         Action::Manual {
             mut activity,
@@ -1242,6 +1314,17 @@ pub fn apply(state: &mut Workspace, action: Action, at: i64) -> AppResult<Option
             }
             .into();
             a.error = Some(reason);
+        }
+    }
+    if let Some(segment) = active(state) {
+        if state.tasks.iter().any(|t| {
+            Some(&t.id) == segment.activity.task_id.as_ref() && t.timer_mode == TimerMode::Planned
+        }) && activity_timer_limit(state, &segment.activity).is_none_or(|end| end < at)
+        {
+            return Err(AppError::new(
+                "validation",
+                "Keep a future planned finish for the running task, or stop its timer first.",
+            ));
         }
     }
     state.meta.version += 1;

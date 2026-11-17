@@ -150,9 +150,26 @@ pub fn preview(state: &Workspace, at: i64, edit: &TimelineEdit) -> AppResult<Pre
                 ));
             }
             if *revise_estimate {
-                let delta = ((block.end - block.start) - (original.end - original.start)) / 1000;
+                // Match the work still reserved, excluding elapsed time and derived tails
+                // that this edit replaces. Moving a task or adding a break does not use this path.
+                let kept_millis: i64 = placements
+                    .iter()
+                    .filter(|b| {
+                        b.task_id == block.task_id
+                            && b.id != original.id
+                            && !(!b.pinned
+                                && planner::continuation(b)
+                                && (planner::continuation_start(b) == Some(b.start)
+                                    || b.start <= at))
+                            && b.end > at
+                    })
+                    .map(|b| b.end - b.start.max(at))
+                    .sum();
+                let future_millis = kept_millis + (block.end - block.start.max(at)).max(0);
+                let next = (future_millis + 999) / 1000;
                 let left = planner::remaining(task, &state.segments, at);
-                let next = left + delta;
+                let delta = next - left;
+                capacity.insert(block.task_id.clone(), future_millis);
                 if !(0..=31_536_000).contains(&next) {
                     return Err(AppError::new(
                         "validation",

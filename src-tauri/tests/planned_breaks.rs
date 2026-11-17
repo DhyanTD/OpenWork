@@ -717,7 +717,7 @@ fn v1_upgrade_backs_up_and_preserves_original_records_and_calendar_baseline() {
             .query_row("SELECT max(version) FROM schema_versions", [], |r| r
                 .get::<_, i64>(0))
             .unwrap(),
-        6
+        7
     );
     let backup = std::fs::read_dir(directory.path().join("backups"))
         .unwrap()
