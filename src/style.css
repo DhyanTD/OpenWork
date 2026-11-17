@@ -2310,6 +2310,18 @@ kbd {
   width: 20px;
   height: 10px;
 }
+.plan-block.condensed-interval {
+  padding-right: 36px;
+}
+.plan-block.condensed-interval .resize-handle {
+  width: 32px;
+}
+.compact .plan-block.condensed-interval {
+  padding-right: 24px;
+}
+.compact .plan-block.condensed-interval .resize-handle {
+  width: 20px;
+}
 .plan-block.interval-callout,
 .break-chip.interval-callout {
   padding: 0;
@@ -2341,17 +2353,23 @@ kbd {
 }
 .interval-callout .interval-details {
   position: absolute;
-  flex-direction: row;
-  align-items: center;
-  gap: 6px;
   top: 0;
   left: 12px;
   max-width: calc(100% - 36px);
   min-height: 24px;
-  padding: 3px 5px;
+  padding: 0 4px;
   border: 1px solid var(--line);
   border-radius: 4px;
   background: var(--surface);
+}
+.interval-callout .block-part {
+  display: none;
+}
+.compact .interval-callout .interval-details {
+  left: 9px;
+  max-width: calc(100% - 10px);
+  padding-inline: 1px;
+  min-height: 18px;
 }
 .interval-callout.selected .interval-details,
 .interval-callout:focus-visible .interval-details {
