@@ -68,8 +68,8 @@ describe("timer gap presentation", () => {
     manual.state.tasks[0].timer_mode = "manual";
     expect(timerDisplay(segment, manual, 3_600_000)).toMatchObject({
       end: 120_000,
-      deadline: null,
-      deadlineReached: false,
+      cutoff: null,
+      cutoffReached: false,
       label: "Paused · gap review",
     });
     expect(
@@ -77,7 +77,7 @@ describe("timer gap presentation", () => {
         { ...segment, activity: { ...segment.activity, task_id: null } },
         snapshot,
       ),
-    ).toMatchObject({ end: 120_000, deadline: null });
+    ).toMatchObject({ end: 120_000, cutoff: null });
   });
 
   it("retains an explicitly corrected closed record even beyond a task deadline", () => {
@@ -86,6 +86,53 @@ describe("timer gap presentation", () => {
       gap: false,
       running: false,
       label: "Recorded",
+    });
+  });
+});
+
+describe("planned finish timer display", () => {
+  function planned() {
+    const state = structuredClone(snapshot);
+    state.state.tasks[0].timer_mode = "planned";
+    state.state.meta.recovery_required = false;
+    state.state.meta.plan = [
+      {
+        id: "reservation",
+        task_id: "task",
+        start: 100000,
+        end: 500000,
+        pinned: false,
+        manual: true,
+      },
+    ];
+    return state;
+  }
+  it("uses the accepted finish even when the agreed deadline is earlier", () => {
+    expect(timerDisplay(segment, planned(), 200000)).toMatchObject({
+      end: 200000,
+      cutoff: 500000,
+      running: true,
+      cutoffReached: false,
+    });
+  });
+  it("updates the cutoff after rescheduling without drawing future actual work", () => {
+    const state = planned();
+    state.state.meta.plan[0].end = 800000;
+    expect(timerDisplay(segment, state, 300000)).toMatchObject({
+      end: 300000,
+      cutoff: 800000,
+      running: true,
+    });
+    expect(segment.end).toBeNull();
+  });
+  it("freezes a gap and labels the planned limit while awaiting bounded review", () => {
+    const state = planned();
+    state.state.meta.recovery_required = true;
+    expect(timerDisplay(segment, state, 900000)).toMatchObject({
+      end: 120000,
+      cutoff: 500000,
+      running: false,
+      label: "Planned finish reached · gap review",
     });
   });
 });

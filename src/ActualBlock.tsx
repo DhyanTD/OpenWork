@@ -211,7 +211,21 @@ export function ActualBlock({
             <CheckCircle2 size={12} />
           )}
           <span>{segment.activity.title}</span>
-          {live && <em className="recording-label">{display.label}</em>}
+          {live && (
+            <em
+              className="recording-label"
+              title={
+                display.cutoff != null
+                  ? `Timer stops at ${clock(display.cutoff, zone)}`
+                  : undefined
+              }
+            >
+              {display.label}
+              {display.running && display.cutoff != null && !compact
+                ? ` · stops ${clock(display.cutoff, zone)}`
+                : ""}
+            </em>
+          )}
         </strong>
         {!compact && (
           <span className="block-time">

@@ -1,3 +1,4 @@
+import { timerLimit } from "./timer-limit";
 import {
   useCallback,
   useEffect,
@@ -263,8 +264,8 @@ export default function App() {
         ? [t.auto_start_at]
         : [],
     );
-    if (task?.timer_mode === "deadline" && task.deadline != null)
-      boundaries.push(task.deadline);
+    const cutoff = task && snapshot ? timerLimit(task, snapshot) : null;
+    if (cutoff != null) boundaries.push(cutoff);
     if (!boundaries.length) return;
     // Wake the view at its boundary; the Rust worker remains authoritative.
     const wake = setTimeout(
@@ -731,15 +732,15 @@ export default function App() {
               <Clock3 size={17} />
               <div>
                 <strong>
-                  {activeDisplay?.deadlineReached
-                    ? "Deadline reached · review the timer gap"
+                  {activeDisplay?.cutoffReached
+                    ? `${activeDisplay.limitName === "planned finish" ? "Planned finish" : "Deadline"} reached · review the timer gap`
                     : "Timer paused · review a gap"}
                 </strong>
                 <p>
                   {snapshot.active?.activity.title}: confirmed through{" "}
                   {clock(activeDisplay?.end ?? state.meta.heartbeat, timezone)}.
-                  {activeDisplay?.deadlineReached
-                    ? ` Auto-stop deadline ${clock(activeDisplay.deadline!, timezone)} has passed. Confirm work up to that deadline or discard the gap; nothing later will be recorded.`
+                  {activeDisplay?.cutoffReached
+                    ? ` Auto-stop ${activeDisplay.limitName} ${clock(activeDisplay.cutoff!, timezone)} has passed. Confirm work up to that limit or discard the gap; nothing later will be recorded.`
                     : " Time after the last heartbeat is unconfirmed, for example after sleep or closing the app."}
                 </p>
               </div>
@@ -752,10 +753,10 @@ export default function App() {
                 </button>
                 <button
                   className="button"
-                  disabled={activeDisplay?.deadlineReached}
+                  disabled={activeDisplay?.cutoffReached}
                   title={
-                    activeDisplay?.deadlineReached
-                      ? "Extend the due time after reviewing the gap before restarting"
+                    activeDisplay?.cutoffReached
+                      ? "Review the gap, then reschedule or extend the timer limit before restarting"
                       : undefined
                   }
                   onClick={() => run({ kind: "resolve_gap", mode: "split" })}
@@ -766,8 +767,8 @@ export default function App() {
                   className="button"
                   onClick={() => run({ kind: "resolve_gap", mode: "continue" })}
                 >
-                  {activeDisplay?.deadlineReached
-                    ? "I worked until the deadline"
+                  {activeDisplay?.cutoffReached
+                    ? `I worked until the ${activeDisplay.limitName}`
                     : "I worked through it"}
                 </button>
               </div>
@@ -815,6 +816,9 @@ export default function App() {
                     snapshot={snapshot}
                     focusNow={focusNow}
                     proposal={proposal}
+                    recordBreak={(entry) =>
+                      run({ kind: "start_break", id: entry.id })
+                    }
                     editEvent={(event) => setModal({ kind: "event", event })}
                     propose={propose}
                     notify={notify}
@@ -835,6 +839,9 @@ export default function App() {
                   />
                 ) : (
                   <Week
+                    recordBreak={(entry) =>
+                      run({ kind: "start_break", id: entry.id })
+                    }
                     date={date}
                     focusNow={focusNow}
                     proposal={proposal}
@@ -1134,6 +1141,7 @@ export default function App() {
 }
 
 function Week({
+  recordBreak,
   date,
   propose,
   notify,
@@ -1144,6 +1152,7 @@ function Week({
   proposal,
   focusNow,
 }: {
+  recordBreak: (entry: Snapshot["state"]["breaks"][number]) => void;
   date: string;
   focusNow: number;
   propose: (preview: Preview) => void;
@@ -1177,6 +1186,7 @@ function Week({
           {queries[i].data ? (
             <Timeline
               snapshot={queries[i].data!}
+              recordBreak={recordBreak}
               focusNow={focusNow}
               proposal={proposal}
               propose={propose}

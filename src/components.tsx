@@ -178,7 +178,7 @@ export function TaskForm({
         : beginning,
   );
   const [timerMode, setTimerMode] = useState<TimerMode>(
-    task?.timer_mode ?? "deadline",
+    task?.timer_mode ?? "planned",
   );
   const version = useRef(snapshot.state.meta.version);
   const [status, setStatus] = useState(task?.status ?? "open");
@@ -443,10 +443,18 @@ export function TaskForm({
             value={timerMode}
             onChange={(event) => setTimerMode(event.target.value as TimerMode)}
           >
+            <option value="planned">Auto-stop at planned finish</option>
             <option value="manual">Standard task · manual stop</option>
             <option value="deadline">Auto-stop at deadline</option>
           </select>
         </label>
+        {timerMode === "planned" && (
+          <p className="hint">
+            The timer stops at the last accepted planned finish. Rescheduling
+            updates that limit. Due by remains a separate commitment. Schedule
+            the task before starting its timer.
+          </p>
+        )}
         {timerMode === "deadline" && (
           <p className="hint">
             The timer stops at the agreed due time, even with the window hidden.

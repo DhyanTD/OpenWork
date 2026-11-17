@@ -19,7 +19,9 @@ export function BreakEditor({
   preset = "coffee",
   close,
   propose,
+  record,
 }: {
+  record?: () => void;
   snapshot: Snapshot;
   date: string;
   entry?: PlannedBreak;
@@ -90,16 +92,34 @@ export function BreakEditor({
         }}
         footer={
           entry && (
-            <button
-              className="button"
-              type="submit"
-              onClick={() => {
-                removing.current = true;
-              }}
-            >
-              <X size={13} />
-              Remove break
-            </button>
+            <>
+              {record && (
+                <button
+                  className="button"
+                  type="button"
+                  disabled={
+                    snapshot.state.meta.recovery_required ||
+                    snapshot.active?.activity.category === "break"
+                  }
+                  onClick={() => {
+                    cancel();
+                    record();
+                  }}
+                >
+                  Start {entry.title} now
+                </button>
+              )}
+              <button
+                className="button"
+                type="submit"
+                onClick={() => {
+                  removing.current = true;
+                }}
+              >
+                <X size={13} />
+                Remove break
+              </button>
+            </>
           )
         }
       >
@@ -179,8 +199,9 @@ export function BreakEditor({
           </label>
         </fieldset>
         <p className="hint">
-          This is planned time. The review shows task and deadline changes; no
-          timer or actual record changes until you record what you did.
+          Preview changes planned time only. Start a break explicitly to pause
+          task tracking and record the break. Resume previous ends the break and
+          returns to your task.
         </p>
       </Form>
     </Dialog>

@@ -353,6 +353,15 @@ test("a workday keeps plans, interruptions, actual records and reports separate"
     );
     await page.mouse.up();
     await expect(page.getByRole("dialog")).toContainText(
+      "Remaining effort for Prepare deployment notes",
+    );
+    await page
+      .getByRole("checkbox", {
+        name: "Update remaining effort to match planned work",
+        exact: true,
+      })
+      .uncheck();
+    await expect(page.getByRole("dialog")).toContainText(
       "Extra reservation is a buffer",
     );
     await page.getByRole("button", { name: "Close dialog" }).click();
@@ -871,7 +880,7 @@ test("break chips and task duration changes are reviewed before saving", async (
     .getByLabel("Reserved duration · minutes", { exact: true })
     .fill("45");
   await page
-    .getByLabel("Also change remaining effort by this duration difference", {
+    .getByLabel("Update remaining effort to match planned work", {
       exact: true,
     })
     .check();
@@ -879,20 +888,20 @@ test("break chips and task duration changes are reviewed before saving", async (
     .getByRole("button", { name: "Review change", exact: true })
     .click();
   await expect(page.getByRole("dialog")).toContainText(
-    "Remaining effort for Continuous work: 1h 15m",
+    "Remaining effort for Continuous work: 45m",
   );
   await applyReviewedSchedule(page);
   state = await get();
   expect(
     state.state.tasks.find((t) => t.id === task.id)!.estimate_seconds,
-  ).toBe(4500);
+  ).toBe(2700);
   expect(state.state.segments).toEqual(before.state.segments);
   await block.dblclick();
   await page
     .getByLabel("Reserved duration · minutes", { exact: true })
     .fill("30");
   await page
-    .getByLabel("Also change remaining effort by this duration difference", {
+    .getByLabel("Update remaining effort to match planned work", {
       exact: true,
     })
     .check();
@@ -1924,7 +1933,7 @@ test("new tasks reserve their start automatically and sidebar menus preserve wor
       .getByLabel("Start at · UTC", { exact: true })
       .fill(localInput(chosenStart, "UTC"));
     await page
-      .getByLabel(/Due by \(required\)/)
+      .getByLabel(/Due by \(optional\)/)
       .fill(localInput(chosenStart + 600_000, "UTC"));
     await page
       .getByRole("button", { name: "Create task", exact: true })
@@ -2170,9 +2179,9 @@ test("new-task defaults auto-start tracking and retain an explicit manual choice
     dialog.getByLabel("Auto-start timer", { exact: true }),
   ).toBeChecked();
   await expect(dialog.getByLabel("Task type", { exact: true })).toHaveValue(
-    "deadline",
+    "planned",
   );
-  await expect(dialog.getByLabel(/Due by \(required\)/)).toHaveAttribute(
+  await expect(dialog.getByLabel(/Due by \(optional\)/)).not.toHaveAttribute(
     "required",
     "",
   );
@@ -2185,7 +2194,7 @@ test("new-task defaults auto-start tracking and retain an explicit manual choice
     .getByLabel("Start at · UTC", { exact: true })
     .fill(localInput(at, "UTC"));
   await dialog
-    .getByLabel(/Due by \(required\)/)
+    .getByLabel(/Due by \(optional\)/)
     .fill(localInput(at + 600_000, "UTC"));
   await page.screenshot({
     path: testInfo.outputPath("open-work-auto-start-defaults.png"),
@@ -2198,7 +2207,7 @@ test("new-task defaults auto-start tracking and retain an explicit manual choice
     (t) => t.title === "Automatic start from the task form",
   )!;
   expect(task.auto_start).toBe(true);
-  expect(task.timer_mode).toBe("deadline");
+  expect(task.timer_mode).toBe("planned");
   await expect
     .poll(async () => (await get()).active?.activity.task_id)
     .toBe(task.id);
@@ -2248,7 +2257,7 @@ test("new-task defaults auto-start tracking and retain an explicit manual choice
     .getByRole("button", { name: "New task", exact: true })
     .click();
   await expect(dialog.getByLabel("Task type", { exact: true })).toHaveValue(
-    "deadline",
+    "planned",
   );
   await expect(
     dialog.getByLabel("Auto-start timer", { exact: true }),
@@ -2679,7 +2688,7 @@ test("repeated expansion and rescheduling keep continuous work in one card and p
   expect(after.state.segments).toEqual(before.state.segments);
   expect(
     after.state.tasks.find((t) => t.id === first.id)!.estimate_seconds,
-  ).toBe(1800);
+  ).toBe(3600);
   expect(
     after.state.tasks.find((t) => t.id === second.id)!.original_seconds,
   ).toBe(3600);
@@ -3458,6 +3467,12 @@ test("a skipped auto-start explains its cutoff and can be repaired with an expli
     name: "Apply schedule",
     exact: true,
   });
+  await dialog
+    .getByRole("checkbox", {
+      name: "Update remaining effort to match planned work",
+      exact: true,
+    })
+    .uncheck();
   await expect(dialog).toContainText("Auto-start would be skipped");
   await expect(apply).toBeDisabled();
   await expect(
@@ -4407,4 +4422,302 @@ test("fixed coffee breaks have accurate visual boundaries beside the displaced t
     path: testInfo.outputPath("open-work-coffee-short-span.png"),
   });
   expect((await get()).state.segments).toEqual(before.state.segments);
+});
+
+test("planned-finish timers follow resizing and coffee while Actual records only elapsed work", async ({
+  page,
+}, testInfo) => {
+  test.setTimeout(90000);
+  await page.emulateMedia({ colorScheme: "dark" });
+  let date = localDate(Date.now(), "UTC");
+  const request = async (body: Request): Promise<Reply> => {
+    const reply: Reply = await (
+      await page.request.post("/__openwork", { data: body })
+    ).json();
+    expect(reply.error).toBeNull();
+    return reply;
+  };
+  const get = async () => (await request({ kind: "snapshot", date })).snapshot!;
+  const execute = async (
+    action: Extract<Request, { kind: "execute" }>["action"],
+  ) =>
+    request({
+      kind: "execute",
+      operation: randomUUID(),
+      expected: (await get()).state.meta.version,
+      action,
+    });
+  await execute({ kind: "stop" });
+  for (const old of (await get()).state.tasks.filter(
+    (t) =>
+      t.deleted_at == null && t.status !== "done" && t.status !== "blocked",
+  ))
+    await execute({
+      kind: "update_task",
+      id: old.id,
+      status: "blocked",
+      reason: "Isolate planned finish fixture",
+    });
+  await execute({
+    kind: "save_calendar",
+    calendar: {
+      ...(await get()).state.meta.calendar,
+      accepted: true,
+      timezone: "UTC",
+      start_minute: 0,
+      end_minute: 1440,
+      workdays: [1, 2, 3, 4, 5, 6, 7],
+      holidays: [],
+      break_start: 0,
+      break_end: 0,
+    },
+  });
+  await execute({
+    kind: "apply_plan",
+    blocks: [],
+    anchor: Date.now(),
+    reason: "Clear private plan",
+  });
+  for (const entry of (await get()).state.breaks.filter((b) => !b.archived))
+    await execute({
+      kind: "apply_timeline",
+      edit: { kind: "break", entry: { ...entry, archived: true } },
+      anchor: Date.now(),
+      extend_deadlines: [],
+      reason: "Clear private break fixture",
+    });
+  await execute({
+    kind: "create_project",
+    name: "Planned finish fixture",
+    color: "#648ed6",
+  });
+  const project = (await get()).state.projects.find(
+    (p) => p.name === "Planned finish fixture",
+  )!;
+  const futureDate = localDate(Date.now() + 7 * 86400000, "UTC");
+  date = futureDate;
+  await page.goto("/");
+  await page.getByLabel("Timeline date", { exact: true }).fill(date);
+  const create = async (
+    title: string,
+    start: string,
+    minutes: string,
+    autoStart: boolean,
+  ) => {
+    await page
+      .locator(".workspace-toolbar")
+      .getByRole("button", { name: "New task", exact: true })
+      .click();
+    const dialog = page.getByRole("dialog");
+    await expect(dialog.getByLabel("Task type", { exact: true })).toHaveValue(
+      "planned",
+    );
+    await dialog.getByLabel("Task name", { exact: true }).fill(title);
+    await dialog
+      .getByLabel("Project", { exact: true })
+      .selectOption(project.id);
+    await dialog.getByLabel("Start at · UTC", { exact: true }).fill(start);
+    await dialog
+      .getByLabel("Remaining effort · minutes", { exact: true })
+      .fill(minutes);
+    if (!autoStart)
+      await dialog.getByLabel("Auto-start timer", { exact: true }).uncheck();
+    await dialog
+      .getByRole("button", { name: "Create task", exact: true })
+      .click();
+    await expect(dialog).toHaveCount(0);
+    return (await get()).state.tasks.find((t) => t.title === title)!;
+  };
+  const task = await create(
+    "Work through coffee",
+    `${date}T11:00`,
+    "60",
+    false,
+  );
+  const before = await get();
+  const card = page
+    .locator(".time-lane.planned")
+    .getByRole("button", { name: /^Work through coffee, planned/ });
+  await card.scrollIntoViewIfNeeded();
+  await card.press("Shift+ArrowDown");
+  await expect(
+    page.getByRole("checkbox", {
+      name: "Update remaining effort to match planned work",
+      exact: true,
+    }),
+  ).toBeChecked();
+  await page.getByRole("button", { name: "Close dialog", exact: true }).click();
+  expect((await get()).state.meta.plan).toEqual(before.state.meta.plan);
+  const handle = card.getByRole("button", {
+    name: "Resize Work through coffee",
+    exact: true,
+  });
+  const rect = (await handle.boundingBox())!;
+  await page.mouse.move(rect.x + rect.width / 2, rect.y + rect.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(
+    rect.x + rect.width / 2,
+    rect.y + rect.height / 2 + 35,
+    { steps: 4 },
+  );
+  await page.mouse.up();
+  await expect(page.getByRole("dialog")).toContainText(
+    "Remaining effort for Work through coffee: 1h 30m",
+  );
+  await expect(
+    page.getByRole("checkbox", { name: /^Extend Work through coffee/ }),
+  ).not.toBeChecked();
+  await applyReviewedSchedule(page);
+  let state = await get();
+  expect(
+    state.state.tasks.find((t) => t.id === task.id)!.estimate_seconds,
+  ).toBe(5400);
+  expect(state.state.tasks.find((t) => t.id === task.id)!.deadline).toBe(
+    task.deadline,
+  );
+  const baseline = state.state.meta.baseline_blocks;
+  await page
+    .locator(".break-palette")
+    .getByRole("button", { name: "Coffee 20m", exact: true })
+    .click();
+  await page.getByLabel(/Preferred start ·/).fill(`${date}T11:30`);
+  await page
+    .getByLabel("Keep break time; move remaining work later", { exact: true })
+    .check();
+  await page
+    .getByRole("button", { name: "Preview break", exact: true })
+    .click();
+  await applyReviewedSchedule(page);
+  state = await get();
+  const plannedEnd = Math.max(
+    ...state.state.meta.plan
+      .filter((b) => b.task_id === task.id)
+      .map((b) => b.end),
+  );
+  expect(plannedEnd).toBe(Date.parse(`${date}T12:50:00Z`));
+  expect(
+    state.state.tasks.find((t) => t.id === task.id)!.estimate_seconds,
+  ).toBe(5400);
+  expect(state.state.tasks.find((t) => t.id === task.id)!.deadline).toBe(
+    task.deadline,
+  );
+  expect(
+    state.state.tasks.find((t) => t.id === task.id)!.original_seconds,
+  ).toBe(3600);
+  expect(state.state.segments).toEqual(before.state.segments);
+  expect(state.state.meta.baseline_blocks).toEqual(baseline);
+  await page.reload();
+  await page.getByLabel("Timeline date", { exact: true }).fill(date);
+  const sidebar = page.getByRole("complementary", {
+    name: "Workspace navigation",
+    exact: true,
+  });
+  await sidebar.getByLabel("Find a task", { exact: true }).fill(task.title);
+  await openSidebarProject(page, project.name);
+  await sidebar.getByRole("button", { name: task.title, exact: true }).click();
+  const inspector = page.getByRole("complementary", {
+    name: "Task inspector",
+    exact: true,
+  });
+  await expect(inspector).toContainText("Auto-stop at planned finish");
+  await expect(
+    inspector
+      .locator(".properties > div")
+      .filter({ has: page.getByText("Timer stops", { exact: true }) }),
+  ).toContainText("12:50");
+  await sidebar.getByLabel("Find a task", { exact: true }).fill("");
+  date = localDate(Date.now(), "UTC");
+  await page.getByLabel("Timeline date", { exact: true }).fill(date);
+  const liveTask = await create(
+    "Live planned timer",
+    localInput(Date.now() - 60000, "UTC"),
+    "1",
+    true,
+  );
+  await expect
+    .poll(async () => (await get()).active?.activity.task_id)
+    .toBe(liveTask.id);
+  const liveCard = page
+    .locator(".time-lane.planned")
+    .getByRole("button", { name: /^Live planned timer, planned/ });
+  await liveCard.scrollIntoViewIfNeeded();
+  await liveCard.press("Enter");
+  await page
+    .getByLabel("Reserved duration · minutes", { exact: true })
+    .fill("0.5");
+  await page
+    .getByRole("button", { name: "Review change", exact: true })
+    .click();
+  await applyReviewedSchedule(page);
+  state = await get();
+  const cutoff = Math.max(
+    ...state.state.meta.plan
+      .filter((b) => b.task_id === liveTask.id)
+      .map((b) => b.end),
+  );
+  expect(cutoff).toBeLessThan(liveTask.deadline!);
+  const running = state.active!;
+  expect(running.end).toBeNull();
+  await expect(
+    page.getByRole("region", { name: "Activity timer", exact: true }),
+  ).toContainText("auto-stops");
+  // Start a planned coffee explicitly. Its actual record starts now, not at the future reservation.
+  await page.getByLabel("Timeline date", { exact: true }).fill(futureDate);
+  const coffee = page.locator(".break-chip.coffee");
+  await coffee.scrollIntoViewIfNeeded();
+  await coffee.dblclick();
+  await page
+    .getByRole("button", { name: "Start Coffee now", exact: true })
+    .click();
+  await expect
+    .poll(async () => (await get()).active?.activity.category)
+    .toBe("break");
+  const onBreak = await get();
+  const breakStart = onBreak.active!.start;
+  const stoppedWork = onBreak.state.segments.find((s) => s.id === running.id)!;
+  expect(stoppedWork.end).toBe(breakStart);
+  expect(breakStart).toBeLessThan(cutoff);
+  await page.getByLabel("Timeline date", { exact: true }).fill(date);
+  await expect
+    .poll(async () => (await get()).now)
+    .toBeGreaterThan(breakStart + 1000);
+  await page
+    .getByRole("button", { name: "Resume previous", exact: true })
+    .click();
+  await expect
+    .poll(async () => (await get()).active?.activity.task_id)
+    .toBe(liveTask.id);
+  const resumed = await get();
+  expect(resumed.active!.start).toBeGreaterThan(breakStart);
+  expect(resumed.state.tasks.find((t) => t.id === liveTask.id)!.deadline).toBe(
+    liveTask.deadline,
+  );
+  await page.screenshot({
+    path: testInfo.outputPath("open-work-planned-finish-timer.png"),
+  });
+  await expect
+    .poll(async () => (await get()).active, { timeout: 40000 })
+    .toBeNull();
+  const finished = await get();
+  const records = finished.state.segments.filter(
+    (s) => s.activity.task_id === liveTask.id && !s.superseded,
+  );
+  expect(records).toHaveLength(2);
+  expect(records[1].end).toBe(cutoff);
+  expect(records.reduce((sum, s) => sum + s.end! - s.start, 0)).toBeLessThan(
+    cutoff - running.start,
+  );
+  expect(finished.state.tasks.find((t) => t.id === liveTask.id)!.status).toBe(
+    "open",
+  );
+  expect(finished.state.tasks.find((t) => t.id === liveTask.id)!.deadline).toBe(
+    liveTask.deadline,
+  );
+  expect(finished.state.reports).toEqual(before.state.reports);
+  await page.reload();
+  expect(
+    (await get()).state.segments.filter(
+      (s) => s.activity.task_id === liveTask.id && !s.superseded,
+    ),
+  ).toEqual(records);
 });

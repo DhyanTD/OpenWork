@@ -1,3 +1,4 @@
+import { plannedFinish, timerLimit } from "./timer-limit";
 import {
   useEffect,
   useRef,
@@ -195,12 +196,21 @@ function TaskTimerButton({
 }) {
   const running = trackingTask(snapshot, task);
   const label = `${running ? "Stop" : "Start"} ${task.title}${labelSuffix}`;
+  const needsSchedule =
+    !running &&
+    task.timer_mode === "planned" &&
+    (timerLimit(task, snapshot) ?? 0) <= Math.max(snapshot.now, Date.now());
   return (
     <button
       className={`${iconOnly ? "icon-button" : "button"} task-timer-action ${running ? "is-running" : ""} ${className}`}
       aria-label={iconOnly ? label : undefined}
-      title={label}
+      title={
+        needsSchedule
+          ? "Schedule a future planned finish before starting this task"
+          : label
+      }
       disabled={
+        needsSchedule ||
         busy ||
         snapshot.state.meta.recovery_required ||
         (!running &&
@@ -992,16 +1002,18 @@ export function TaskInspector({
           <div>
             <dt>Task type</dt>
             <dd>
-              {task.timer_mode === "deadline"
-                ? "Auto-stop at deadline"
-                : "Standard"}
+              {task.timer_mode === "planned"
+                ? "Auto-stop at planned finish"
+                : task.timer_mode === "deadline"
+                  ? "Auto-stop at deadline"
+                  : "Standard"}
             </dd>
           </div>
           <div>
             <dt>Timer</dt>
             <dd
               className={
-                display?.gap || display?.deadlineReached
+                display?.gap || display?.cutoffReached
                   ? "warning-text"
                   : display
                     ? "tracking-status"
@@ -1009,7 +1021,7 @@ export function TaskInspector({
               }
             >
               {display
-                ? display.gap || display.deadlineReached
+                ? display.gap || display.cutoffReached
                   ? display.label
                   : "Running"
                 : "Not running"}
@@ -1045,6 +1057,20 @@ export function TaskInspector({
               {scheduledStart(snapshot, task) === null
                 ? "Not scheduled"
                 : dateTime(scheduledStart(snapshot, task), timezone)}
+            </dd>
+          </div>
+          <div>
+            <dt>Planned finish</dt>
+            <dd>{dateTime(plannedFinish(task, snapshot), timezone)}</dd>
+          </div>
+          <div>
+            <dt>Timer stops</dt>
+            <dd>
+              {task.timer_mode === "manual"
+                ? "Manual stop"
+                : timerLimit(task, snapshot) == null
+                  ? "Schedule task"
+                  : dateTime(timerLimit(task, snapshot), timezone)}
             </dd>
           </div>
           <div>
@@ -1113,6 +1139,12 @@ export function TaskInspector({
               Edit project hours
             </button>
           </section>
+        )}
+        {task.timer_mode === "planned" && (
+          <p className="hint">
+            Auto-stop follows Planned finish. Due by is a separate commitment.
+            Actual shows only recorded work.
+          </p>
         )}
         {task.timer_mode === "deadline" && (
           <p className="hint">
@@ -1337,7 +1369,7 @@ export function TimerStrip({
 }) {
   const active = snapshot.active;
   const display = active ? timerDisplay(active, snapshot, now) : null;
-  const cutoff = display?.deadline ?? null;
+  const cutoff = display?.cutoff ?? null;
   const seconds = Math.floor(
     Math.max(0, ((display?.end ?? now) - (active?.start ?? now)) / 1000),
   );

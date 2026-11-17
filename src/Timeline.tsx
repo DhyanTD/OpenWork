@@ -43,6 +43,7 @@ type Props = {
   schedule?: () => void;
   proposal?: Preview | null;
   focusNow?: number;
+  recordBreak?: (entry: PlannedBreak) => void;
 };
 export default function Timeline({
   snapshot,
@@ -57,6 +58,7 @@ export default function Timeline({
   schedule,
   proposal,
   focusNow = 0,
+  recordBreak,
 }: Props) {
   const { state, view_start: from, view_end: to } = snapshot;
   const nowLine = useRef<HTMLDivElement>(null);
@@ -114,7 +116,7 @@ export default function Timeline({
   async function preview(
     changed: Block,
     split = false,
-    reviseEstimate = false,
+    reviseEstimate?: boolean,
   ) {
     const original = acceptedBlocks.find((block) => block.id === changed.id);
     if (!original)
@@ -125,7 +127,9 @@ export default function Timeline({
         kind: "task_time",
         original,
         block: { ...changed, manual: true },
-        revise_estimate: reviseEstimate,
+        revise_estimate:
+          reviseEstimate ??
+          changed.end - changed.start !== original.end - original.start,
         split,
       },
     });
@@ -599,6 +603,11 @@ export default function Timeline({
           snapshot={snapshot}
           date={localInput(from, state.meta.calendar.timezone).slice(0, 10)}
           entry={breakEditor.entry}
+          record={
+            breakEditor.entry && recordBreak
+              ? () => recordBreak(breakEditor.entry!)
+              : undefined
+          }
           preset={breakEditor.preset}
           close={() => setBreakEditor(null)}
           propose={(preview) => {
@@ -712,7 +721,7 @@ function BlockEditor({
   const [start, setStart] = useState(localInput(block.start, timezone));
   const initialMinutes = String((block.end - block.start) / 60000);
   const [minutes, setMinutes] = useState(initialMinutes);
-  const [reviseEstimate, setReviseEstimate] = useState(false);
+  const [reviseEstimate, setReviseEstimate] = useState(true);
   const [pinned, setPinned] = useState(block.pinned);
   const [split, setSplit] = useState(false);
   return (
@@ -737,7 +746,7 @@ function BlockEditor({
               manual: true,
             },
             split,
-            reviseEstimate,
+            reviseEstimate && minutes !== initialMinutes,
           );
         }}
       >
@@ -760,7 +769,7 @@ function BlockEditor({
           Reserved duration · minutes
           <input
             type="number"
-            min="1"
+            min={1 / 60000}
             max="525600"
             step="any"
             required
@@ -774,7 +783,7 @@ function BlockEditor({
             checked={reviseEstimate}
             onChange={(event) => setReviseEstimate(event.target.checked)}
           />
-          Also change remaining effort by this duration difference
+          Update remaining effort to match planned work
         </label>
         <label className="checkbox">
           <input
@@ -973,11 +982,12 @@ export function ScheduleReview({
                     });
                 }}
               />
-              Also change remaining effort by the duration difference
+              Update remaining effort to match planned work
             </label>
             <p className="hint">
-              Leave unchecked to change only the reservation. Recorded time and
-              the original estimate are preserved.
+              Checked by default when resizing. Leave unchecked to reserve
+              buffer without changing effort. Recorded work and the original
+              estimate stay unchanged.
             </p>
             <p className="hint">
               Other tasks keep their reserved duration. Their forecasts can

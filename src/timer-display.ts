@@ -1,4 +1,5 @@
 import type { Segment, Snapshot } from "./contracts";
+import { timerLimit } from "./timer-limit";
 
 // Presentation only. An open source interval can be awaiting gap resolution;
 // its label and clock must not imply that unconfirmed time is recorded work.
@@ -11,24 +12,30 @@ export function timerDisplay(
   const task = snapshot.state.tasks.find(
     (task) => task.id === segment.activity.task_id,
   );
-  const deadline = task?.timer_mode === "deadline" ? task.deadline : null;
+  const cutoff = task ? timerLimit(task, snapshot) : null;
+  const limitName =
+    task?.timer_mode === "planned" ? "planned finish" : "deadline";
+  const reachedLabel =
+    task?.timer_mode === "planned"
+      ? "Planned finish reached"
+      : "Deadline reached";
   const gap = open && snapshot.state.meta.recovery_required;
-  const deadlineReached = open && deadline !== null && at >= deadline;
-  const running = open && !gap && !deadlineReached;
+  const cutoffReached = open && cutoff !== null && at >= cutoff;
+  const running = open && !gap && !cutoffReached;
   const end =
     segment.end ??
     Math.max(
       segment.start,
-      Math.min(gap ? snapshot.state.meta.heartbeat : at, deadline ?? Infinity),
+      Math.min(gap ? snapshot.state.meta.heartbeat : at, cutoff ?? Infinity),
     );
   const label = gap
-    ? deadlineReached
-      ? "Deadline reached · gap review"
+    ? cutoffReached
+      ? `${reachedLabel} · gap review`
       : "Paused · gap review"
-    : deadlineReached
-      ? "Deadline reached · stopping"
+    : cutoffReached
+      ? `${reachedLabel} · stopping`
       : running
         ? "Live"
         : "Recorded";
-  return { end, deadline, gap, deadlineReached, running, label };
+  return { end, cutoff, limitName, gap, cutoffReached, running, label };
 }
