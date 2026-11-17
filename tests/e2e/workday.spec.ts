@@ -3976,3 +3976,196 @@ test("extending a lone lunch break never schedules unrelated unfinished tasks", 
   await page.getByRole("button", { name: "Close dialog", exact: true }).click();
   expect((await get()).state.meta.plan).toEqual(adjusted.state.meta.plan);
 });
+
+test("dragging a new ticket never appends untracked minutes to another task", async ({
+  page,
+}, testInfo) => {
+  await page.emulateMedia({ colorScheme: "dark" });
+  let date = localDate(Date.now(), "UTC");
+  const request = async (body: Request): Promise<Reply> => {
+    const reply: Reply = await (
+      await page.request.post("/__openwork", { data: body })
+    ).json();
+    expect(reply.error).toBeNull();
+    return reply;
+  };
+  const get = async () => (await request({ kind: "snapshot", date })).snapshot!;
+  const execute = async (
+    action: Extract<Request, { kind: "execute" }>["action"],
+  ) =>
+    request({
+      kind: "execute",
+      operation: randomUUID(),
+      expected: (await get()).state.meta.version,
+      action,
+    });
+  await execute({ kind: "stop" });
+  for (const old of (await get()).state.tasks.filter(
+    (t) =>
+      t.deleted_at == null && t.status !== "done" && t.status !== "blocked",
+  ))
+    await execute({
+      kind: "update_task",
+      id: old.id,
+      status: "blocked",
+      reason: "Isolate untracked reservation regression",
+    });
+  await execute({
+    kind: "save_calendar",
+    calendar: {
+      ...(await get()).state.meta.calendar,
+      accepted: true,
+      timezone: "UTC",
+      start_minute: 0,
+      end_minute: 1440,
+      workdays: [1, 2, 3, 4, 5, 6, 7],
+      holidays: [],
+      break_start: 0,
+      break_end: 0,
+    },
+  });
+  await execute({
+    kind: "apply_plan",
+    blocks: [],
+    anchor: Date.now(),
+    reason: "Clear private fixture plan",
+  });
+  for (const entry of (await get()).state.breaks.filter((b) => !b.archived))
+    await execute({
+      kind: "apply_timeline",
+      edit: { kind: "break", entry: { ...entry, archived: true } },
+      anchor: Date.now(),
+      extend_deadlines: [],
+      reason: "Clear private fixture breaks",
+    });
+  await execute({
+    kind: "create_project",
+    name: "Untracked reservation fixture",
+    color: "#648ed6",
+  });
+  const project = (await get()).state.projects.find(
+    (p) => p.name === "Untracked reservation fixture",
+  )!;
+  await page.goto("/");
+  const create = async (title: string, earlier: boolean) => {
+    await page
+      .locator(".workspace-toolbar")
+      .getByRole("button", { name: "New task", exact: true })
+      .click();
+    await page.getByLabel("Task name", { exact: true }).fill(title);
+    await page.getByLabel("Project", { exact: true }).selectOption(project.id);
+    await page
+      .getByLabel("Remaining effort · minutes", { exact: true })
+      .fill("60");
+    await page
+      .getByLabel("Start at · UTC", { exact: true })
+      .fill(localInput(Date.now() - 60_000, "UTC"));
+    if (earlier) {
+      await page.getByLabel("Auto-start timer", { exact: true }).uncheck();
+      await page
+        .getByLabel("Task type", { exact: true })
+        .selectOption("manual");
+    }
+    await page
+      .getByRole("button", { name: "Create task", exact: true })
+      .click();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    return (await get()).state.tasks.find((t) => t.title === title)!;
+  };
+  const earlier = await create("Earlier untracked work", true);
+  const ticket = await create("New ticket to extend", false);
+  const before = await get();
+  const earlierBlocks = before.state.meta.plan.filter(
+    (b) => b.task_id === earlier.id,
+  );
+  expect(earlierBlocks).toHaveLength(1);
+  expect(earlierBlocks[0].start).toBeLessThan(before.now);
+  expect(before.active).toBeNull();
+  expect(
+    before.state.segments.filter((s) => s.activity.task_id === earlier.id),
+  ).toHaveLength(0);
+  const firstTicketBlock = before.state.meta.plan.find(
+    (b) => b.task_id === ticket.id,
+  )!;
+  expect(firstTicketBlock.start).toBe(earlierBlocks[0].end);
+  date = localDate(firstTicketBlock.start, "UTC");
+  await page.getByLabel("Timeline date", { exact: true }).fill(date);
+  const card = page.locator(".time-lane.planned").getByRole("button", {
+    name: /^New ticket to extend, planned/,
+    includeHidden: true,
+  });
+  const resize = async (pixels: number) => {
+    const handle = card.getByRole("button", {
+      name: "Resize New ticket to extend",
+      exact: true,
+    });
+    await handle.scrollIntoViewIfNeeded();
+    const rect = (await handle.boundingBox())!;
+    const priorHeight = (await card.boundingBox())!.height;
+    await page.mouse.move(rect.x + rect.width / 2, rect.y + rect.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(
+      rect.x + rect.width / 2,
+      rect.y + rect.height / 2 + pixels,
+      { steps: 5 },
+    );
+    await page.mouse.up();
+    await expect(page.getByRole("dialog")).toBeVisible();
+    expect((await card.boundingBox())!.height).toBeGreaterThan(
+      priorHeight + pixels - 3,
+    );
+    expect(
+      (await get()).state.meta.plan.filter((b) => b.task_id === earlier.id),
+    ).toEqual(earlierBlocks);
+    const expectedCards = earlierBlocks.filter(
+      (b) => localDate(b.start, "UTC") === date,
+    ).length;
+    await expect(
+      page.locator(".time-lane.planned").getByRole("button", {
+        name: /^Earlier untracked work, planned/,
+        includeHidden: true,
+      }),
+    ).toHaveCount(expectedCards);
+  };
+  await resize(35);
+  await page.getByRole("button", { name: "Close dialog", exact: true }).click();
+  expect((await get()).state.meta.plan).toEqual(before.state.meta.plan);
+  let expectedEnd = firstTicketBlock.end;
+  for (const pixels of [35, 17.5]) {
+    await resize(pixels);
+    const extend = page.getByRole("checkbox", {
+      name: /Extend New ticket to extend to/,
+    });
+    if (await extend.isVisible()) await extend.check();
+    await applyReviewedSchedule(page);
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    expectedEnd += (pixels / 70) * 3_600_000;
+    const after = await get();
+    expect(
+      after.state.meta.plan.filter((b) => b.task_id === earlier.id),
+    ).toEqual(earlierBlocks);
+    expect(
+      after.state.meta.plan.filter((b) => b.task_id === ticket.id),
+    ).toHaveLength(1);
+    expect(
+      after.state.meta.plan.find((b) => b.task_id === ticket.id)!.end,
+    ).toBe(expectedEnd);
+    expect(after.state.tasks.find((t) => t.id === earlier.id)).toEqual(
+      before.state.tasks.find((t) => t.id === earlier.id),
+    );
+    expect(
+      after.state.tasks.find((t) => t.id === ticket.id)!.original_deadline,
+    ).toBe(ticket.original_deadline);
+    expect(after.state.segments).toEqual(before.state.segments);
+    expect(after.state.reports).toEqual(before.state.reports);
+    expect(after.state.meta.baseline_blocks).toEqual(
+      before.state.meta.baseline_blocks,
+    );
+    await page.reload();
+    await expect(card).toHaveCount(1);
+  }
+  await card.scrollIntoViewIfNeeded();
+  await page.screenshot({
+    path: testInfo.outputPath("open-work-new-ticket-resize.png"),
+  });
+});

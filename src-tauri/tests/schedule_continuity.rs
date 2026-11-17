@@ -66,6 +66,210 @@ fn start(task: &Task) -> Action {
 }
 
 #[test]
+fn resizing_a_new_ticket_keeps_untracked_earlier_reservations_out_of_new_tails() {
+    let (directory, mut store, earlier) = setup();
+    let project_id = earlier.project_id.clone();
+    apply(
+        &mut store,
+        Action::CreateTask {
+            project_id: project_id.clone(),
+            title: "New ticket".into(),
+            estimate_seconds: 3600,
+            deadline: Some(at(14, 0)),
+            priority: "normal".into(),
+            timer_mode: Some(TimerMode::Deadline),
+            auto_start: Some(false),
+            planned_start: Some(at(13, 0)),
+        },
+        at(11, 5),
+    );
+    let ticket = store.state.tasks[1].clone();
+    apply(
+        &mut store,
+        Action::CreateTask {
+            project_id,
+            title: "Tomorrow's accepted work".into(),
+            estimate_seconds: 1800,
+            deadline: None,
+            priority: "normal".into(),
+            timer_mode: None,
+            auto_start: Some(false),
+            planned_start: Some(at(11, 0) + 86_400_000),
+        },
+        at(11, 5),
+    );
+    // Accepted automatic blocks are reservations too, even without manual/pin flags.
+    store.state.meta.plan.last_mut().unwrap().manual = false;
+    let before = store.state.clone();
+    let unchanged: Vec<_> = before
+        .meta
+        .plan
+        .iter()
+        .filter(|b| b.task_id != ticket.id)
+        .cloned()
+        .collect();
+    for (anchor, added) in [(at(11, 5) + 125, 30), (at(11, 6) + 875, 5)] {
+        let original = store
+            .state
+            .meta
+            .plan
+            .iter()
+            .find(|b| b.task_id == ticket.id)
+            .unwrap()
+            .clone();
+        let mut block = original.clone();
+        block.end += added * 60_000;
+        let edit = TimelineEdit::TaskTime {
+            original,
+            block: block.clone(),
+            revise_estimate: false,
+            split: false,
+        };
+        let prior = store.state.clone();
+        let preview = timeline::preview(&store.state, anchor, &edit).unwrap();
+        assert_eq!(store.state, prior);
+        assert!(preview.conflicts.is_empty(), "{:?}", preview.conflicts);
+        assert_eq!(
+            preview
+                .blocks
+                .iter()
+                .filter(|b| b.task_id != ticket.id)
+                .cloned()
+                .collect::<Vec<_>>(),
+            unchanged,
+            "Resizing a new ticket must not reserve untracked elapsed time for another task"
+        );
+        assert_eq!(
+            preview
+                .blocks
+                .iter()
+                .filter(|b| b.task_id == ticket.id)
+                .count(),
+            1
+        );
+        assert_eq!(
+            preview
+                .blocks
+                .iter()
+                .find(|b| b.task_id == ticket.id)
+                .unwrap()
+                .end,
+            block.end
+        );
+        assert_eq!(
+            preview
+                .forecasts
+                .iter()
+                .find(|f| f.task_id == earlier.id)
+                .unwrap()
+                .remaining_seconds,
+            3600
+        );
+        assert!(
+            preview
+                .forecasts
+                .iter()
+                .find(|f| f.task_id == earlier.id)
+                .unwrap()
+                .finish
+                .unwrap()
+                > at(12, 0),
+            "A later forecast must remain an estimate rather than another reservation"
+        );
+        apply(
+            &mut store,
+            Action::ApplyTimeline {
+                edit,
+                anchor,
+                extend_deadlines: vec![],
+                reason: "Extend only the new ticket".into(),
+            },
+            anchor,
+        );
+        assert_eq!(store.state.tasks[0], before.tasks[0]);
+        assert_eq!(store.state.tasks[2], before.tasks[2]);
+        assert_eq!(
+            store.state.meta.baseline_blocks,
+            before.meta.baseline_blocks
+        );
+        assert_eq!(store.state.segments, before.segments);
+    }
+    drop(store);
+    let reopened = Store::open(directory.path()).unwrap();
+    assert_eq!(
+        reopened
+            .state
+            .meta
+            .plan
+            .iter()
+            .filter(|b| b.task_id != ticket.id)
+            .cloned()
+            .collect::<Vec<_>>(),
+        unchanged
+    );
+}
+
+#[test]
+fn break_edits_displace_reserved_capacity_without_accepting_untracked_time() {
+    for mode in ["after_task", "at_time"] {
+        let (_directory, mut store, task) = setup();
+        let anchor = at(11, 5) + 125;
+        let before = store.state.clone();
+        let edit = TimelineEdit::Break {
+            entry: PlannedBreak {
+                id: format!("break-{}", id()),
+                title: "Coffee".into(),
+                break_type: "coffee".into(),
+                preferred_start: at(11, 30),
+                start: at(11, 30),
+                end: at(11, 50),
+                mode: mode.into(),
+                archived: false,
+            },
+        };
+        let preview = timeline::preview(&store.state, anchor, &edit).unwrap();
+        assert!(preview.conflicts.is_empty());
+        assert_eq!(store.state, before);
+        assert_eq!(
+            preview.blocks.iter().map(|b| b.end - b.start).sum::<i64>(),
+            3_600_000,
+            "Only displaced reserved capacity belongs in the new plan"
+        );
+        if mode == "after_task" {
+            assert_eq!(preview.blocks, before.meta.plan);
+            assert_eq!(preview.breaks[0].start, at(12, 0));
+        } else {
+            assert_eq!(preview.blocks.len(), 2);
+            assert_eq!(preview.blocks.last().unwrap().end, at(12, 20));
+        }
+        assert_eq!(
+            preview
+                .forecasts
+                .iter()
+                .find(|f| f.task_id == task.id)
+                .unwrap()
+                .remaining_seconds,
+            3600
+        );
+        apply(
+            &mut store,
+            Action::ApplyTimeline {
+                edit,
+                anchor,
+                extend_deadlines: vec![],
+                reason: "Review break without accepting extra work".into(),
+            },
+            anchor,
+        );
+        assert_eq!(store.state.segments, before.segments);
+        assert_eq!(
+            store.state.tasks[0].original_deadline,
+            before.tasks[0].original_deadline
+        );
+    }
+}
+
+#[test]
 fn repeated_live_reviews_do_not_create_subsecond_continuation_cards() {
     let (_directory, mut store, task) = setup();
     apply(&mut store, start(&task), at(11, 0));

@@ -974,6 +974,10 @@ export function ScheduleReview({
               Leave unchecked to change only the reservation. Recorded time and
               the original estimate are preserved.
             </p>
+            <p className="hint">
+              Other tasks keep their reserved duration. Their forecasts can
+              change without adding more planned blocks.
+            </p>
           </section>
         )}
         {preview.edit && (

@@ -77,11 +77,17 @@ pub fn preview(state: &Workspace, at: i64, edit: &TimelineEdit) -> AppResult<Pre
         .tasks
         .retain(|t| reserved.contains(t.id.as_str()) || target == Some(t.id.as_str()));
     let mut candidate = scoped.clone();
+    let mut capacity = std::collections::HashMap::new();
+    for block in state.meta.plan.iter().filter(|b| b.end > at) {
+        if target != Some(block.task_id.as_str()) {
+            *capacity.entry(block.task_id.clone()).or_insert(0) += block.end - block.start.max(at);
+        }
+    }
     let mut placements: Vec<_> = state
         .meta
         .plan
         .iter()
-        .filter(|b| b.manual || b.pinned)
+        .filter(|b| b.end > at)
         .cloned()
         .collect();
     let mut task_changes = vec![];
@@ -210,11 +216,23 @@ pub fn preview(state: &Workspace, at: i64, edit: &TimelineEdit) -> AppResult<Pre
             }
         }
     }
-    let mut result = planner::preview(&candidate, at, &placements, "Reviewed timeline change")?;
+    let mut result = planner::preview_reservations(
+        &candidate,
+        at,
+        &placements,
+        "Reviewed timeline change",
+        &capacity,
+    )?;
     result.edit = Some(edit.clone());
     result.task_changes = task_changes;
     if !result.deadline_options.is_empty() {
-        let before = planner::current(&scoped, at, "Before timeline change")?;
+        let before = planner::preview_reservations(
+            &scoped,
+            at,
+            &state.meta.plan,
+            "Before timeline change",
+            &capacity,
+        )?;
         planner::scope_deadlines(&before, &mut result, target);
     }
     Ok(result)

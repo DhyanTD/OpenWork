@@ -364,6 +364,7 @@ fn schedule(
     anchor: i64,
     placements: &[Block],
     reason: &str,
+    capacity: Option<&std::collections::HashMap<String, i64>>,
 ) -> AppResult<Preview> {
     let mut conflicts = vec![];
     let mut warnings = vec![];
@@ -596,7 +597,10 @@ fn schedule(
             .cloned()
             .unwrap_or_default();
         let reserved: i64 = task_blocks.iter().map(|b| b.end - b.start).sum();
-        let mut need = (left_millis - reserved).max(0);
+        let requested = capacity
+            .and_then(|limits| limits.get(&task.id).copied())
+            .unwrap_or(left_millis);
+        let mut need = (requested - reserved).max(0);
         if reserved > left_millis {
             warnings.push(format!(
                 "{} has more reserved time than its remaining estimate",
@@ -745,8 +749,13 @@ fn evaluate(
     anchor: i64,
     placements: &[Block],
     reason: &str,
+    capacity: Option<&std::collections::HashMap<String, i64>>,
 ) -> AppResult<Preview> {
-    let mut result = schedule(state, anchor, placements, reason)?;
+    let mut result = schedule(state, anchor, placements, reason, capacity)?;
+    // Reservation layout is followed by a separate effort forecast below.
+    if capacity.is_some() {
+        return Ok(result);
+    }
     for high in [false, true] {
         if !state.tasks.iter().any(|t| {
             if high {
@@ -766,7 +775,7 @@ fn evaluate(
             }
             .unwrap_or(task.estimate_seconds);
         }
-        let bound = schedule(&scenario, anchor, placements, reason)?;
+        let bound = schedule(&scenario, anchor, placements, reason, None)?;
         let finishes: std::collections::HashMap<_, _> = bound
             .forecasts
             .iter()
@@ -790,18 +799,59 @@ pub fn preview(
     placements: &[Block],
     reason: &str,
 ) -> AppResult<Preview> {
+    preview_with_capacity(state, anchor, placements, reason, None)
+}
+
+// Existing reservations constrain a targeted edit independently of remaining
+// effort. Re-forecast that effort separately; speculative tails are not new
+// accepted blocks and cannot push a flexible break out of its reserved time.
+pub(crate) fn preview_reservations(
+    state: &Workspace,
+    anchor: i64,
+    placements: &[Block],
+    reason: &str,
+    capacity: &std::collections::HashMap<String, i64>,
+) -> AppResult<Preview> {
+    let mut result = preview_with_capacity(state, anchor, placements, reason, Some(capacity))?;
+    let mut forecast_state = state.clone();
+    forecast_state.breaks = result.breaks.clone();
+    let forecast = evaluate(&forecast_state, anchor, &result.blocks, reason, None)?;
+    result.forecasts = forecast.forecasts;
+    result.deadline_options = forecast.deadline_options;
+    for warning in forecast.warnings {
+        if warning.starts_with("Auto-start for ") && !result.warnings.contains(&warning) {
+            result.warnings.push(warning);
+        }
+    }
+    for conflict in forecast.conflicts {
+        if !result.conflicts.contains(&conflict) {
+            result
+                .warnings
+                .push(format!("Forecast needs review: {conflict}"));
+        }
+    }
+    Ok(result)
+}
+
+fn preview_with_capacity(
+    state: &Workspace,
+    anchor: i64,
+    placements: &[Block],
+    reason: &str,
+    capacity: Option<&std::collections::HashMap<String, i64>>,
+) -> AppResult<Preview> {
     if !state
         .breaks
         .iter()
         .any(|b| !b.archived && b.mode == "after_task" && b.start > anchor)
     {
-        return evaluate(state, anchor, placements, reason);
+        return evaluate(state, anchor, placements, reason, capacity);
     }
     let mut draft = state.clone();
     draft
         .breaks
         .retain(|b| b.archived || b.mode == "at_time" || b.start <= anchor);
-    let task_plan = evaluate(&draft, anchor, placements, reason)?;
+    let task_plan = evaluate(&draft, anchor, placements, reason, capacity)?;
     let mut effective = state.clone();
     let mut order: Vec<_> = (0..effective.breaks.len()).collect();
     order.sort_by_key(|i| {
@@ -866,7 +916,7 @@ pub fn preview(
         }
         busy.push((entry.start, entry.end));
     }
-    let mut result = evaluate(&effective, anchor, placements, reason)?;
+    let mut result = evaluate(&effective, anchor, placements, reason, capacity)?;
     result.warnings.extend(moved);
     Ok(result)
 }
