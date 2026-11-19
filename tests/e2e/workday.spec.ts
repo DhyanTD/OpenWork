@@ -4297,6 +4297,7 @@ test("fixed coffee breaks have accurate visual boundaries beside the displaced t
   });
   const coffee = page.locator(".break-chip.coffee");
   const checkGeometry = async (scale: number, breakMinutes = 20) => {
+    await expect.poll(() => cards.count()).toBeGreaterThanOrEqual(2);
     const geometry = await cards.evaluateAll((elements) =>
       elements.map((element) => {
         const rect = element.getBoundingClientRect();
@@ -4898,11 +4899,13 @@ test("task clocks retain earlier work and pause for interruptions without counti
   await expect
     .poll(async () => (await get()).now)
     .toBeGreaterThan(resumed.active!.start + 2000);
+  await row.scrollIntoViewIfNeeded();
   await page.screenshot({
     path: testInfo.outputPath("open-work-task-clocks.png"),
   });
   // Check the compact desktop layout while every task clock is visible.
   await page.setViewportSize({ width: 1000, height: 700 });
+  await row.scrollIntoViewIfNeeded();
   await expect(
     row.getByRole("button", {
       name: `Stop ${title} in task list`,
