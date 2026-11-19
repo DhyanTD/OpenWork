@@ -332,6 +332,13 @@ pub struct Preview {
     pub task_changes: Vec<Task>,
     pub deadline_options: Vec<DeadlineOption>,
 }
+// Closed effective task work across all dates. Live elapsed time is displayed
+// separately from these totals so refreshes cannot count a session twice.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq, TS)]
+pub struct TaskTime {
+    pub confirmed_millis: i64,
+    pub approximate_millis: i64,
+}
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 pub struct Snapshot {
     pub state: Workspace,
@@ -339,6 +346,7 @@ pub struct Snapshot {
     pub view_start: i64,
     pub view_end: i64,
     pub active: Option<Segment>,
+    pub task_times: std::collections::BTreeMap<String, TaskTime>,
     pub forecast: Preview,
     pub sqlite_version: String,
     pub data_path: String,
@@ -680,6 +688,7 @@ mod bindings {
             Meta::decl(),
             Workspace::decl(),
             Preview::decl(),
+            TaskTime::decl(),
             Snapshot::decl(),
             AppError::decl(),
             Action::decl(),

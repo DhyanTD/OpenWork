@@ -10,6 +10,7 @@ pub mod reports;
 pub mod store;
 
 pub mod task_planning;
+pub mod task_time;
 pub mod task_timing;
 pub mod timeline;
 pub mod timer;

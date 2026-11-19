@@ -546,6 +546,7 @@ impl Store {
             view_start: start,
             view_end: end,
             active,
+            task_times: crate::task_time::closed_totals(&self.state, at),
             forecast: match &self.forecast_cache {
                 Some((version, instant, forecast))
                     if *version == self.state.meta.version && *instant == at =>
