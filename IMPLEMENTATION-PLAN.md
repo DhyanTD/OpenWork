@@ -533,3 +533,8 @@ Stop after delivering and verifying this agreed scope. Further integrations, pla
 ## Approved follow-up: project working periods and lifecycle
 
 The user requested project-specific working periods and project add/edit/remove controls after late-evening work moved into the next workspace period. Removal archives the project and permits restoration, retaining its task/time/report history. Each project inherits workspace availability or overrides starting weekdays, an all-day/custom daily period (including overnight shifts) and additional days off, using the workspace timezone. Availability is still shared by one person across all projects. Review/apply changes before rebuilding this project's future movable reservations; preserve other projects, pins, ongoing work, original commitments, actuals and baseline calendars. Archive releases future work and disarms starts; restore does not restart timers. Schema 6 upgrades and fixtures, browser workflows and release-mode performance checks cover the change.
+
+
+## Approved follow-up: visible task timers
+
+On 19 November 2026, Dhyan approved live session clocks and total time spent in the task list and details. Show them in the sidebar too. Totals cover effective task work across dates, independent of plan duration and estimate checkpoints. Identify approximate portions, exclude break/recovery time and freeze ambiguous active time at the heartbeat. Reuse existing start/stop, interruption/resume and auto-stop rules. Rust supplies closed totals; the renderer displays only the bounded live increment. This adds no persisted record or schema migration.

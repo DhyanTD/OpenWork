@@ -131,3 +131,12 @@ _Avoid_: Task category
 **Break overlap choice**:
 The decision to move a planned break after overlapping work or keep its time and move the remaining work later. It does not by itself change an agreed deadline.
 _Avoid_: Automatic deadline extension
+
+
+**Time spent**:
+The total effective recorded work for a task across all dates, including its bounded live session. Superseded records, breaks, recovery and unreviewed gaps are excluded. Approximate work is identified within the total.
+_Avoid_: Planned duration, remaining effort
+
+**Current session**:
+The interval being recorded for the task now. Starting again creates another session while retaining the task's total time spent.
+_Avoid_: Lifetime total, planned block

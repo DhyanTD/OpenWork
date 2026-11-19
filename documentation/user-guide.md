@@ -20,6 +20,10 @@ Fixed events reserve calendar space without logging work. Planning is bounded to
 
 ## Capture the real day
 
+Each task shows **Time spent** in the task list and details. The sidebar shows its clock after tracking begins. Time uses hours, minutes and seconds. The total includes earlier sessions across dates and the live session. **Live** shows the current session separately. The bottom bar also separates **Session** and **Task total**.
+
+Use the task's Start/Stop button to control its timer. Starting again adds a session to the same task total. Interrupting it pauses its clock; **Resume previous** continues in a new session. Breaks, recovery and unreviewed gaps do not count toward task time. Approximate work is labelled within the total. Correcting recorded work updates the total while retaining the earlier record. Moving or resizing a plan does not add work.
+
 Start a task. When something interrupts it, choose **Interrupt**, describe the work, give a reason and an initial estimate. Private requester details stay out of the default manager report. Nested interruptions preserve the resume chain.
 
 Choose **Resume previous**, **Record recovery** or stop when finished. Recovery is optional actual time, not an automatic penalty. Use **Log past work** for missed records and **Activity** to correct closed records. Corrections require a reason and retain the earlier record. Overlaps must be explicitly resolved.

@@ -41,6 +41,7 @@ import { Empty } from "./components";
 import { SidebarDisclosure } from "./SidebarDisclosure";
 import { TaskMenu } from "./TaskMenu";
 import { timerDisplay } from "./timer-display";
+import { elapsedTime, taskTime } from "./task-time";
 import { ProjectMenu, type ProjectMode } from "./Projects";
 import { projectHours } from "./project-hours";
 import { autoStartDisplay } from "./auto-start-display";
@@ -227,8 +228,54 @@ function TaskTimerButton({
   );
 }
 
+function TaskTimeReadout({
+  snapshot,
+  task,
+  now,
+}: {
+  snapshot: Snapshot;
+  task: Task;
+  now: number;
+}) {
+  const time = taskTime(task, snapshot, now);
+  return (
+    <div
+      className="task-time-readout"
+      title="Total across all dates. Breaks, recovery and unreviewed gaps are excluded."
+    >
+      <time className="mono" aria-label={`Total time spent on ${task.title}`}>
+        {elapsedTime(time.totalMillis)}
+      </time>
+      {time.display && (
+        <small
+          className={time.display.running ? "tracking-status" : "warning-text"}
+        >
+          {time.display.running
+            ? "Live"
+            : time.display.gap
+              ? "Gap review"
+              : "Stopping"}
+          {" · "}
+          <time
+            className="mono"
+            aria-label={`Current session for ${task.title}`}
+          >
+            {elapsedTime(time.sessionMillis)}
+          </time>
+        </small>
+      )}
+      {time.approximateMillis > 0 && (
+        <small className="warning-text">
+          Includes {elapsedTime(time.approximateMillis)} approximate
+        </small>
+      )}
+    </div>
+  );
+}
+
 function SidebarTask({
   snapshot,
+  now,
   task,
   selected,
   select,
@@ -241,6 +288,7 @@ function SidebarTask({
   remove,
 }: {
   snapshot: Snapshot;
+  now: number;
   task: Task;
   selected: string | null;
   select: (task: Task) => void;
@@ -253,27 +301,36 @@ function SidebarTask({
   remove: (task: Task) => void;
 }) {
   const active = snapshot.active;
+  const time = taskTime(task, snapshot, now);
   return (
     <div className={`tree-task ${selected === task.id ? "selected" : ""}`}>
-      <button
-        className="tree-task-title"
-        aria-pressed={selected === task.id}
-        onClick={() => select(task)}
-        title={task.title}
-      >
-        {task.status === "done" ? (
-          <Check size={13} />
-        ) : active?.activity.task_id === task.id ? (
-          snapshot.state.meta.recovery_required ? (
-            <PauseCircle size={13} />
+      <div className="tree-task-copy">
+        <button
+          className="tree-task-title"
+          aria-label={task.title}
+          aria-pressed={selected === task.id}
+          onClick={() => select(task)}
+          title={task.title}
+        >
+          {task.status === "done" ? (
+            <Check size={13} />
+          ) : active?.activity.task_id === task.id ? (
+            snapshot.state.meta.recovery_required ? (
+              <PauseCircle size={13} />
+            ) : (
+              <CircleDot size={13} />
+            )
           ) : (
-            <CircleDot size={13} />
-          )
-        ) : (
-          <Circle size={13} />
+            <Circle size={13} />
+          )}
+          <span>{task.title}</span>
+        </button>
+        {(time.totalMillis > 0 || time.display) && (
+          <div className="tree-task-time">
+            <TaskTimeReadout snapshot={snapshot} task={task} now={now} />
+          </div>
         )}
-        <span>{task.title}</span>
-      </button>
+      </div>
       {task.status !== "done" && task.status !== "blocked" && (
         <TaskTimerButton
           snapshot={snapshot}
@@ -299,6 +356,7 @@ function SidebarTask({
 
 export function Sidebar({
   snapshot,
+  now,
   page,
   navigate,
   selected,
@@ -322,6 +380,7 @@ export function Sidebar({
   remove,
 }: {
   snapshot: Snapshot;
+  now: number;
   page: Page;
   navigate: (page: Page) => void;
   selected: string | null;
@@ -413,6 +472,7 @@ export function Sidebar({
     <SidebarTask
       key={task.id}
       snapshot={snapshot}
+      now={now}
       task={task}
       selected={selected}
       select={select}
@@ -832,6 +892,7 @@ function scheduledStart(snapshot: Snapshot, task: Task) {
 
 export function TaskInspector({
   snapshot,
+  now,
   task,
   segment,
   edit,
@@ -845,6 +906,7 @@ export function TaskInspector({
   editProject,
 }: {
   snapshot: Snapshot;
+  now: number;
   task: Task | null;
   segment: Segment | null;
   edit: (task: Task) => void;
@@ -958,7 +1020,7 @@ export function TaskInspector({
   const project = state.projects.find((p) => p.id === task.project_id);
   const automatic = autoStartDisplay(task, snapshot);
   const display = trackingTask(snapshot, task)
-    ? timerDisplay(snapshot.active!, snapshot)
+    ? timerDisplay(snapshot.active!, snapshot, Math.max(snapshot.now, now))
     : null;
   const impacts = state.impacts
     .filter((i) => i.task_id === task.id)
@@ -980,6 +1042,14 @@ export function TaskInspector({
       <div className="inspector-scroll">
         <h2>{task.title}</h2>
         <p className="hint">{project?.name}</p>
+        <section className="inspector-task-time" aria-label="Task time spent">
+          <span className="hint">Time spent</span>
+          <TaskTimeReadout snapshot={snapshot} task={task} now={now} />
+          <p className="hint">
+            All sessions, including the live timer. Breaks, recovery and
+            unreviewed gaps are excluded.
+          </p>
+        </section>
         <dl className="properties">
           <div>
             <dt>Status</dt>
@@ -1215,6 +1285,7 @@ export function TaskInspector({
 
 export function TaskTable({
   snapshot,
+  now,
   tasks,
   selected,
   select,
@@ -1225,6 +1296,7 @@ export function TaskTable({
   create,
 }: {
   snapshot: Snapshot;
+  now: number;
   tasks: Task[];
   selected: string | null;
   select: (task: Task) => void;
@@ -1242,6 +1314,7 @@ export function TaskTable({
             <tr>
               <th>Task</th>
               <th>Project</th>
+              <th>Time spent</th>
               <th>Remaining</th>
               <th>Scheduled start</th>
               <th>Forecast finish</th>
@@ -1258,6 +1331,7 @@ export function TaskTable({
                   <td>
                     <button
                       className="task-row-title"
+                      title={t.title}
                       aria-pressed={selected === t.id}
                       onClick={() => select(t)}
                     >
@@ -1287,6 +1361,9 @@ export function TaskTable({
                       snapshot.state.projects.find((p) => p.id === t.project_id)
                         ?.name
                     }
+                  </td>
+                  <td>
+                    <TaskTimeReadout snapshot={snapshot} task={t} now={now} />
                   </td>
                   <td className="mono">
                     {duration(f?.remaining_seconds ?? t.estimate_seconds)}
@@ -1368,8 +1445,14 @@ export function TimerStrip({
   run: (action: Action) => void;
 }) {
   const active = snapshot.active;
-  const display = active ? timerDisplay(active, snapshot, now) : null;
+  const display = active
+    ? timerDisplay(active, snapshot, Math.max(snapshot.now, now))
+    : null;
   const cutoff = display?.cutoff ?? null;
+  const activeTask = snapshot.state.tasks.find(
+    (task) => task.id === active?.activity.task_id,
+  );
+  const total = activeTask ? taskTime(activeTask, snapshot, now) : null;
   const seconds = Math.floor(
     Math.max(0, ((display?.end ?? now) - (active?.start ?? now)) / 1000),
   );
@@ -1405,9 +1488,22 @@ export function TimerStrip({
       </div>
       {active ? (
         <>
-          <time className="elapsed mono" aria-label="Elapsed activity time">
-            {timer}
-          </time>
+          <div className="timer-clocks">
+            <span>
+              <small>Session</small>
+              <time className="elapsed mono" aria-label="Elapsed activity time">
+                {timer}
+              </time>
+            </span>
+            {total && (
+              <span>
+                <small>Task total</small>
+                <time className="mono" aria-label="Active task total time">
+                  {elapsedTime(total.totalMillis)}
+                </time>
+              </span>
+            )}
+          </div>
           {snapshot.state.meta.resume_stack.length > 0 && (
             <button
               className="button"

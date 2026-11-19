@@ -794,18 +794,33 @@ textarea {
 }
 .task-table-panel {
   min-width: 0;
+  container-type: inline-size;
 }
 .task-table {
   margin-top: 0 !important;
+  table-layout: fixed;
 }
 .task-table tr.selected {
   background: var(--accent-bg);
 }
-.task-table td:first-child {
-  width: 42%;
+.task-table th:first-child {
+  width: 30%;
 }
-.task-table td:last-child {
-  width: 84px;
+.task-table th:nth-child(2) {
+  width: 12%;
+}
+.task-table th:nth-child(3) {
+  width: 18%;
+}
+.task-table th:nth-child(4) {
+  width: 8%;
+}
+.task-table th:nth-child(5),
+.task-table th:nth-child(6) {
+  width: 12%;
+}
+.task-table th:last-child {
+  width: 8%;
 }
 .task-table .actions {
   flex-wrap: nowrap;
@@ -826,7 +841,13 @@ textarea {
   width: 100%;
 }
 .task-row-title span {
-  overflow-wrap: anywhere;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.task-row-title svg {
+  flex-shrink: 0;
 }
 /* All lanes share one time axis; dragging never changes recorded work. */
 .timeline {
@@ -2378,4 +2399,114 @@ kbd {
 .plan-block.interval-callout .resize-handle,
 .break-chip.interval-callout .resize-handle {
   bottom: -5px;
+}
+
+/* Per-task clocks share the live session boundary with the activity timer. */
+.tree-task-copy {
+  flex: 1;
+  min-width: 0;
+}
+.tree-task-copy .tree-task-title {
+  width: 100%;
+}
+.tree-task-time {
+  padding: 0 5px 5px 24px;
+}
+.task-time-readout {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-variant-numeric: tabular-nums;
+}
+.task-time-readout time {
+  white-space: nowrap;
+}
+.task-time-readout small {
+  font-size: 10px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.tree-task-time .task-time-readout {
+  font-size: 10px;
+  color: var(--muted);
+}
+.inspector-task-time {
+  margin-top: 20px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--line);
+}
+.inspector-task-time .task-time-readout {
+  margin-top: 6px;
+  font-size: 24px;
+}
+.inspector-task-time .task-time-readout small {
+  font-size: 11px;
+}
+.inspector-task-time p {
+  font-size: 10px;
+  line-height: 1.5;
+  margin-bottom: 0;
+}
+.timer-clocks {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 90px;
+}
+.timer-clocks > span {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+.timer-clocks small {
+  color: var(--muted);
+  font-size: 10px;
+}
+.timer-clocks time {
+  margin: 0;
+  font-size: 11px;
+}
+.timer-clocks .elapsed {
+  font-size: 14px;
+}
+@container (max-width: 720px) {
+  .task-table th:nth-child(2),
+  .task-table td:nth-child(2),
+  .task-table th:nth-child(5),
+  .task-table td:nth-child(5),
+  .task-table th:nth-child(6),
+  .task-table td:nth-child(6) {
+    display: none;
+  }
+  .task-table th:first-child {
+    width: 44%;
+  }
+  .task-table th:nth-child(3) {
+    width: 28%;
+  }
+  .task-table th:nth-child(4) {
+    width: 12%;
+  }
+  .task-table th:last-child {
+    width: 16%;
+  }
+  .task-table .task-running-label {
+    display: none;
+  }
+}
+@container (max-width: 520px) {
+  .task-table th:nth-child(4),
+  .task-table td:nth-child(4) {
+    display: none;
+  }
+  .task-table th:first-child {
+    width: 45%;
+  }
+  .task-table th:nth-child(3) {
+    width: 33%;
+  }
+  .task-table th:last-child {
+    width: 22%;
+  }
 }

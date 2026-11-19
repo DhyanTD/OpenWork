@@ -561,6 +561,7 @@ export default function App() {
       <div className="workspace-body">
         {sidebarOpen && (
           <Sidebar
+            now={now}
             snapshot={snapshot}
             page={page}
             navigate={navigate}
@@ -859,6 +860,7 @@ export default function App() {
             )}
             {page === "Tasks" && (
               <TaskTable
+                now={now}
                 snapshot={snapshot}
                 tasks={tasks}
                 selected={selected?.id ?? null}
@@ -947,6 +949,7 @@ export default function App() {
               change={setInspectorWidth}
             />
             <TaskInspector
+              now={now}
               snapshot={snapshot}
               task={selected}
               segment={inspectedSegment}

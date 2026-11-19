@@ -4723,3 +4723,230 @@ test("planned-finish timers follow resizing and coffee while Actual records only
     ),
   ).toEqual(records);
 });
+
+test("task clocks retain earlier work and pause for interruptions without counting planned time", async ({
+  page,
+}, testInfo) => {
+  test.setTimeout(90000);
+  await page.emulateMedia({ colorScheme: "dark" });
+  const date = localDate(Date.now(), "UTC");
+  const request = async (body: Request): Promise<Reply> => {
+    const reply: Reply = await (
+      await page.request.post("/__openwork", { data: body })
+    ).json();
+    expect(reply.error).toBeNull();
+    return reply;
+  };
+  const get = async () => (await request({ kind: "snapshot", date })).snapshot!;
+  const execute = async (
+    action: Extract<Request, { kind: "execute" }>["action"],
+  ) =>
+    request({
+      kind: "execute",
+      operation: randomUUID(),
+      expected: (await get()).state.meta.version,
+      action,
+    });
+  await execute({ kind: "stop" });
+  await execute({
+    kind: "save_calendar",
+    calendar: {
+      ...(await get()).state.meta.calendar,
+      accepted: true,
+      timezone: "UTC",
+      start_minute: 0,
+      end_minute: 1440,
+      workdays: [1, 2, 3, 4, 5, 6, 7],
+      holidays: [],
+      break_start: 0,
+      break_end: 0,
+    },
+  });
+  await execute({
+    kind: "create_project",
+    name: "Task timer fixture",
+    color: "#648ed6",
+  });
+  const project = (await get()).state.projects.find(
+    (p) => p.name === "Task timer fixture",
+  )!;
+  const title = "Review local task timing";
+  await page.goto("/");
+  await page
+    .locator(".workspace-toolbar")
+    .getByRole("button", { name: "New task", exact: true })
+    .click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("Task name", { exact: true }).fill(title);
+  await dialog.getByLabel("Project", { exact: true }).selectOption(project.id);
+  await dialog.getByLabel("Task type", { exact: true }).selectOption("manual");
+  await dialog.getByLabel("Auto-start timer", { exact: true }).uncheck();
+  await dialog
+    .getByRole("button", { name: "Create task", exact: true })
+    .click();
+  await expect(dialog).toHaveCount(0);
+  const task = (await get()).state.tasks.find((t) => t.title === title)!;
+  const activity = {
+    task_id: task.id,
+    project_id: project.id,
+    title,
+    category: "focus",
+    notes: "",
+  };
+  const yesterday = Date.parse(`${date}T09:00:00Z`) - 86400000;
+  await execute({
+    kind: "manual",
+    activity,
+    start: yesterday,
+    end: yesterday + 20_600,
+    approximate: false,
+    replace_overlaps: false,
+    reason: "Measured private history",
+  });
+  await execute({
+    kind: "manual",
+    activity,
+    start: yesterday + 60_000,
+    end: yesterday + 70_000,
+    approximate: true,
+    replace_overlaps: false,
+    reason: "Approximate private history",
+  });
+  await page.reload();
+  await openSidebarProject(page, "Task timer fixture");
+  await page
+    .getByRole("navigation", { name: "Workspace views" })
+    .getByRole("button", { name: /^Tasks/ })
+    .click();
+  const table = page.getByRole("region", { name: "Task list", exact: true });
+  const row = table.getByRole("row").filter({
+    has: page.locator(".task-row-title").filter({ hasText: title }),
+  });
+  await row.locator(".task-row-title").click();
+  const inspector = page.getByRole("complementary", {
+    name: "Task inspector",
+    exact: true,
+  });
+  const sidebar = page.getByRole("complementary", {
+    name: "Workspace navigation",
+    exact: true,
+  });
+  const total = (scope: ReturnType<Page["locator"]>) =>
+    scope.getByLabel(`Total time spent on ${title}`, { exact: true });
+  await expect(total(row)).toHaveText("00:00:30");
+  await expect(total(inspector)).toHaveText("00:00:30");
+  await expect(total(sidebar)).toHaveText("00:00:30");
+  await expect(row).toContainText("Includes 00:00:10 approximate");
+  const before = await get();
+  const plan = before.state.meta.plan;
+  await row
+    .getByRole("button", { name: `Start ${title} in task list`, exact: true })
+    .click();
+  const liveStart = (await get()).active!.start;
+  await expect
+    .poll(async () => (await get()).now)
+    .toBeGreaterThan(liveStart + 2000);
+  await expect(
+    row.getByLabel(`Current session for ${title}`, { exact: true }),
+  ).not.toHaveText("00:00:00");
+  // Read all clocks in one browser frame so a second boundary cannot race these comparisons.
+  const clocks = await page
+    .getByLabel(`Total time spent on ${title}`, { exact: true })
+    .allTextContents();
+  expect(new Set(clocks).size).toBe(1);
+  expect(clocks).toHaveLength(3);
+  await page
+    .getByRole("region", { name: "Activity timer", exact: true })
+    .getByRole("button", { name: "Interrupt", exact: true })
+    .click();
+  await dialog
+    .getByLabel("What needs your attention?", { exact: true })
+    .fill("Coffee pause");
+  await dialog
+    .getByRole("combobox", { name: "Kind", exact: true })
+    .selectOption("break");
+  await dialog
+    .getByRole("button", { name: "Start interruption", exact: true })
+    .click();
+  await expect(dialog).toHaveCount(0);
+  const paused = await get();
+  const pausedTotal =
+    paused.task_times[task.id]!.confirmed_millis +
+    paused.task_times[task.id]!.approximate_millis;
+  const format = (millis: number) =>
+    [
+      Math.floor(millis / 3600000),
+      Math.floor(millis / 60000) % 60,
+      Math.floor(millis / 1000) % 60,
+    ]
+      .map((v) => String(v).padStart(2, "0"))
+      .join(":");
+  await expect(total(row)).toHaveText(format(pausedTotal));
+  await expect
+    .poll(async () => (await get()).now)
+    .toBeGreaterThan(paused.now + 2000);
+  await expect(total(row)).toHaveText(format(pausedTotal));
+  await expect(
+    row.getByLabel(`Current session for ${title}`, { exact: true }),
+  ).toHaveCount(0);
+  await page
+    .getByRole("button", { name: "Resume previous", exact: true })
+    .click();
+  const resumed = await get();
+  expect(resumed.active!.activity.task_id).toBe(task.id);
+  expect(resumed.active!.start).toBeGreaterThan(paused.active!.start);
+  await expect
+    .poll(async () => (await get()).now)
+    .toBeGreaterThan(resumed.active!.start + 2000);
+  await page.screenshot({
+    path: testInfo.outputPath("open-work-task-clocks.png"),
+  });
+  // Check the compact desktop layout while every task clock is visible.
+  await page.setViewportSize({ width: 1000, height: 700 });
+  await expect(
+    row.getByRole("button", {
+      name: `Stop ${title} in task list`,
+      exact: true,
+    }),
+  ).toBeInViewport();
+  expect(
+    await table.evaluate(
+      (element) => element.scrollWidth <= element.clientWidth + 1,
+    ),
+  ).toBe(true);
+  await page.screenshot({
+    path: testInfo.outputPath("open-work-task-clocks-compact.png"),
+  });
+  await row
+    .getByRole("button", { name: `Stop ${title} in task list`, exact: true })
+    .click();
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  const stopped = await get();
+  expect(stopped.active).toBeNull();
+  expect(stopped.state.meta.plan).toEqual(plan);
+  const finalTotal =
+    stopped.task_times[task.id]!.confirmed_millis +
+    stopped.task_times[task.id]!.approximate_millis;
+  const taskSessions = stopped.state.segments.filter(
+    (s) => s.activity.task_id === task.id && !s.superseded,
+  );
+  expect(taskSessions).toHaveLength(2);
+  expect(finalTotal).toBe(
+    30_600 + taskSessions.reduce((sum, s) => sum + s.end! - s.start, 0),
+  );
+  await page.reload();
+  await page
+    .getByRole("navigation", { name: "Workspace views" })
+    .getByRole("button", { name: /^Tasks/ })
+    .click();
+  await expect(total(row)).toHaveText(format(finalTotal));
+  await expect(total(inspector)).toHaveText(format(finalTotal));
+  // A different viewed day still shows all-date totals, never its planned duration.
+  await page
+    .getByLabel("Timeline date", { exact: true })
+    .fill(localDate(Date.now() + 2 * 86400000, "UTC"));
+  await expect(total(row)).toHaveText(format(finalTotal));
+  expect(
+    (await get()).state.tasks.find((t) => t.id === task.id)!.estimate_seconds,
+  ).toBe(task.estimate_seconds);
+});
