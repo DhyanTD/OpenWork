@@ -5222,6 +5222,38 @@ test("dragging into occupied time previews and applies a split with optional ove
     (p) => p.name === "Drag review fixture",
   )!;
   const at = (time: string) => Date.parse(`${date}T${time}:00Z`);
+  await execute({
+    kind: "create_task",
+    project_id: project.id,
+    title: "Unscheduled forecast fixture",
+    estimate_seconds: 1_800_000,
+    deadline: null,
+    priority: "normal",
+  });
+  const tomorrowStart = at("10:30") + 86400000;
+  await execute({
+    kind: "create_task",
+    project_id: project.id,
+    title: "Tomorrow's booking",
+    estimate_seconds: 3600,
+    deadline: tomorrowStart + 3600000,
+    priority: "normal",
+    planned_start: tomorrowStart,
+  });
+  const booking = (await get()).state.tasks.find(
+    (task) => task.title === "Tomorrow's booking",
+  )!;
+  await execute({
+    kind: "edit_task",
+    id: booking.id,
+    title: booking.title,
+    estimate_seconds: 5400,
+    low_seconds: null,
+    high_seconds: null,
+    deadline: booking.deadline,
+    status: booking.status,
+    reason: "Forecast requires more time than tomorrow's accepted reservation",
+  });
   for (const [title, start, due] of [
     ["Move this task", "15:00", "16:00"],
     ["Finish the draft", "17:00", "18:00"],
@@ -5238,6 +5270,11 @@ test("dragging into occupied time previews and applies a split with optional ove
       planned_start: at(start),
     });
   const before = await get();
+  expect(
+    before.forecast.forecasts.find(
+      (forecast) => forecast.task_id === booking.id,
+    )!.finish,
+  ).toBeGreaterThan(tomorrowStart + 5400000);
   const timeline = page.locator(".time-lane.planned");
   const card = (name: string) =>
     timeline.getByRole("button", { name: new RegExp(name) });
@@ -5266,6 +5303,9 @@ test("dragging into occupied time previews and applies a split with optional ove
     await expect(
       card("^Finish the draft, planned 17:00, Part 1 of 2"),
     ).toBeAttached();
+    await expect(
+      dialog.getByRole("table", { name: "Schedule changes" }),
+    ).not.toContainText(booking.title);
   };
   await page.emulateMedia({ colorScheme: "dark" });
   await page.goto("/");
@@ -5298,6 +5338,12 @@ test("dragging into occupied time previews and applies a split with optional ove
       .filter((b) => b.task_id === taskId(title))
       .map((b) => [b.start, b.end]);
   expect(spans("Move this task")).toEqual([[at("17:30"), at("18:30")]]);
+  expect(spans(booking.title)).toEqual([
+    [tomorrowStart, tomorrowStart + 3600000],
+  ]);
+  expect(after.state.tasks.find((task) => task.id === booking.id)).toEqual(
+    before.state.tasks.find((task) => task.id === booking.id),
+  );
   expect(spans("Finish the draft")).toEqual([
     [at("17:00"), at("17:30")],
     [at("18:30"), at("19:00")],
@@ -5315,4 +5361,8 @@ test("dragging into occupied time previews and applies a split with optional ove
   await expect(
     card("^Finish the draft, planned 18:30, Part 2 of 2"),
   ).toBeAttached();
+  await page
+    .getByLabel("Timeline date", { exact: true })
+    .fill(localDate(tomorrowStart, "UTC"));
+  await expect(card("^Tomorrow's booking, planned 10:30")).toBeAttached();
 });

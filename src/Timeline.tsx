@@ -843,8 +843,15 @@ export function ScheduleReview({
       [...byTask].map(([id, times]) => [id, times.sort().join(",")]),
     );
   };
-  const beforeBlocks = placements(snapshot.state.meta.plan);
+  const beforeBlocks = placements(
+    snapshot.state.meta.plan.filter((block) => block.end > preview.anchor),
+  );
   const afterBlocks = placements(preview.blocks);
+  const placementChanged = (id: string) =>
+    beforeBlocks.get(id) !== afterBlocks.get(id);
+  const forecastChanges = preview.forecast_changes
+    ? new Set(preview.forecast_changes)
+    : null;
   const beforeForecasts = new Map(
     snapshot.forecast.forecasts.map((forecast) => [forecast.task_id, forecast]),
   );
@@ -852,12 +859,12 @@ export function ScheduleReview({
     const before = beforeForecasts.get(forecast.task_id);
     return (
       relevant.has(forecast.task_id) ||
-      !before ||
-      beforeBlocks.get(forecast.task_id) !==
-        afterBlocks.get(forecast.task_id) ||
-      (forecast.finish === null || before.finish === null
-        ? forecast.finish !== before.finish
-        : Math.abs(forecast.finish - before.finish) >= 1000)
+      placementChanged(forecast.task_id) ||
+      (forecastChanges?.has(forecast.task_id) ??
+        (!before ||
+          (forecast.finish === null || before.finish === null
+            ? forecast.finish !== before.finish
+            : Math.abs(forecast.finish - before.finish) >= 1000)))
     );
   });
   const editedTask = preview.edit?.kind === "task_time" ? preview.edit : null;
@@ -1067,6 +1074,11 @@ export function ScheduleReview({
                       {task?.title}
                       {editedTask?.block.task_id === forecast.task_id &&
                         effortChoice}
+                      {forecastChanges?.has(forecast.task_id) &&
+                        !placementChanged(forecast.task_id) &&
+                        editedTask?.block.task_id !== forecast.task_id && (
+                          <small className="hint">Forecast only</small>
+                        )}
                     </td>
                     <td>
                       {forecast.finish != null
