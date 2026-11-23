@@ -966,6 +966,22 @@ export function ScheduleReview({
             </ul>
           </div>
         )}
+        {editedTask && preview.offer_hours_extension && (
+          <label className="checkbox review-skip">
+            <input
+              type="checkbox"
+              disabled={updating}
+              checked={editedTask.extend_hours ?? false}
+              onChange={(event) =>
+                void recheck({
+                  ...editedTask,
+                  extend_hours: event.target.checked,
+                })
+              }
+            />
+            Extend project hours for this change
+          </label>
+        )}
         {preview.edit?.kind === "break" && (
           <section className="review-break">
             <strong>

@@ -547,4 +547,4 @@ On 23 November 2026, Dhyan requested a schedule review that a busy person can sc
 
 ## Approved follow-up: move into occupied time
 
-Moving or resizing a reservation gives the edited span priority over movable work. Keep the earlier portion of displaced reservations and allocate the remainder after the overlap. Reflow preserves reserved effort and uses the same planner for review and Apply. Pins and fixed events remain protected. Allow explicit after-hours reservations, and offer extra time for displaced work on the dates of the edit. The option applies to this review only. Recurring project settings, original commitments and actual work remain intact.
+Moving or resizing a reservation gives the edited span priority over movable work. Keep the earlier portion of displaced reservations and allocate the remainder after the overlap. Reflow preserves reserved effort and uses the same planner for review and Apply. Protect pins, fixed events, original commitments and recorded work. Allow explicit after-hours reservations, and offer extra time for displaced work on the dates of the edit. Keep the one-time exception scoped to the resulting reservations.

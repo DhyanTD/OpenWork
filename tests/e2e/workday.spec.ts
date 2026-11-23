@@ -5166,3 +5166,153 @@ test("schedule review stays concise while keeping conflicts and deadline choices
   expect(after.state.segments).toEqual(before.state.segments);
   expect(after.state.reports).toEqual(before.state.reports);
 });
+
+test("dragging into occupied time previews and applies a split with optional overtime", async ({
+  page,
+}, testInfo) => {
+  const date = localDate(Date.now() + 28 * 86400000, "UTC");
+  const request = async (body: Request): Promise<Reply> => {
+    const reply: Reply = await (
+      await page.request.post("/__openwork", { data: body })
+    ).json();
+    expect(reply.error).toBeNull();
+    return reply;
+  };
+  const get = async () => (await request({ kind: "snapshot", date })).snapshot!;
+  const execute = async (
+    action: Extract<Request, { kind: "execute" }>["action"],
+  ) =>
+    request({
+      kind: "execute",
+      operation: randomUUID(),
+      expected: (await get()).state.meta.version,
+      action,
+    });
+  await execute({ kind: "stop" });
+  for (const task of (await get()).state.tasks.filter(
+    (task) =>
+      task.deleted_at == null && ["open", "in_progress"].includes(task.status),
+  ))
+    await execute({
+      kind: "update_task",
+      id: task.id,
+      status: "blocked",
+      reason: "Isolate drag review fixture",
+    });
+  await execute({
+    kind: "save_calendar",
+    calendar: {
+      ...(await get()).state.meta.calendar,
+      accepted: true,
+      timezone: "UTC",
+      start_minute: 9 * 60,
+      end_minute: 18 * 60,
+      workdays: [1, 2, 3, 4, 5, 6, 7],
+      holidays: [],
+      break_start: 0,
+      break_end: 0,
+    },
+  });
+  await execute({
+    kind: "create_project",
+    name: "Drag review fixture",
+    color: "#648ed6",
+  });
+  const project = (await get()).state.projects.find(
+    (p) => p.name === "Drag review fixture",
+  )!;
+  const at = (time: string) => Date.parse(`${date}T${time}:00Z`);
+  for (const [title, start, due] of [
+    ["Move this task", "15:00", "16:00"],
+    ["Finish the draft", "17:00", "18:00"],
+  ] as const)
+    await execute({
+      kind: "create_task",
+      project_id: project.id,
+      title,
+      estimate_seconds: 3600,
+      deadline: at(due),
+      priority: "normal",
+      timer_mode: "manual",
+      auto_start: false,
+      planned_start: at(start),
+    });
+  const before = await get();
+  const timeline = page.locator(".time-lane.planned");
+  const card = (name: string) =>
+    timeline.getByRole("button", { name: new RegExp(name) });
+  const dialog = page.getByRole("dialog");
+  const apply = dialog.getByRole("button", { name: "Apply", exact: true });
+  const overtime = dialog.getByRole("checkbox", {
+    name: "Extend project hours for this change",
+  });
+  const drag = async () => {
+    const source = card("^Move this task, planned 15:00");
+    await source.scrollIntoViewIfNeeded();
+    const rect = (await source.boundingBox())!;
+    const x = rect.x + rect.width / 2;
+    const y = rect.y + rect.height / 2;
+    const hour = await timeline
+      .locator(".hour-line")
+      .nth(1)
+      .evaluate((line) => Number.parseFloat(getComputedStyle(line).top));
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x, y + 2.5 * hour, { steps: 8 });
+    await page.mouse.up();
+    await expect(apply).toBeEnabled();
+    await expect(overtime).not.toBeChecked();
+    await expect(card("^Move this task, planned 17:30")).toBeAttached();
+    await expect(
+      card("^Finish the draft, planned 17:00, Part 1 of 2"),
+    ).toBeAttached();
+  };
+  await page.emulateMedia({ colorScheme: "dark" });
+  await page.goto("/");
+  await page.getByLabel("Timeline date", { exact: true }).fill(date);
+  await drag();
+  await expect(card("^Finish the draft, planned 18:30")).toHaveCount(0);
+  await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
+  expect((await get()).state.meta.plan).toEqual(before.state.meta.plan);
+
+  await drag();
+  await overtime.click();
+  await expect(overtime).toBeChecked();
+  await expect(apply).toBeEnabled();
+  await expect(
+    card("^Finish the draft, planned 18:30, Part 2 of 2"),
+  ).toBeAttached();
+  await expect(
+    dialog.getByRole("row", { name: /Finish the draft/ }),
+  ).toContainText("19:00");
+  await page.screenshot({
+    path: testInfo.outputPath("open-work-drag-review.png"),
+  });
+  await apply.click();
+  await expect(dialog).toHaveCount(0);
+  const after = await get();
+  const taskId = (title: string) =>
+    after.state.tasks.find((t) => t.title === title)!.id;
+  const spans = (title: string) =>
+    after.state.meta.plan
+      .filter((b) => b.task_id === taskId(title))
+      .map((b) => [b.start, b.end]);
+  expect(spans("Move this task")).toEqual([[at("17:30"), at("18:30")]]);
+  expect(spans("Finish the draft")).toEqual([
+    [at("17:00"), at("17:30")],
+    [at("18:30"), at("19:00")],
+  ]);
+  expect(after.state.meta.calendar).toEqual(before.state.meta.calendar);
+  expect(after.state.projects).toEqual(before.state.projects);
+  expect(after.state.segments).toEqual(before.state.segments);
+  expect(
+    after.state.tasks.find((t) => t.id === taskId("Finish the draft"))!
+      .deadline,
+  ).toBe(at("18:00"));
+  await page.reload();
+  await page.getByLabel("Timeline date", { exact: true }).fill(date);
+  await expect(card("^Move this task, planned 17:30")).toBeAttached();
+  await expect(
+    card("^Finish the draft, planned 18:30, Part 2 of 2"),
+  ).toBeAttached();
+});
