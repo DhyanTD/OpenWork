@@ -538,3 +538,8 @@ The user requested project-specific working periods and project add/edit/remove 
 ## Approved follow-up: visible task timers
 
 On 19 November 2026, Dhyan approved live session clocks and total time spent in the task list and details. Show them in the sidebar too. Totals cover effective task work across dates, independent of plan duration and estimate checkpoints. Identify approximate portions, exclude break/recovery time and freeze ambiguous active time at the heartbeat. Reuse existing start/stop, interruption/resume and auto-stop rules. Rust supplies closed totals; the renderer displays only the bounded live increment. This adds no persisted record or schema migration.
+
+
+## Approved follow-up: concise schedule review
+
+On 23 November 2026, Dhyan requested a schedule review that a busy person can scan. Remove repeated explanations, show affected tasks with finish and due times, place effort/deadline choices beside each task, and collapse the full timing breakdown under Details. Retain explicit deadline/auto-start decisions and visible conflicts. Disable applying a conflicting preview. Scheduling, actual work and audit history retain their existing rules.

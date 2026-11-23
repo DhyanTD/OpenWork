@@ -2510,3 +2510,123 @@ kbd {
     width: 22%;
   }
 }
+
+/* Keep schedule review focused on the decision. */
+.schedule-review .review-conflicts {
+  display: flex;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 4px;
+  color: var(--orange);
+  background: var(--orange-bg);
+  font-size: 12px;
+}
+.review-conflicts svg {
+  flex-shrink: 0;
+}
+.review-conflicts ul {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.review-conflicts li + li {
+  margin-top: 5px;
+}
+.modal.wide:has(> .schedule-review) {
+  width: 640px;
+}
+.review-effort {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 7px 0 0;
+}
+.review-effort .checkbox {
+  margin: 0;
+  font-size: 11px;
+}
+.review-effort > span {
+  margin-left: auto;
+  font-size: 12px;
+}
+.review-effort > small {
+  color: var(--muted);
+  font-size: 11px;
+}
+.review-table {
+  table-layout: fixed;
+}
+.review-table th:first-child {
+  width: 40%;
+}
+.review-table th:nth-child(2) {
+  width: 26%;
+}
+.review-table th:last-child {
+  width: 34%;
+}
+.review-table td {
+  vertical-align: top;
+}
+.review-table small {
+  display: block;
+  margin-top: 5px;
+  font-size: 10px;
+}
+.review-table .review-extend {
+  margin: 6px 0 0;
+  font-size: 11px;
+  align-items: flex-start;
+}
+.review-extend input {
+  flex-shrink: 0;
+}
+.review-old-due {
+  color: var(--muted);
+  text-decoration: line-through;
+}
+.review-skip {
+  color: var(--orange);
+  font-size: 12px;
+  margin-top: 12px;
+}
+.review-break {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  margin: 12px 0;
+  font-size: 13px;
+}
+.review-break-time {
+  color: var(--muted);
+  font-size: 12px;
+}
+.review-break-time small {
+  display: block;
+  font-size: 10px;
+  margin-top: 3px;
+}
+.review-break > label {
+  width: 100%;
+  margin-bottom: 0;
+}
+.review-details {
+  margin-top: 14px;
+  font-size: 12px;
+}
+.review-details > summary {
+  width: fit-content;
+  color: var(--muted);
+  cursor: pointer;
+}
+.review-details p {
+  margin: 10px 0;
+}
+.review-details table {
+  font-size: 11px;
+}
+.schedule-review > footer {
+  margin-top: 16px;
+}

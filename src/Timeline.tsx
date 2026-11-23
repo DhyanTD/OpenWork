@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState, type PointerEvent } from "react";
 import {
-  ArrowUpRight,
+  AlertTriangle,
   CalendarDays,
   CheckCircle2,
   Coffee,
@@ -823,19 +823,81 @@ export function ScheduleReview({
 }) {
   const [extend, setExtend] = useState<string[]>([]);
   const [keepBlockedDeadlines, setKeepBlockedDeadlines] = useState(false);
+  const [updating, setUpdating] = useState(false);
   const blocked = preview.deadline_options.filter(
     (option) => option.blocks_auto_start && !extend.includes(option.task_id),
   );
-  const [updating, setUpdating] = useState(false);
+  const relevant = new Set([
+    ...preview.task_changes.map((task) => task.id),
+    ...preview.deadline_options.map((option) => option.task_id),
+    ...(preview.edit?.kind === "task_time" ? [preview.edit.block.task_id] : []),
+  ]);
+  const placements = (blocks: Block[]) => {
+    const byTask = new Map<string, string[]>();
+    for (const block of blocks) {
+      const times = byTask.get(block.task_id) ?? [];
+      times.push(`${block.start}:${block.end}`);
+      byTask.set(block.task_id, times);
+    }
+    return new Map(
+      [...byTask].map(([id, times]) => [id, times.sort().join(",")]),
+    );
+  };
+  const beforeBlocks = placements(snapshot.state.meta.plan);
+  const afterBlocks = placements(preview.blocks);
+  const beforeForecasts = new Map(
+    snapshot.forecast.forecasts.map((forecast) => [forecast.task_id, forecast]),
+  );
+  const changedForecasts = preview.forecasts.filter((forecast) => {
+    const before = beforeForecasts.get(forecast.task_id);
+    return (
+      relevant.has(forecast.task_id) ||
+      !before ||
+      beforeBlocks.get(forecast.task_id) !==
+        afterBlocks.get(forecast.task_id) ||
+      (forecast.finish === null || before.finish === null
+        ? forecast.finish !== before.finish
+        : Math.abs(forecast.finish - before.finish) >= 1000)
+    );
+  });
   const editedTask = preview.edit?.kind === "task_time" ? preview.edit : null;
   const editedBlocks = editedTask
     ? preview.blocks.filter(
         (block) => block.task_id === editedTask.block.task_id,
       )
     : [];
-  const plannedEnd = editedBlocks.length
-    ? Math.max(...editedBlocks.map((block) => block.end))
+  const zone = snapshot.state.meta.calendar.timezone;
+  const format = new Intl.DateTimeFormat("en", {
+    timeZone: zone,
+    month: "short",
+    day: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  });
+  const shortTime = (at: number) =>
+    localInput(at, zone).slice(0, 10) ===
+    localInput(snapshot.view_start, zone).slice(0, 10)
+      ? clock(at, zone)
+      : format.format(at);
+  const effort = editedTask
+    ? (preview.task_changes.find((task) => task.id === editedTask.block.task_id)
+        ?.estimate_seconds ??
+      preview.forecasts.find((f) => f.task_id === editedTask.block.task_id)
+        ?.remaining_seconds)
     : null;
+  const conflictText: Record<string, string> = {
+    "Planned reservations overlap": "Tasks overlap. Move one task.",
+    "Planned breaks overlap": "Breaks overlap. Move one break.",
+    "Review your working hours before applying a schedule":
+      "Set working hours first.",
+    "No working days configured": "Choose working days first.",
+  };
+  const conflicts = [
+    ...new Set(
+      preview.conflicts.map((message) => conflictText[message] ?? message),
+    ),
+  ];
   const recheck = async (edit: TimelineEdit) => {
     setUpdating(true);
     try {
@@ -850,296 +912,277 @@ export function ScheduleReview({
       setUpdating(false);
     }
   };
+  const effortChoice = editedTask && (
+    <div className="review-effort">
+      <label className="checkbox">
+        <input
+          type="checkbox"
+          aria-label="Update remaining effort to match planned work"
+          disabled={updating}
+          checked={editedTask.revise_estimate}
+          onChange={(event) =>
+            void recheck({
+              ...editedTask,
+              revise_estimate: event.target.checked,
+            })
+          }
+        />
+        Update effort
+      </label>
+      {effort != null && <span className="mono">{duration(effort)}</span>}
+      {!editedTask.revise_estimate && <small>Extra time is buffer.</small>}
+    </div>
+  );
   return (
-    <Dialog title="Review your revised plan" close={close} wide>
+    <Dialog title="Review changes" close={close} wide>
       <Form
-        label="Apply schedule"
-        disabled={updating || (blocked.length > 0 && !keepBlockedDeadlines)}
+        className="schedule-review"
+        label="Apply"
+        disabled={
+          updating ||
+          conflicts.length > 0 ||
+          (blocked.length > 0 && !keepBlockedDeadlines)
+        }
+        footer={
+          <button type="button" className="button" onClick={close}>
+            Cancel
+          </button>
+        }
         submit={async () => {
-          if (updating) throw new Error("Wait for the updated preview.");
+          if (conflicts.length > 0) return;
+          if (updating) throw new Error("Wait for the preview.");
           if (blocked.length > 0 && !keepBlockedDeadlines)
-            throw new Error(
-              "Choose whether to extend the due time or keep the deadline and skip auto-start.",
-            );
+            throw new Error("Extend due dates or skip auto-start.");
           await apply(extend);
         }}
       >
-        <p>
-          Changes affect planned work only. Your original commitments stay
-          visible.
-        </p>
-        {preview.conflicts.length > 0 && (
-          <div className="form-error">
-            {preview.conflicts.map((c, i) => (
-              <p key={i}>{c}</p>
-            ))}
+        {conflicts.length > 0 && (
+          <div className="review-conflicts" role="alert">
+            <AlertTriangle size={16} aria-hidden="true" />
+            <ul>
+              {conflicts.map((message) => (
+                <li key={message}>{message}</li>
+              ))}
+            </ul>
           </div>
         )}
-        <>
-          {preview.warnings.map((w, i) => (
-            <p className="hint" key={i}>
-              {w}
-              {w.includes("more reserved time") &&
-                ". Extra reservation is a buffer, not additional task effort."}
-            </p>
-          ))}
-        </>
         {preview.edit?.kind === "break" && (
-          <section className="break-review">
-            <h3>
+          <section className="review-break">
+            <strong>
               {preview.edit.entry.archived
                 ? "Remove planned break"
                 : preview.edit.entry.title}
-            </h3>
-            <label>
-              When work overlaps
-              <select
-                aria-label="Break overlap behavior"
-                disabled={updating}
-                value={preview.edit.entry.mode}
-                onChange={(event) => {
-                  if (preview.edit?.kind === "break")
-                    void recheck({
-                      ...preview.edit,
-                      entry: {
-                        ...preview.edit.entry,
-                        mode: event.target.value,
-                      },
-                    });
-                }}
-              >
-                <option value="after_task">Move break after the task</option>
-                <option value="at_time">
-                  Keep break time; move remaining work later
-                </option>
-              </select>
-            </label>
-            {preview.breaks
-              .filter(
-                (b) =>
-                  b.id ===
-                    (preview.edit?.kind === "break"
-                      ? preview.edit.entry.id
-                      : "") && !b.archived,
-              )
-              .map((entry) => (
-                <p key={entry.id}>
-                  {entry.title} ·{" "}
-                  {clock(entry.start, snapshot.state.meta.calendar.timezone)}–
-                  {clock(entry.end, snapshot.state.meta.calendar.timezone)} ·{" "}
-                  {duration((entry.end - entry.start) / 1000)}
-                  {entry.preferred_start !== entry.start && (
-                    <small>
-                      {" "}
-                      · requested{" "}
-                      {clock(
-                        entry.preferred_start,
-                        snapshot.state.meta.calendar.timezone,
-                      )}
-                      , moved after work
-                    </small>
-                  )}
-                </p>
-              ))}
-          </section>
-        )}
-        {preview.edit?.kind === "task_time" && (
-          <section className="break-review">
-            <p>
-              Requested end:{" "}
-              {clock(
-                preview.edit.block.end,
-                snapshot.state.meta.calendar.timezone,
-              )}
-            </p>
-            <p className="hint">
-              Result: {editedBlocks.length} planned{" "}
-              {editedBlocks.length === 1 ? "block" : "blocks"}.
-              {editedBlocks.length > 1 &&
-                (preview.edit.split
-                  ? " You chose to split this task."
-                  : " Separate parts keep explicit boundaries or gaps in available time.")}
-            </p>
-            {plannedEnd != null &&
-              plannedEnd > preview.edit.block.end + 1000 &&
-              !preview.edit.revise_estimate && (
-                <p className="hint">
-                  The unchanged remaining estimate still needs time beyond this
-                  end. To shorten the task itself, also change remaining effort
-                  below.
-                </p>
-              )}
-            <label className="checkbox">
-              <input
-                type="checkbox"
-                disabled={updating}
-                checked={preview.edit.revise_estimate}
-                onChange={(event) => {
-                  if (preview.edit?.kind === "task_time")
-                    void recheck({
-                      ...preview.edit,
-                      revise_estimate: event.target.checked,
-                    });
-                }}
-              />
-              Update remaining effort to match planned work
-            </label>
-            <p className="hint">
-              Checked by default when resizing. Leave unchecked to reserve
-              buffer without changing effort. Recorded work and the original
-              estimate stay unchanged.
-            </p>
-            <p className="hint">
-              Other tasks keep their reserved duration. Their forecasts can
-              change without adding more planned blocks.
-            </p>
-          </section>
-        )}
-        {preview.edit && (
-          <p className="hint">
-            Only the end of a started block can be adjusted. It cannot be before
-            now; dragging stops at the next minute. Apply before that end
-            passes, or review a new change.
-          </p>
-        )}
-        {preview.edit?.kind === "break" && (
-          <p className="hint">
-            Only already scheduled work is adjusted. Other unfinished and
-            unscheduled tasks are not added to this plan.
-          </p>
-        )}
-        {preview.task_changes.map((task) => (
-          <p className="hint" key={task.id}>
-            Remaining effort for {task.title}: {duration(task.estimate_seconds)}{" "}
-            after applying.
-          </p>
-        ))}
-        {preview.deadline_options.length > 0 && (
-          <fieldset className="deadline-review">
-            <legend>Extend agreed deadlines too?</legend>
-            <p className="hint">
-              Keep the current deadline by leaving it unchecked. Original
-              commitments remain in history.
-            </p>
-            {blocked.length > 0 && (
-              <p className="warning-text">
-                Auto-start would be skipped for{" "}
-                {blocked
-                  .map(
-                    (option) =>
-                      snapshot.state.tasks.find(
-                        (task) => task.id === option.task_id,
-                      )?.title,
+            </strong>
+            {!preview.edit.entry.archived && (
+              <>
+                {preview.breaks
+                  .filter(
+                    (entry) =>
+                      entry.id ===
+                        (preview.edit?.kind === "break"
+                          ? preview.edit.entry.id
+                          : "") && !entry.archived,
                   )
-                  .join(", ")}
-                : the scheduled start is at or after its auto-stop deadline.
-                Extend its due time below, or explicitly keep the deadline and
-                skip auto-start.
-              </p>
+                  .map((entry) => (
+                    <span className="review-break-time" key={entry.id}>
+                      {clock(entry.start, zone)}–{clock(entry.end, zone)} ·{" "}
+                      {duration((entry.end - entry.start) / 1000)}
+                      {entry.preferred_start !== entry.start && (
+                        <small>
+                          Moved from {clock(entry.preferred_start, zone)}
+                        </small>
+                      )}
+                    </span>
+                  ))}
+                <label>
+                  Overlap
+                  <select
+                    aria-label="Break overlap behavior"
+                    disabled={updating}
+                    value={preview.edit.entry.mode}
+                    onChange={(event) => {
+                      if (preview.edit?.kind === "break")
+                        void recheck({
+                          ...preview.edit,
+                          entry: {
+                            ...preview.edit.entry,
+                            mode: event.target.value,
+                          },
+                        });
+                    }}
+                  >
+                    <option value="after_task">Break after task</option>
+                    <option value="at_time">Task after break</option>
+                  </select>
+                </label>
+              </>
             )}
-            {preview.deadline_options.map((option) => (
-              <label className="checkbox" key={option.task_id}>
-                <input
-                  type="checkbox"
-                  checked={extend.includes(option.task_id)}
-                  onChange={(event) =>
-                    setExtend(
-                      event.target.checked
-                        ? [...extend, option.task_id]
-                        : extend.filter((id) => id !== option.task_id),
-                    )
-                  }
-                />
-                Extend{" "}
-                {
-                  snapshot.state.tasks.find(
-                    (task) => task.id === option.task_id,
-                  )?.title
-                }{" "}
-                to{" "}
-                {new Intl.DateTimeFormat("en", {
-                  timeZone: snapshot.state.meta.calendar.timezone,
-                  month: "short",
-                  day: "numeric",
-                  hour: "2-digit",
-                  minute: "2-digit",
-                  hourCycle: "h23",
-                }).format(option.after)}
-              </label>
-            ))}
-            {blocked.length > 0 && (
-              <label className="checkbox">
-                <input
-                  type="checkbox"
-                  checked={keepBlockedDeadlines}
-                  onChange={(event) =>
-                    setKeepBlockedDeadlines(event.target.checked)
-                  }
-                />
-                Keep current deadlines; skip these auto-starts
-              </label>
-            )}
-          </fieldset>
+          </section>
         )}
-        <table className="data-table">
-          <thead>
-            <tr>
-              <th>Task</th>
-              <th>Scheduled start</th>
-              <th>Remaining</th>
-              <th>Forecast finish</th>
-              <th>Due by</th>
-            </tr>
-          </thead>
-          <tbody>
-            {preview.forecasts.length === 0 && (
+        {editedTask &&
+          !changedForecasts.some(
+            (forecast) => forecast.task_id === editedTask.block.task_id,
+          ) &&
+          effortChoice}
+        {changedForecasts.length > 0 ? (
+          <table
+            className="data-table review-table"
+            aria-label="Schedule changes"
+          >
+            <thead>
               <tr>
-                <td colSpan={5}>
-                  No scheduled tasks are affected by this change.
-                </td>
+                <th>Task</th>
+                <th title="Estimated finish">Finish</th>
+                <th>Due</th>
               </tr>
-            )}
-            {preview.forecasts.map((f) => {
-              const task = snapshot.state.tasks.find((t) => t.id === f.task_id);
-              const blocks = preview.blocks.filter(
-                (b) => b.task_id === f.task_id,
-              );
-              const format = new Intl.DateTimeFormat("en", {
-                timeZone: snapshot.state.meta.calendar.timezone,
-                month: "short",
-                day: "numeric",
-                hour: "2-digit",
-                minute: "2-digit",
-                hourCycle: "h23",
-              });
-              return (
-                <tr key={f.task_id}>
-                  <td>{task?.title}</td>
-                  <td>
-                    {blocks.length
-                      ? format.format(Math.min(...blocks.map((b) => b.start)))
-                      : "Not scheduled"}
-                  </td>
-                  <td>{duration(f.remaining_seconds)}</td>
-                  <td>{f.finish ? format.format(f.finish) : "Needs review"}</td>
-                  <td>
-                    {task?.deadline ? format.format(task.deadline) : "Not set"}
-                    {f.late_seconds > 0 && (
-                      <p className="warning-text">
-                        {duration(f.late_seconds)} past agreement
-                      </p>
-                    )}
-                  </td>
+            </thead>
+            <tbody>
+              {changedForecasts.map((forecast) => {
+                const task = snapshot.state.tasks.find(
+                  (task) => task.id === forecast.task_id,
+                );
+                const option = preview.deadline_options.find(
+                  (option) => option.task_id === forecast.task_id,
+                );
+                const extending = extend.includes(forecast.task_id);
+                return (
+                  <tr key={forecast.task_id}>
+                    <td>
+                      {task?.title}
+                      {editedTask?.block.task_id === forecast.task_id &&
+                        effortChoice}
+                    </td>
+                    <td>
+                      {forecast.finish != null
+                        ? shortTime(forecast.finish)
+                        : "Needs review"}
+                      {!extending && forecast.late_seconds > 0 && (
+                        <small className="warning-text">
+                          {duration(forecast.late_seconds)} late
+                        </small>
+                      )}
+                    </td>
+                    <td>
+                      <span className={extending ? "review-old-due" : ""}>
+                        {task?.deadline != null
+                          ? shortTime(task.deadline)
+                          : "Not set"}
+                      </span>
+                      {option && (
+                        <label className="checkbox review-extend">
+                          <input
+                            type="checkbox"
+                            disabled={updating}
+                            checked={extending}
+                            aria-label={`Extend ${task?.title ?? "task"} to ${format.format(option.after)}`}
+                            onChange={(event) =>
+                              setExtend(
+                                event.target.checked
+                                  ? [...extend, option.task_id]
+                                  : extend.filter(
+                                      (id) => id !== option.task_id,
+                                    ),
+                              )
+                            }
+                          />
+                          Extend to {shortTime(option.after)}
+                        </label>
+                      )}
+                      {option?.blocks_auto_start && !extending && (
+                        <small className="warning-text">
+                          Auto-start blocked
+                        </small>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        ) : (
+          <p className="hint">No tasks affected.</p>
+        )}
+        {blocked.length > 0 && (
+          <label className="checkbox review-skip">
+            <input
+              type="checkbox"
+              checked={keepBlockedDeadlines}
+              aria-label="Keep current deadlines; skip these auto-starts"
+              onChange={(event) =>
+                setKeepBlockedDeadlines(event.target.checked)
+              }
+            />
+            Keep due dates; skip auto-start
+          </label>
+        )}
+        <details className="review-details">
+          <summary>Details</summary>
+          {editedTask && (
+            <>
+              <p>Requested end: {clock(editedTask.block.end, zone)}</p>
+              <p>
+                Result: {editedBlocks.length} planned{" "}
+                {editedBlocks.length === 1 ? "block" : "blocks"}.
+              </p>
+            </>
+          )}
+          {preview.task_changes.map((task) => (
+            <p key={task.id}>
+              Remaining effort for {task.title}:{" "}
+              {duration(task.estimate_seconds)}
+            </p>
+          ))}
+          {[...new Set(preview.warnings)]
+            .filter((warning) => !warning.startsWith("Auto-start for "))
+            .map((warning) => (
+              <p key={warning}>
+                {warning}
+                {warning.includes("more reserved time") &&
+                  ". Extra reservation is a buffer."}
+              </p>
+            ))}
+          <p className="hint">{preview.reason}</p>
+          {preview.forecasts.length > 0 && (
+            <table className="data-table" aria-label="Full schedule">
+              <thead>
+                <tr>
+                  <th>Task</th>
+                  <th>Start</th>
+                  <th>Effort left</th>
+                  <th>Finish</th>
                 </tr>
-              );
-            })}
-          </tbody>
-        </table>
-        <p className="hint">
-          <ArrowUpRight size={14} />
-          {preview.blocks.length} blocks · {preview.reason}. Check conflicts
-          before applying.
-        </p>
+              </thead>
+              <tbody>
+                {preview.forecasts.map((forecast) => {
+                  const task = snapshot.state.tasks.find(
+                    (task) => task.id === forecast.task_id,
+                  );
+                  const blocks = preview.blocks.filter(
+                    (block) => block.task_id === forecast.task_id,
+                  );
+                  return (
+                    <tr key={forecast.task_id}>
+                      <td>{task?.title}</td>
+                      <td>
+                        {blocks.length
+                          ? format.format(
+                              Math.min(...blocks.map((block) => block.start)),
+                            )
+                          : "Not scheduled"}
+                      </td>
+                      <td>{duration(forecast.remaining_seconds)}</td>
+                      <td>
+                        {forecast.finish != null
+                          ? format.format(forecast.finish)
+                          : "Needs review"}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          )}
+        </details>
       </Form>
     </Dialog>
   );

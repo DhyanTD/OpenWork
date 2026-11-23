@@ -69,12 +69,14 @@ export function Form({
   label = "Save",
   footer,
   disabled = false,
+  className,
 }: {
   children: ReactNode;
   submit: () => Promise<void>;
   label?: string;
   footer?: ReactNode;
   disabled?: boolean;
+  className?: string;
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -92,6 +94,7 @@ export function Form({
   }
   return (
     <form
+      className={className}
       onSubmit={(e) => {
         void save(e);
       }}
