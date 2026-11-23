@@ -124,6 +124,7 @@ fn resizing_a_new_ticket_keeps_untracked_earlier_reservations_out_of_new_tails()
             block: block.clone(),
             revise_estimate: false,
             split: false,
+            extend_hours: None,
         };
         let prior = store.state.clone();
         let preview = timeline::preview(&store.state, anchor, &edit).unwrap();
@@ -390,6 +391,7 @@ fn expanding_and_moving_a_fragment_replaces_its_old_continuation_instead_of_over
             block,
             revise_estimate: revise,
             split: false,
+            extend_hours: None,
         };
         let preview = timeline::preview(&store.state, at(10, 30), &edit).unwrap();
         assert!(preview.conflicts.is_empty(), "{:?}", preview.conflicts);
@@ -411,6 +413,7 @@ fn intentional_splits_pins_and_real_fixed_gaps_keep_their_boundaries() {
         block: original.clone(),
         revise_estimate: false,
         split: true,
+        extend_hours: None,
     };
     let preview = timeline::preview(&store.state, at(10, 30), &edit).unwrap();
     assert_eq!(preview.blocks.len(), 2);
@@ -479,6 +482,7 @@ fn a_deliberately_moved_continuation_keeps_its_separate_reservation() {
         block,
         revise_estimate: false,
         split: false,
+        extend_hours: None,
     };
     let preview = timeline::preview(&store.state, at(10, 30), &edit).unwrap();
     assert!(preview.conflicts.is_empty());
@@ -496,6 +500,7 @@ fn a_deliberately_moved_continuation_keeps_its_separate_reservation() {
             block,
             revise_estimate: false,
             split: false,
+            extend_hours: None,
         },
     )
     .unwrap();
@@ -528,5 +533,224 @@ fn short_confirmed_segments_credit_their_combined_elapsed_time_once() {
             .unwrap()
             .seconds,
         1
+    );
+}
+
+fn reserve_task(store: &mut Store, project_id: &str, title: &str, start: i64) -> String {
+    apply(
+        store,
+        Action::CreateTask {
+            project_id: project_id.into(),
+            title: title.into(),
+            estimate_seconds: 3600,
+            deadline: Some(start + 3_600_000),
+            priority: "normal".into(),
+            timer_mode: None,
+            auto_start: Some(false),
+            planned_start: Some(start),
+        },
+        at(10, 0),
+    );
+    store.state.tasks.last().unwrap().id.clone()
+}
+
+fn spans(blocks: &[Block], task_id: &str) -> Vec<(i64, i64)> {
+    blocks
+        .iter()
+        .filter(|b| b.task_id == task_id)
+        .map(|b| (b.start, b.end))
+        .collect()
+}
+
+#[test]
+fn inserting_a_task_splits_occupied_work_and_pushes_following_reservations() {
+    let (directory, mut store, first) = setup();
+    let second = reserve_task(&mut store, &first.project_id, "Next task", at(12, 0));
+    let moved = reserve_task(&mut store, &first.project_id, "Moved task", at(15, 0));
+    let original = store.state.meta.plan.last().unwrap().clone();
+    let edit = TimelineEdit::TaskTime {
+        block: Block {
+            start: at(11, 30),
+            end: at(12, 30),
+            ..original.clone()
+        },
+        original,
+        revise_estimate: false,
+        split: false,
+        extend_hours: None,
+    };
+    let before = store.state.clone();
+    let preview = timeline::preview(&store.state, at(10, 30), &edit).unwrap();
+    assert_eq!(store.state, before);
+    assert!(preview.conflicts.is_empty(), "{:?}", preview.conflicts);
+    assert_eq!(
+        spans(&preview.blocks, &first.id),
+        vec![(at(11, 0), at(11, 30)), (at(12, 30), at(13, 0))]
+    );
+    assert_eq!(
+        spans(&preview.blocks, &moved),
+        vec![(at(11, 30), at(12, 30))]
+    );
+    assert_eq!(
+        spans(&preview.blocks, &second),
+        vec![(at(13, 0), at(14, 0))]
+    );
+    apply(
+        &mut store,
+        Action::ApplyTimeline {
+            edit,
+            anchor: at(10, 30),
+            extend_deadlines: vec![],
+            reason: preview.reason,
+        },
+        at(10, 30),
+    );
+    assert_eq!(store.state.meta.plan, preview.blocks);
+    assert_eq!(store.state.segments, before.segments);
+    assert_eq!(
+        store.state.meta.baseline_blocks,
+        before.meta.baseline_blocks
+    );
+    for (previous, task) in before.tasks.iter().zip(&store.state.tasks) {
+        assert_eq!(task.estimate_seconds, previous.estimate_seconds);
+        assert_eq!(task.deadline, previous.deadline);
+        assert_eq!(task.original_deadline, previous.original_deadline);
+    }
+    drop(store);
+    let mut store = Store::open(directory.path()).unwrap();
+    assert_eq!(store.state.meta.plan, preview.blocks);
+    let audit_id = store.state.audit.last().unwrap().id.clone();
+    apply(&mut store, Action::UndoPlan { audit_id }, at(10, 30));
+    assert_eq!(store.state.meta.plan, before.meta.plan);
+    let original = store.state.meta.plan[0].clone();
+    let resized = timeline::preview(
+        &store.state,
+        at(10, 30),
+        &TimelineEdit::TaskTime {
+            block: Block {
+                end: at(12, 30),
+                ..original.clone()
+            },
+            original,
+            revise_estimate: true,
+            split: false,
+            extend_hours: None,
+        },
+    )
+    .unwrap();
+    assert!(resized.conflicts.is_empty(), "{:?}", resized.conflicts);
+    assert_eq!(
+        spans(&resized.blocks, &first.id),
+        vec![(at(11, 0), at(12, 30))]
+    );
+    assert_eq!(
+        spans(&resized.blocks, &second),
+        vec![(at(12, 30), at(13, 30))]
+    );
+    assert_eq!(resized.task_changes[0].estimate_seconds, 5400);
+}
+
+#[test]
+fn after_hours_edits_preserve_pins_and_offer_same_day_overtime_without_changing_hours() {
+    let (_directory, mut store, task) = setup();
+    let moved = reserve_task(&mut store, &task.project_id, "Moved after hours", at(15, 0));
+    let displaced = reserve_task(&mut store, &task.project_id, "Late work", at(17, 0));
+    let original = store
+        .state
+        .meta
+        .plan
+        .iter()
+        .find(|b| b.task_id == moved)
+        .unwrap()
+        .clone();
+    let change = |extend_hours| TimelineEdit::TaskTime {
+        original: original.clone(),
+        block: Block {
+            start: at(17, 30),
+            end: at(18, 30),
+            ..original.clone()
+        },
+        revise_estimate: false,
+        split: false,
+        extend_hours: Some(extend_hours),
+    };
+    let anchor = at(10, 30);
+    let normal = timeline::preview(&store.state, anchor, &change(false)).unwrap();
+    assert!(normal.offer_hours_extension);
+    assert!(normal.conflicts.is_empty(), "{:?}", normal.conflicts);
+    assert_eq!(
+        spans(&normal.blocks, &moved),
+        vec![(at(17, 30), at(18, 30))]
+    );
+    assert_eq!(
+        spans(&normal.blocks, &displaced),
+        vec![
+            (at(17, 0), at(17, 30)),
+            (at(9, 0) + 86_400_000, at(9, 30) + 86_400_000)
+        ]
+    );
+
+    let mut pinned = store.state.clone();
+    pinned
+        .meta
+        .plan
+        .iter_mut()
+        .find(|b| b.task_id == displaced)
+        .unwrap()
+        .pinned = true;
+    let conflict = timeline::preview(&pinned, anchor, &change(true)).unwrap();
+    assert!(conflict
+        .conflicts
+        .iter()
+        .any(|c| c == "Planned reservations overlap"));
+    assert_eq!(
+        spans(&conflict.blocks, &displaced),
+        vec![(at(17, 0), at(18, 0))]
+    );
+
+    apply(
+        &mut store,
+        Action::SaveEvent {
+            id: None,
+            title: "Late meeting".into(),
+            start: at(18, 40),
+            end: at(19, 0),
+            archived: false,
+            reason: "Protect a fixed meeting".into(),
+        },
+        anchor,
+    );
+    let overtime = timeline::preview(&store.state, anchor, &change(true)).unwrap();
+    assert!(overtime.conflicts.is_empty(), "{:?}", overtime.conflicts);
+    assert_eq!(
+        spans(&overtime.blocks, &displaced),
+        vec![
+            (at(17, 0), at(17, 30)),
+            (at(18, 30), at(18, 40)),
+            (at(19, 0), at(19, 20))
+        ]
+    );
+    let before = store.state.clone();
+    apply(
+        &mut store,
+        Action::ApplyTimeline {
+            edit: change(true),
+            anchor,
+            extend_deadlines: vec![],
+            reason: overtime.reason,
+        },
+        anchor,
+    );
+    assert_eq!(store.state.meta.plan, overtime.blocks);
+    assert_eq!(store.state.meta.calendar, before.meta.calendar);
+    assert_eq!(store.state.projects, before.projects);
+    assert_eq!(store.state.segments, before.segments);
+    let forecast = planner::current(&store.state, anchor, "After applying overtime").unwrap();
+    assert!(forecast.conflicts.is_empty(), "{:?}", forecast.conflicts);
+    // A later automatic reservation still uses ordinary project hours.
+    let future = reserve_task(&mut store, &task.project_id, "Regular hours", at(19, 30));
+    assert_eq!(
+        spans(&store.state.meta.plan, &future),
+        vec![(at(9, 0) + 86_400_000, at(10, 0) + 86_400_000)]
     );
 }

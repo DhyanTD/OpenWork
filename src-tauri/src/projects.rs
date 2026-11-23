@@ -214,16 +214,25 @@ pub fn preview(
             }
         }
     }
-    let mut result = planner::preview(&draft, at, &draft.meta.plan, reason)?;
-    // Project changes accept only this project's rebuilt reservations. Forecast
-    // capacity for unrelated backlog remains a forecast, never a new reservation.
-    result.blocks = draft
+    let blocks: Vec<_> = draft
         .meta
         .plan
         .iter()
         .filter(|b| b.end > at)
         .cloned()
         .collect();
+    if replan {
+        // An explicit rebuild checks retained reservations against the new hours.
+        draft.meta.plan.retain(|b| {
+            !draft
+                .tasks
+                .iter()
+                .any(|task| task.id == b.task_id && task.project_id == project.id)
+        });
+    }
+    let mut result = planner::preview(&draft, at, &blocks, reason)?;
+    // Keep this project's rebuilt reservations without accepting forecasts for unrelated work.
+    result.blocks = blocks;
     result.breaks = draft.breaks;
     if project.archived {
         result.warnings.push("Archiving stops this project's timer, cancels pending starts and releases future work. Tasks and recorded history are retained; restoring does not restart them.".into());

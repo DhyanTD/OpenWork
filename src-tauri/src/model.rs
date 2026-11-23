@@ -110,6 +110,9 @@ pub enum TimelineEdit {
         block: Block,
         revise_estimate: bool,
         split: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        extend_hours: Option<bool>,
     },
 }
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, TS)]
@@ -331,6 +334,8 @@ pub struct Preview {
     pub edit: Option<TimelineEdit>,
     pub task_changes: Vec<Task>,
     pub deadline_options: Vec<DeadlineOption>,
+    #[serde(default)]
+    pub offer_hours_extension: bool,
 }
 // Closed effective task work across all dates. Live elapsed time is displayed
 // separately from these totals so refreshes cannot count a session twice.

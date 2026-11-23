@@ -155,6 +155,7 @@ fn resize_matches_future_reserved_effort_including_legacy_buffer_and_preserves_h
         block: changed,
         revise_estimate: true,
         split: false,
+        extend_hours: None,
     };
     let preview = timeline::preview(&store.state, AT + 600000, &edit).unwrap();
     assert_eq!(preview.task_changes[0].estimate_seconds, 7200);
@@ -193,6 +194,7 @@ fn resize_matches_future_reserved_effort_including_legacy_buffer_and_preserves_h
         block: changed,
         revise_estimate: true,
         split: false,
+        extend_hours: None,
     };
     apply(
         &mut store,

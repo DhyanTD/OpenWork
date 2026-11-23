@@ -543,3 +543,8 @@ On 19 November 2026, Dhyan approved live session clocks and total time spent in 
 ## Approved follow-up: concise schedule review
 
 On 23 November 2026, Dhyan requested a schedule review that a busy person can scan. Remove repeated explanations, show affected tasks with finish and due times, place effort/deadline choices beside each task, and collapse the full timing breakdown under Details. Retain explicit deadline/auto-start decisions and visible conflicts. Disable applying a conflicting preview. Scheduling, actual work and audit history retain their existing rules.
+
+
+## Approved follow-up: move into occupied time
+
+Moving or resizing a reservation gives the edited span priority over movable work. Keep the earlier portion of displaced reservations and allocate the remainder after the overlap. Reflow preserves reserved effort and uses the same planner for review and Apply. Pins and fixed events remain protected. Allow explicit after-hours reservations, and offer extra time for displaced work on the dates of the edit. The option applies to this review only. Recurring project settings, original commitments and actual work remain intact.

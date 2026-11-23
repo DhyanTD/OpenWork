@@ -401,6 +401,7 @@ fn moving_earlier_but_after_deadline_offers_extension_and_tracks_only_new_work()
                 block: far,
                 revise_estimate: false,
                 split: false,
+                extend_hours: None,
             },
             anchor: at,
             extend_deadlines: vec![],
@@ -417,6 +418,7 @@ fn moving_earlier_but_after_deadline_offers_extension_and_tracks_only_new_work()
         block: earlier,
         revise_estimate: false,
         split: false,
+        extend_hours: None,
     };
     let before = store.state.clone();
     let review = timeline::preview(&store.state, at, &edit).unwrap();

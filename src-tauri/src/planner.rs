@@ -103,7 +103,7 @@ pub fn windows(calendar: &Calendar, from: i64, days: i64) -> AppResult<Vec<(i64,
 pub fn working_seconds(calendar: &Calendar, a: i64, b: i64) -> i64 {
     working_millis(calendar, a, b) / 1000
 }
-fn working_millis(calendar: &Calendar, a: i64, b: i64) -> i64 {
+pub(crate) fn working_millis(calendar: &Calendar, a: i64, b: i64) -> i64 {
     if a == b {
         return 0;
     }
@@ -456,13 +456,24 @@ fn schedule(
             .find(|t| t.id == block.task_id)
             .unwrap()
             .project_id;
-        if working_millis(
-            &crate::projects::calendar(state, project_id),
-            block.start,
-            block.end,
-        ) < block.end - block.start
-        {
-            conflicts.push("A reservation falls outside its project's working hours".into());
+        let calendar = crate::projects::calendar(state, project_id);
+        if working_millis(&calendar, block.start, block.end) < block.end - block.start {
+            // Exact after-hours reservations remain valid in later previews.
+            let accepted: Vec<_> = state
+                .meta
+                .plan
+                .iter()
+                .filter(|b| {
+                    b.task_id == block.task_id && b.start < block.end && b.end > block.start
+                })
+                .map(|b| (b.start, b.end))
+                .collect();
+            if subtract(vec![(block.start, block.end)], &accepted)
+                .into_iter()
+                .any(|(start, end)| working_millis(&calendar, start, end) < end - start)
+            {
+                conflicts.push("A reservation falls outside its project's working hours".into());
+            }
         }
         let ranges = if block.pinned {
             if break_ranges
@@ -731,6 +742,7 @@ fn schedule(
         edit: None,
         task_changes: vec![],
         deadline_options,
+        offer_hours_extension: false,
     })
 }
 

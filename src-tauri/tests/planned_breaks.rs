@@ -216,6 +216,7 @@ fn task_duration_edits_adjust_reserved_work_without_accepting_other_backlog() {
         block: changed,
         revise_estimate: true,
         split: false,
+        extend_hours: None,
     };
     let preview = timeline::preview(&store.state, at(10, 0), &edit).unwrap();
     assert_eq!(store.state, before);
@@ -402,6 +403,7 @@ fn ongoing_task_end_respects_live_time_in_preview_and_apply_without_rewriting_ac
                 block,
                 revise_estimate: false,
                 split: false,
+                extend_hours: None,
             }
         )
         .is_err());
@@ -414,6 +416,7 @@ fn ongoing_task_end_respects_live_time_in_preview_and_apply_without_rewriting_ac
             block,
             revise_estimate: false,
             split: false,
+            extend_hours: None,
         };
         assert!(timeline::preview(&store.state, at(11, 10), &edit).is_ok());
         if end == at(11, 15) {
@@ -509,6 +512,7 @@ fn resize_can_change_reservation_only_or_revise_remaining_effort_without_double_
             block,
             revise_estimate: revise,
             split: false,
+            extend_hours: None,
         };
         let preview = timeline::preview(&store.state, at(11, 10), &edit).unwrap();
         assert!(preview.conflicts.is_empty());
