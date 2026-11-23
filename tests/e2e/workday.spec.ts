@@ -292,11 +292,30 @@ test("a workday keeps plans, interruptions, actual records and reports separate"
     await page
       .getByRole("button", { name: "Review schedule", exact: true })
       .click();
-    await expect(page.getByRole("dialog")).toContainText(
-      "Your original commitments stay visible",
-    );
+    await expect(
+      page
+        .getByRole("dialog")
+        .getByRole("heading", { name: "Review changes", exact: true }),
+    ).toBeVisible();
+    const reviewDate = await page
+      .getByLabel("Timeline date", { exact: true })
+      .inputValue();
+    const commitments = async () => {
+      const reply: Reply = await (
+        await page.request.post("/__openwork", {
+          data: { kind: "snapshot", date: reviewDate } satisfies Request,
+        })
+      ).json();
+      return reply.snapshot!.state.tasks.map((task) => ({
+        id: task.id,
+        original: task.original_deadline,
+        agreed: task.deadline,
+      }));
+    };
+    const beforeCommitments = await commitments();
     await applyReviewedSchedule(page);
     await expect(page.getByRole("dialog")).toHaveCount(0);
+    expect(await commitments()).toEqual(beforeCommitments);
     // Follow the reservation when the current time pushes it into another day.
     const response = await page.request.post("/__openwork", {
       data: {
@@ -808,8 +827,10 @@ test("break chips and task duration changes are reviewed before saving", async (
   await page
     .getByRole("button", { name: "Preview break", exact: true })
     .click();
-  await expect(page.locator(".break-review")).toContainText("12:00–12:30");
-  await expect(page.locator(".deadline-review")).toHaveCount(0);
+  await expect(page.locator(".review-break")).toContainText("12:00–12:30");
+  await expect(
+    page.getByRole("dialog").getByRole("checkbox", { name: /^Extend / }),
+  ).toHaveCount(0);
   await page.getByRole("button", { name: "Close dialog", exact: true }).click();
   expect((await get()).state.breaks).toEqual(before.state.breaks);
   await coffee.click();
@@ -836,7 +857,7 @@ test("break chips and task duration changes are reviewed before saving", async (
     .click();
   const extend = page.getByRole("checkbox", { name: /Extend Continuous work/ });
   await expect(extend).not.toBeChecked();
-  await expect(page.locator(".break-review")).toContainText("11:30–12:00");
+  await expect(page.locator(".review-break")).toContainText("11:30–12:00");
   await applyReviewedSchedule(page);
   let state = await get();
   expect(state.state.tasks.find((t) => t.id === task.id)!.deadline).toBe(
@@ -942,7 +963,7 @@ test("break chips and task duration changes are reviewed before saving", async (
     { steps: 5 },
   );
   await page.mouse.up();
-  await expect(page.locator(".break-review")).toContainText("1h 10m");
+  await expect(page.locator(".review-break")).toContainText("1h 10m");
   await applyReviewedSchedule(page);
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(lunch).toHaveAttribute("title", /13:00–14:10/);
@@ -957,7 +978,7 @@ test("break chips and task duration changes are reviewed before saving", async (
     { steps: 5 },
   );
   await page.mouse.up();
-  await expect(page.locator(".break-review")).toContainText("13:30–14:40");
+  await expect(page.locator(".review-break")).toContainText("13:30–14:40");
   await applyReviewedSchedule(page);
   await page.screenshot({ path: testInfo.outputPath("open-work-breaks.png") });
   await page.setViewportSize({ width: 1000, height: 700 });
@@ -2668,7 +2689,7 @@ test("repeated expansion and rescheduling keep continuous work in one card and p
     .getByRole("button", { name: "Review change", exact: true })
     .click();
   await expect(page.getByRole("dialog")).toContainText(
-    "You chose to split this task.",
+    "Result: 2 planned blocks.",
   );
   await apply();
   await expect(secondCards).toHaveCount(2);
@@ -3889,11 +3910,13 @@ test("extending a lone lunch break never schedules unrelated unfinished tasks", 
     await page.mouse.up();
     await expect(page.getByRole("dialog")).toBeVisible();
     await expect(planned).toHaveCount(0);
-    await expect(page.locator(".break-review")).toContainText("1h 30m");
-    await expect(page.locator(".break-review")).toContainText(
+    await expect(page.locator(".review-break")).toContainText("1h 30m");
+    await expect(page.locator(".review-break")).toContainText(
       `${clock(start, "UTC")}–${clock(start + 5_400_000, "UTC")}`,
     );
-    await expect(page.locator(".deadline-review")).toHaveCount(0);
+    await expect(
+      page.getByRole("dialog").getByRole("checkbox", { name: /^Extend / }),
+    ).toHaveCount(0);
     await expect(
       page
         .getByRole("dialog")
@@ -3928,7 +3951,9 @@ test("extending a lone lunch break never schedules unrelated unfinished tasks", 
   await lunch.dblclick();
   await page.getByRole("button", { name: "Remove break", exact: true }).click();
   await expect(planned).toHaveCount(0);
-  await expect(page.locator(".deadline-review")).toHaveCount(0);
+  await expect(
+    page.getByRole("dialog").getByRole("checkbox", { name: /^Extend / }),
+  ).toHaveCount(0);
   await applyReviewedSchedule(page);
   await expect(lunch).toHaveCount(0);
   const after = await get();
@@ -3984,7 +4009,8 @@ test("extending a lone lunch break never schedules unrelated unfinished tasks", 
   await expect(
     page
       .getByRole("dialog")
-      .getByText("Leave backlog unscheduled", { exact: true }),
+      .getByRole("table", { name: "Schedule changes", exact: true })
+      .getByRole("cell", { name: "Leave backlog unscheduled", exact: true }),
   ).toBeVisible();
   await page.getByRole("button", { name: "Close dialog", exact: true }).click();
   expect((await get()).state.meta.plan).toEqual(adjusted.state.meta.plan);
@@ -5120,7 +5146,7 @@ test("schedule review stays concise while keeping conflicts and deadline choices
     85,
   );
   expect((await dialog.boundingBox())!.height).toBeLessThan(530);
-  await page.screenshot({
+  await dialog.screenshot({
     path: testInfo.outputPath("open-work-review-simple.png"),
   });
   await page.setViewportSize({ width: 1000, height: 700 });
