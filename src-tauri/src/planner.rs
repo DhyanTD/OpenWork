@@ -359,7 +359,7 @@ pub(crate) fn scope_deadlines(before: &Preview, result: &mut Preview, target: Op
     });
 }
 
-fn schedule(
+pub(crate) fn schedule(
     state: &Workspace,
     anchor: i64,
     placements: &[Block],
@@ -743,6 +743,7 @@ fn schedule(
         task_changes: vec![],
         deadline_options,
         offer_hours_extension: false,
+        forecast_changes: None,
     })
 }
 

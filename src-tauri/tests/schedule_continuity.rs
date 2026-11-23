@@ -655,6 +655,13 @@ fn after_hours_edits_preserve_pins_and_offer_same_day_overtime_without_changing_
     let (_directory, mut store, task) = setup();
     let moved = reserve_task(&mut store, &task.project_id, "Moved after hours", at(15, 0));
     let displaced = reserve_task(&mut store, &task.project_id, "Late work", at(17, 0));
+    let tomorrow = 86_400_000;
+    let booking = reserve_task(
+        &mut store,
+        &task.project_id,
+        "Tomorrow booking",
+        at(9, 0) + tomorrow,
+    );
     let original = store
         .state
         .meta
@@ -686,8 +693,12 @@ fn after_hours_edits_preserve_pins_and_offer_same_day_overtime_without_changing_
         spans(&normal.blocks, &displaced),
         vec![
             (at(17, 0), at(17, 30)),
-            (at(9, 0) + 86_400_000, at(9, 30) + 86_400_000)
+            (at(10, 0) + tomorrow, at(10, 30) + tomorrow)
         ]
+    );
+    assert_eq!(
+        spans(&normal.blocks, &booking),
+        vec![(at(9, 0) + tomorrow, at(10, 0) + tomorrow)]
     );
 
     let mut pinned = store.state.clone();
@@ -751,6 +762,118 @@ fn after_hours_edits_preserve_pins_and_offer_same_day_overtime_without_changing_
     let future = reserve_task(&mut store, &task.project_id, "Regular hours", at(19, 30));
     assert_eq!(
         spans(&store.state.meta.plan, &future),
-        vec![(at(9, 0) + 86_400_000, at(10, 0) + 86_400_000)]
+        vec![(at(10, 0) + tomorrow, at(11, 0) + tomorrow)]
+    );
+}
+
+#[test]
+fn timeline_reports_only_forecast_changes_caused_by_the_edit() {
+    let (_directory, mut store, first) = setup();
+    let moved = reserve_task(&mut store, &first.project_id, "Edited task", at(15, 0));
+    let tomorrow = 86_400_000;
+    let booking = reserve_task(
+        &mut store,
+        &first.project_id,
+        "Next morning",
+        at(10, 30) + tomorrow,
+    );
+    let task = store
+        .state
+        .tasks
+        .iter_mut()
+        .find(|t| t.id == booking)
+        .unwrap();
+    task.estimate_seconds = 5400;
+    task.planned_start = Some(at(10, 0));
+    let unchanged = task.clone();
+    store.state.meta.plan.push(Block {
+        id: id(),
+        task_id: booking.clone(),
+        start: at(10, 0),
+        end: at(10, 30),
+        manual: true,
+        pinned: false,
+    });
+    store.state.tasks.push(Task {
+        id: id(),
+        title: "Unscheduled work".into(),
+        estimate_seconds: 86_400,
+        planned_start: None,
+        order: -1,
+        ..first
+    });
+    let original = store
+        .state
+        .meta
+        .plan
+        .iter()
+        .find(|b| b.task_id == moved)
+        .unwrap()
+        .clone();
+    let change = |start| TimelineEdit::TaskTime {
+        original: original.clone(),
+        block: Block {
+            start,
+            end: start + 3_600_000,
+            ..original.clone()
+        },
+        revise_estimate: false,
+        split: false,
+        extend_hours: None,
+    };
+    let forecast_finish = |preview: &Preview| {
+        preview
+            .forecasts
+            .iter()
+            .find(|f| f.task_id == booking)
+            .unwrap()
+            .finish
+            .unwrap()
+    };
+    let anchor = at(13, 0);
+    let global = planner::current(&store.state, anchor, "Workspace forecast").unwrap();
+    for start in [at(19, 30), at(9, 29) + tomorrow] {
+        let preview = timeline::preview(&store.state, anchor, &change(start)).unwrap();
+        assert!(preview.conflicts.is_empty(), "{:?}", preview.conflicts);
+        assert_eq!(
+            spans(&preview.blocks, &booking),
+            vec![(at(10, 30) + tomorrow, at(11, 30) + tomorrow)]
+        );
+        assert_eq!(forecast_finish(&preview), at(12, 0) + tomorrow);
+        assert!(forecast_finish(&global) > forecast_finish(&preview));
+        assert!(!preview.forecast_changes.unwrap().contains(&booking));
+        assert!(!preview
+            .deadline_options
+            .iter()
+            .any(|option| option.task_id == booking));
+    }
+    let later = timeline::preview(&store.state, anchor, &change(at(11, 30) + tomorrow)).unwrap();
+    assert_eq!(
+        spans(&later.blocks, &booking),
+        vec![(at(10, 30) + tomorrow, at(11, 30) + tomorrow)]
+    );
+    assert_eq!(forecast_finish(&later), at(13, 0) + tomorrow);
+    assert!(later.forecast_changes.unwrap().contains(&booking));
+    assert!(later
+        .deadline_options
+        .iter()
+        .any(|option| option.task_id == booking));
+    apply(
+        &mut store,
+        Action::ApplyTimeline {
+            edit: change(at(9, 29) + tomorrow),
+            anchor,
+            extend_deadlines: vec![],
+            reason: "Use the free time before the next booking".into(),
+        },
+        anchor,
+    );
+    assert_eq!(
+        store.state.tasks.iter().find(|t| t.id == booking),
+        Some(&unchanged)
+    );
+    assert_eq!(
+        spans(&store.state.meta.plan, &booking),
+        vec![(at(10, 30) + tomorrow, at(11, 30) + tomorrow)]
     );
 }

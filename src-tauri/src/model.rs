@@ -336,6 +336,8 @@ pub struct Preview {
     pub deadline_options: Vec<DeadlineOption>,
     #[serde(default)]
     pub offer_hours_extension: bool,
+    #[serde(default)]
+    pub forecast_changes: Option<Vec<String>>,
 }
 // Closed effective task work across all dates. Live elapsed time is displayed
 // separately from these totals so refreshes cannot count a session twice.

@@ -72,9 +72,10 @@ fn reflow(
         .map(|t| (t.id.as_str(), t))
         .collect();
     placements.retain(|block| tasks.contains_key(block.task_id.as_str()));
+    // Spillover uses free time around the reservations on later dates.
     let mut occupied: Vec<_> = placements
         .iter()
-        .filter(|block| block.pinned)
+        .filter(|block| block.pinned || block.start >= day_end)
         .map(|block| (block.start, block.end))
         .chain(
             state
@@ -378,15 +379,27 @@ pub fn preview(state: &Workspace, at: i64, edit: &TimelineEdit) -> AppResult<Pre
     result.task_changes = task_changes;
     result.conflicts.extend(reflow_conflicts);
     result.offer_hours_extension = offer_hours_extension;
-    if !result.deadline_options.is_empty() {
-        let before = planner::preview_reservations(
-            &scoped,
-            at,
-            &state.meta.plan,
-            "Before timeline change",
-            &capacity,
-        )?;
-        planner::scope_deadlines(&before, &mut result, target);
-    }
+    // Compare at the same instant and with the same task scope as the edit.
+    let before = planner::schedule(
+        &scoped,
+        at,
+        &state.meta.plan,
+        "Before timeline change",
+        None,
+    )?;
+    let finishes: HashMap<_, _> = before
+        .forecasts
+        .iter()
+        .map(|forecast| (forecast.task_id.as_str(), forecast.finish))
+        .collect();
+    result.forecast_changes = Some(
+        result
+            .forecasts
+            .iter()
+            .filter(|forecast| finishes.get(forecast.task_id.as_str()) != Some(&forecast.finish))
+            .map(|forecast| forecast.task_id.clone())
+            .collect(),
+    );
+    planner::scope_deadlines(&before, &mut result, target);
     Ok(result)
 }

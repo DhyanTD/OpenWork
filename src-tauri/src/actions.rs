@@ -314,7 +314,7 @@ fn label(action: &Action) -> (String, String) {
     };
     (kind, reason)
 }
-fn update_work_dates(state: &mut Workspace, proposed: &[Block], at: i64) {
+fn update_work_dates(state: &mut Workspace, proposed: &[Block], anchor: i64, at: i64) {
     let running = active(state).and_then(|s| s.activity.task_id.clone());
     for task in state.tasks.iter_mut().filter(|t| t.plannable()) {
         let previous: Vec<_> = state
@@ -324,7 +324,13 @@ fn update_work_dates(state: &mut Workspace, proposed: &[Block], at: i64) {
             .filter(|b| b.task_id == task.id)
             .collect();
         let next: Vec<_> = proposed.iter().filter(|b| b.task_id == task.id).collect();
-        if previous == next {
+        if previous == next
+            || (!next.is_empty()
+                && previous
+                    .into_iter()
+                    .filter(|b| b.end > anchor)
+                    .eq(next.iter().copied()))
+        {
             continue;
         }
         if let Some(start) = next.iter().filter(|b| b.end > at).map(|b| b.start).min() {
@@ -1098,7 +1104,7 @@ pub fn apply(state: &mut Workspace, action: Action, at: i64) -> AppResult<Option
                 &proposed,
                 selected_deadlines.as_deref().unwrap_or(&[]),
             )?;
-            update_work_dates(state, &proposed.blocks, at);
+            update_work_dates(state, &proposed.blocks, anchor, at);
             state.meta.plan = proposed.blocks;
             state.breaks = proposed.breaks;
             if state.meta.baseline.is_empty() {
@@ -1129,7 +1135,7 @@ pub fn apply(state: &mut Workspace, action: Action, at: i64) -> AppResult<Option
                 }
             }
             extend_deadlines(state, &proposed, &selected_deadlines)?;
-            update_work_dates(state, &proposed.blocks, at);
+            update_work_dates(state, &proposed.blocks, anchor, at);
             state.meta.plan = proposed.blocks;
             state.breaks = proposed.breaks;
             if state.meta.baseline.is_empty() {
