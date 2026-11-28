@@ -1080,6 +1080,26 @@ textarea {
 .actual-block.recording {
   box-shadow: inset 0 0 0 1px var(--green);
 }
+.actual-block.scheduled-stop {
+  isolation: isolate;
+  outline: 1px solid var(--green);
+  outline-offset: -1px;
+}
+.actual-remaining {
+  position: absolute;
+  inset-inline: 0;
+  bottom: 0;
+  z-index: -1;
+  pointer-events: none;
+  border-top: 1px dashed var(--green);
+  background:
+    repeating-linear-gradient(
+      135deg,
+      transparent 0 7px,
+      color-mix(in srgb, var(--green) 12%, transparent) 7px 9px
+    ),
+    color-mix(in srgb, var(--green-bg) 45%, var(--surface));
+}
 .actual-block.paused-record {
   border-left-color: var(--orange);
   outline: 1px dashed var(--orange);
@@ -2300,6 +2320,7 @@ kbd {
   min-width: 0;
 }
 .plan-block.condensed-interval,
+.actual-block.condensed-interval,
 .break-chip.condensed-interval {
   padding: 0 24px 0 4px;
   justify-content: center;
@@ -2317,12 +2338,14 @@ kbd {
   display: none;
 }
 .plan-block.condensed-interval .block-time,
+.actual-block.condensed-interval .block-time,
 .condensed-interval small {
   font-size: 9px;
   line-height: 10px;
   white-space: nowrap;
 }
 .plan-block.condensed-interval .resize-handle,
+.actual-block.condensed-interval .resize-handle,
 .break-chip.condensed-interval .resize-handle {
   left: auto;
   right: 1px;
@@ -2344,6 +2367,7 @@ kbd {
   width: 20px;
 }
 .plan-block.interval-callout,
+.actual-block.interval-callout,
 .break-chip.interval-callout {
   padding: 0;
   border: 0;
@@ -2354,6 +2378,14 @@ kbd {
   outline: none;
   --rail-color: var(--accent);
   --rail-bg: var(--accent-bg);
+}
+.actual-block.interval-callout {
+  --rail-color: var(--green);
+  --rail-bg: var(--green-bg);
+}
+.actual-block.interval-callout .actual-remaining {
+  width: 7px;
+  z-index: 0;
 }
 .break-chip.interval-callout {
   --rail-color: var(--orange);
@@ -2397,6 +2429,7 @@ kbd {
   border-color: var(--rail-color);
 }
 .plan-block.interval-callout .resize-handle,
+.actual-block.interval-callout .resize-handle,
 .break-chip.interval-callout .resize-handle {
   bottom: -5px;
 }

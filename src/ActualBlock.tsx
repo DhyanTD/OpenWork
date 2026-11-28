@@ -9,6 +9,7 @@ import type { Block, Segment, Snapshot } from "./contracts";
 import { clock, duration } from "./api";
 import { recordedRange, resizeEnd, type TimeRange } from "./timeline-gestures";
 import { timerDisplay } from "./timer-display";
+import { intervalGeometry } from "./timeline-layout";
 
 export type CorrectTime = (
   segment: Segment,
@@ -26,6 +27,7 @@ export function ActualBlock({
   scale,
   compact,
   plan,
+  previewStop,
   inspect,
   correct,
   editPlan,
@@ -43,6 +45,7 @@ export function ActualBlock({
   scale: number;
   compact: boolean;
   plan?: Block;
+  previewStop: number | null;
   inspect: () => void;
   correct: CorrectTime;
   editPlan: (block: Block) => void;
@@ -103,21 +106,22 @@ export function ActualBlock({
       else schedule?.();
     } else correct(segment, original, snapshot.state.meta.version);
   };
-  const shown = !live && ghost ? ghost : original;
-  const shownTop =
-    !live && ghost
-      ? Math.max(0, ((shown.start - snapshot.view_start) / 3_600_000) * scale)
-      : top;
-  const shownHeight =
-    !live && ghost
-      ? Math.max(
-          compact ? 24 : 40,
-          ((Math.min(shown.end, snapshot.view_end) -
-            Math.max(shown.start, snapshot.view_start)) /
-            3_600_000) *
-            scale,
-        )
+  const correction = !live && ghost;
+  const shown = correction || original;
+  const stop = display.running ? (previewStop ?? display.cutoff) : null;
+  const timed = stop !== null && stop > display.end;
+  const { view_start: from, view_end: to } = snapshot;
+  const elapsed = intervalGeometry(shown.start, shown.end, from, to, scale);
+  const shownTop = correction ? elapsed.top : top;
+  const shownHeight = timed
+    ? intervalGeometry(shown.start, stop, from, to, scale).height
+    : correction
+      ? Math.max(compact ? 24 : 40, elapsed.height)
       : height;
+  const stopLabel =
+    stop === null
+      ? ""
+      : `${stop === display.cutoff ? "stops" : "preview"} ${clock(stop, zone)}`;
   const width = {
     left: `calc(${(column / columns) * 100}% + 3px)`,
     right: `calc(${((columns - column - 1) / columns) * 100}% + 3px)`,
@@ -127,8 +131,8 @@ export function ActualBlock({
       <div
         role="button"
         tabIndex={0}
-        className={`actual-block ${segment.activity.category} ${display.running ? "recording" : live ? "paused-record" : "editable-record"} ${shownHeight < 55 ? "short-record" : ""} ${ghost && !live ? "dragging" : ""}`}
-        aria-label={`${segment.activity.title}, actual ${segment.activity.category}, ${clock(segment.start, segment.timezone)} to ${clock(display.end, segment.timezone)}, ${live ? display.label : segment.status}`}
+        className={`actual-block ${segment.activity.category} ${display.running ? "recording" : live ? "paused-record" : "editable-record"} ${shownHeight < 55 ? "short-record" : ""} ${ghost && !live ? "dragging" : ""} ${timed ? `scheduled-stop ${shownHeight < 40 ? "condensed-interval" : ""} ${shownHeight < 18 ? "interval-callout" : ""}` : ""}`}
+        aria-label={`${segment.activity.title}, actual ${segment.activity.category}, ${clock(segment.start, segment.timezone)} to ${clock(display.end, segment.timezone)}, ${live ? display.label : segment.status}${stopLabel ? `, ${stopLabel}` : ""}`}
         title={`Actual: ${segment.activity.title} · ${segment.activity.category} · ${segment.status} · ${clock(shown.start, zone)}–${clock(shown.end, zone)}${display.gap ? ` · ${display.label}; time after this boundary is unconfirmed` : live ? " · handle adjusts planned end" : " · drag to correct; Shift and arrows resize"}`}
         style={{ top: shownTop, height: shownHeight, ...width }}
         onPointerDown={(event) => begin(event, "move")}
@@ -195,44 +199,51 @@ export function ActualBlock({
           );
         }}
       >
-        {shownHeight >= 55 && (
-          <span className="block-project">
-            {display.running ? "Recording now" : display.label} ·{" "}
-            {segment.activity.category}
-            {segment.status !== "confirmed" && ` · ${segment.status}`}
-          </span>
+        {timed && shownHeight > elapsed.height && (
+          <span
+            className="actual-remaining"
+            style={{ top: elapsed.height }}
+            aria-hidden="true"
+          />
         )}
-        <strong className="block-title">
-          {display.running ? (
-            <CircleDot size={12} />
-          ) : live ? (
-            <PauseCircle size={12} />
-          ) : (
-            <CheckCircle2 size={12} />
+        <div className="interval-details">
+          {shownHeight >= 55 && (
+            <span className="block-project">
+              {display.running ? "Recording now" : display.label} ·{" "}
+              {segment.activity.category}
+              {segment.status !== "confirmed" && ` · ${segment.status}`}
+            </span>
           )}
-          <span>{segment.activity.title}</span>
-          {live && (
-            <em
-              className="recording-label"
-              title={
-                display.cutoff != null
-                  ? `Timer stops at ${clock(display.cutoff, zone)}`
-                  : undefined
-              }
-            >
-              {display.label}
-              {display.running && display.cutoff != null && !compact
-                ? ` · stops ${clock(display.cutoff, zone)}`
-                : ""}
-            </em>
+          <strong className="block-title">
+            {display.running ? (
+              <CircleDot size={12} />
+            ) : live ? (
+              <PauseCircle size={12} />
+            ) : (
+              <CheckCircle2 size={12} />
+            )}
+            <span>{segment.activity.title}</span>
+            {live && (
+              <em
+                className="recording-label"
+                title={
+                  display.cutoff != null
+                    ? `Timer stops at ${clock(display.cutoff, zone)}`
+                    : undefined
+                }
+              >
+                {display.label}
+                {stopLabel && !compact ? ` · ${stopLabel}` : ""}
+              </em>
+            )}
+          </strong>
+          {!compact && (
+            <span className="block-time">
+              {clock(shown.start, zone)}–{clock(shown.end, zone)} ·{" "}
+              {duration((shown.end - shown.start) / 1000)}
+            </span>
           )}
-        </strong>
-        {!compact && (
-          <span className="block-time">
-            {clock(shown.start, zone)}–{clock(shown.end, zone)} ·{" "}
-            {duration((shown.end - shown.start) / 1000)}
-          </span>
-        )}
+        </div>
         <button
           className="resize-handle"
           aria-label={

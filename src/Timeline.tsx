@@ -525,9 +525,23 @@ export default function Timeline({
               );
               const now = Math.max(snapshot.now, Date.now());
               const plan =
-                related.find((b) => b.start <= now && b.end > now) ??
-                related.find((b) => b.start > now) ??
-                related.at(-1);
+                segment.end === null && item?.timer_mode === "planned"
+                  ? related.at(-1)
+                  : (related.find((b) => b.start <= now && b.end > now) ??
+                    related.find((b) => b.start > now) ??
+                    related.at(-1));
+              const previewStop =
+                segment.end === null &&
+                item?.timer_mode === "planned" &&
+                (proposal || actualDraft || ghost)
+                  ? plannedBlocks.reduce<number | null>((stop, block) => {
+                      if (block.task_id !== item.id) return stop;
+                      const delta =
+                        !proposal && ghost?.id === block.id ? ghost.delta : 0;
+                      const end = block.end + delta;
+                      return Math.max(stop ?? end, end);
+                    }, null)
+                  : null;
               return (
                 <ActualBlock
                   key={segment.id}
@@ -536,6 +550,7 @@ export default function Timeline({
                   scale={scale}
                   compact={compact}
                   plan={plan}
+                  previewStop={previewStop}
                   previewPlan={setActualDraft}
                   correct={correct}
                   inspect={() => {

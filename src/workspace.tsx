@@ -1213,7 +1213,7 @@ export function TaskInspector({
         {task.timer_mode === "planned" && (
           <p className="hint">
             Auto-stop follows Planned finish. Due by is a separate commitment.
-            Actual shows only recorded work.
+            Hatching shows time left on the timer.
           </p>
         )}
         {task.timer_mode === "deadline" && (
