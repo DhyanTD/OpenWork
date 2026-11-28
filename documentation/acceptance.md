@@ -413,3 +413,10 @@ An edited reservation takes priority over movable work. Keep any portion that fi
 A read-only check of the reported plan found the 10:30 reservation in place. The review had compared a forecast for reserved tasks with the workspace-wide forecast, which also scheduled unscheduled effort. Timeline review now compares forecasts at the same instant using the same set of tasks. The summary lists genuine changes. Forecast-only effects are labelled in the summary. Spillover into later dates uses gaps around accepted bookings. Expired pieces are ignored when comparing surviving reservations for scheduled dates and pending timers.
 
 The browser regression reproduced the spurious next-day row before the fix. It checks the row is absent from the summary after the fix and that Apply preserves the exact reservation and task data in a private workspace. Engine tests cover a block ending at 10:29 before a 10:30 booking, spillover around a morning booking, and a real change to forecast finish with the original booking still in place. `pnpm verify` and all 23 browser workflows passed.
+
+
+## Live cards reach the scheduled stop
+
+A running timer with a scheduled stop draws its Actual card from the recorded start to the stop on the same time axis as Planned. The solid fill and elapsed label follow recorded work. Hatching marks time until the stop. For planned-finish timers the hatched span follows the resize preview, and cancelling restores the accepted stop. The renderer uses the existing timer and recording rules.
+
+The browser regression reproduced the shorter green card before the fix. It checks matching Day and Week heights, a five-minute elapsed boundary, preview and cancellation, and the recorded card after an early stop. Gap-review coverage verifies a frozen card. The checks use private fixture data. `pnpm verify`, the final production build and all 23 browser workflows passed (4.1m).

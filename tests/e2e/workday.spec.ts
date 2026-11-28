@@ -2884,6 +2884,71 @@ test("a live task visibly grows from its planned finish through drag review appl
   await page.screenshot({
     path: testInfo.outputPath("open-work-visible-resize-applied.png"),
   });
+
+  const running = (await get()).state.tasks.find((t) => t.id === task.id)!;
+  await execute({
+    kind: "edit_task",
+    id: running.id,
+    title: running.title,
+    status: running.status,
+    deadline: running.deadline,
+    timer_mode: "planned",
+    estimate_seconds: running.estimate_seconds,
+    low_seconds: running.low_seconds,
+    high_seconds: running.high_seconds,
+    reason: "Use planned stop for live card sizing",
+  });
+  const timed = await get();
+  // Advance the display only. The backend still owns recorded time.
+  await page.clock.setFixedTime(new Date(timed.active!.start + 300_000));
+  await page.reload();
+  await page.getByLabel("Timeline date", { exact: true }).fill(date);
+  const matchingCards = async () => {
+    await expect(actual).toBeVisible();
+    const [blue, green] = await Promise.all([
+      planned.boundingBox(),
+      actual.boundingBox(),
+    ]);
+    expect(green!.height).toBeCloseTo(blue!.height, 0);
+    expect(green!.y).toBeCloseTo(blue!.y, 0);
+  };
+  await matchingCards();
+  await expect(actual.locator(".block-time")).toContainText("· 5m");
+  await expect(actual.locator(".recording-label")).toContainText(
+    `stops ${clock(applied.end, "UTC")}`,
+  );
+  const remaining = actual.locator(".actual-remaining");
+  await expect(remaining).toBeVisible();
+  expect(
+    (await remaining.boundingBox())!.y - (await actual.boundingBox())!.y,
+  ).toBeCloseTo((5 / 60) * 70, 0);
+  await page.emulateMedia({ colorScheme: "dark" });
+  await page.screenshot({
+    path: testInfo.outputPath("open-work-live-card-matching-height.png"),
+  });
+
+  await planned.press("Shift+ArrowDown");
+  await expect(planned).toHaveClass(/proposal-block/);
+  await matchingCards();
+  await expect(actual.locator(".recording-label")).toContainText("preview");
+  await page.getByRole("button", { name: "Close dialog", exact: true }).click();
+  await matchingCards();
+  await page.getByRole("button", { name: "Week", exact: true }).click();
+  await matchingCards();
+  expect((await get()).state.segments).toEqual(timed.state.segments);
+
+  await execute({ kind: "stop" });
+  const stopped = await get();
+  expect(stopped.active).toBeNull();
+  expect(
+    stopped.state.segments.find((s) => s.id === timed.active!.id)!.end,
+  ).toBeLessThan(applied.end);
+  await page.reload();
+  const closed = page
+    .locator(".actual-block.editable-record")
+    .filter({ hasText: task.title });
+  await expect(closed).toBeVisible();
+  await expect(closed.locator(".actual-remaining")).toHaveCount(0);
 });
 
 test("a missed deadline freezes gap displays and offers bounded review without inventing work", async ({

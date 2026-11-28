@@ -16,7 +16,7 @@ If a move or resize runs into another task, the review keeps any work that fits 
 
 Continuous work stays in one planned card when more remaining time is allocated beside its reservation. Older adjacent automatic fragments are joined when you review and apply a schedule. Actual records are not combined. Real gaps, pinned boundaries and **Split into two blocks** keep separate parts. The review shows the resulting block count; a real reservation shorter than a minute reads **<1m**. If you shorten a reservation without reducing effort, the estimate may still need later time; the review explains this. Keep **Update remaining effort to match planned work** checked to shorten the task itself.
 
-When dragging a task handle, watch the Planned card grow or shrink. A running task's Actual handle adjusts from its existing planned finish and updates that same Planned card. The changed size remains visible as **Preview** while you review it. **Apply** keeps it; closing the review restores the saved size. Ongoing reservations keep their accepted start. The Actual card continues to show only the time recorded so far.
+When dragging a task handle, watch the Planned card grow or shrink. A running task's Actual handle adjusts from its existing planned finish and updates that same Planned card. The changed size remains visible as **Preview** while you review it. **Apply** keeps it; closing the review restores the saved size. Ongoing reservations keep their accepted start. For a timer with a scheduled stop, the Actual card reaches that stop and uses hatching for the time ahead.
 
 Fixed events reserve calendar space without logging work. Planning is bounded to a 90-day horizon and explains conflicts rather than inventing an achievable finish.
 
@@ -121,7 +121,7 @@ If an older build already saved an unwanted extra block, use **Undo schedule** w
 
 ## Choose when a task timer stops
 
-New tasks use **Auto-stop at planned finish**. The timer follows the end of the task's last accepted reservation. Applying a resize or moving work after coffee updates that limit. **Planned finish**, **Forecast finish**, **Timer stops** and **Agreed due** appear separately in task details. The running timer and live Actual label show the cutoff. Actual contains elapsed work only, never the future reserved time.
+New tasks use **Auto-stop at planned finish**. The timer follows the end of the task's last accepted reservation. Applying a resize or moving work after coffee updates that limit. **Planned finish**, **Forecast finish**, **Timer stops** and **Agreed due** appear separately in task details. The running timer and live Actual label show the cutoff. The solid fill shows elapsed work. The live card uses hatching for time until the stop. After stopping, the card shows the recorded session.
 
 Choose **Auto-stop at deadline** for a hard cutoff at Agreed due. Changing the reservation does not change that cutoff. Select an offered deadline extension during schedule review if you want to revise the commitment. **Standard task · manual stop** keeps recording until you stop it. Existing tasks retain their chosen type; edit a task to switch modes.
 
