@@ -105,6 +105,10 @@ pub enum TimelineEdit {
     Break {
         entry: PlannedBreak,
     },
+    TaskSchedule {
+        task_id: String,
+        start: Option<i64>,
+    },
     TaskTime {
         original: Block,
         block: Block,

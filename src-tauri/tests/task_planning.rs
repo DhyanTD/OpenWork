@@ -1,5 +1,5 @@
 use chrono::{TimeZone, Utc};
-use open_work::{actions, model::*, store::Store, task_planning};
+use open_work::{actions, model::*, store::Store, task_planning, timeline};
 
 fn at(hour: u32, minute: u32) -> i64 {
     Utc.with_ymd_and_hms(2026, 11, 16, hour, minute, 0)
@@ -73,6 +73,49 @@ fn start(task: &Task) -> Action {
             notes: String::new(),
         },
     }
+}
+
+#[test]
+fn unscheduling_preserves_elapsed_reservations_and_recorded_work() {
+    let (_dir, mut store) = setup();
+    let task = create(&mut store, Some(at(11, 0)));
+    let other = create(&mut store, Some(at(12, 0)));
+    let edit = TimelineEdit::TaskSchedule {
+        task_id: task.id.clone(),
+        start: None,
+    };
+    apply(&mut store, start(&task), at(11, 0));
+    assert!(timeline::preview(&store.state, at(11, 5), &edit).is_err());
+    apply(&mut store, Action::Stop, at(11, 5));
+    let before = store.state.clone();
+    let preview = timeline::preview(&store.state, at(11, 10), &edit).unwrap();
+    assert_eq!(store.state, before);
+    apply(
+        &mut store,
+        Action::ApplyTimeline {
+            edit,
+            anchor: preview.anchor,
+            extend_deadlines: vec![],
+            reason: preview.reason,
+        },
+        at(11, 10),
+    );
+    assert_eq!(store.state.tasks[0].planned_start, None);
+    assert_eq!(store.state.tasks[0].deadline, task.deadline);
+    assert_eq!(store.state.tasks[0].estimate_seconds, task.estimate_seconds);
+    assert_eq!(store.state.tasks[1], other);
+    assert_eq!(store.state.segments, before.segments);
+    assert_eq!(store.state.meta.plan[0].end, at(11, 10));
+    assert_eq!(store.state.meta.plan[1], before.meta.plan[1]);
+    assert_eq!(
+        store.state.meta.baseline_blocks,
+        before.meta.baseline_blocks
+    );
+    assert!(!task_planning::reserve_today(&mut store.state, at(11, 11)).unwrap());
+    let audit_id = store.state.audit.last().unwrap().id.clone();
+    apply(&mut store, Action::UndoPlan { audit_id }, at(11, 11));
+    assert_eq!(store.state.tasks[0].planned_start, task.planned_start);
+    assert_eq!(store.state.meta.plan, before.meta.plan);
 }
 
 #[test]
