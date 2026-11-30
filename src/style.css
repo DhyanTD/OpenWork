@@ -2676,6 +2676,10 @@ kbd {
   min-width: 0;
 }
 .board-day-heading {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--bg);
   padding-bottom: 10px;
   margin-bottom: 8px;
   border-bottom: 1px solid var(--line);
@@ -2742,6 +2746,18 @@ kbd {
 }
 .board-task[draggable="true"] {
   cursor: grab;
+}
+.board-drop {
+  border-radius: 5px;
+}
+.board-drop.drop-target {
+  outline: 1px dashed var(--accent);
+  background: var(--accent-bg);
+}
+.board-drop-empty {
+  margin: 0;
+  padding: 8px;
+  color: var(--muted);
 }
 .board-task.tracking {
   background: var(--green-bg);

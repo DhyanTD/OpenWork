@@ -30,7 +30,7 @@ import type {
   Task,
   Project,
 } from "./contracts";
-import { call, clock, localDate, mutate } from "./api";
+import { call, clock, instant, localDate, mutate } from "./api";
 import { timerDisplay } from "./timer-display";
 import {
   EventForm,
@@ -421,6 +421,38 @@ export default function App() {
         : { kind: "project" },
     );
   const createTask = () => createTaskOn(date);
+  async function changeBoardSchedule(task: Task, day: string | null) {
+    try {
+      let start = null;
+      if (day) {
+        const { output } = await call({
+          kind: "suggest_task_start",
+          date: day,
+          project_id: task.project_id,
+        });
+        if (!output)
+          throw new Error("No free time within the planning horizon.");
+        start = await instant(output);
+      }
+      const { preview } = await call({
+        kind: "preview_timeline",
+        edit: { kind: "task_schedule", task_id: task.id, start },
+      });
+      if (!preview) return;
+      const first = preview.task_changes[0]?.planned_start;
+      const bookedDay = first != null ? localDate(first, timezone) : null;
+      propose(
+        preview,
+        bookedDay === date || bookedDay === nextDate ? null : bookedDay,
+      );
+    } catch (error) {
+      notify(
+        error instanceof Error
+          ? error.message
+          : "Could not change the schedule.",
+      );
+    }
+  }
   const start = (task: Task) =>
     run({
       kind: "start",
@@ -828,7 +860,8 @@ export default function App() {
                 selected={showInspector ? selected?.id : undefined}
                 start={start}
                 stop={() => run({ kind: "stop" })}
-                busy={pending > 0}
+                busy={pending > 0 || !!proposal}
+                changeSchedule={changeBoardSchedule}
               />
               {showInspector && (
                 <div className="day-inspector" style={{ width: inspectorSize }}>

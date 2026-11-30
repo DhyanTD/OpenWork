@@ -887,7 +887,9 @@ export function ScheduleReview({
   const beforeBlocks = placements(
     snapshot.state.meta.plan.filter((block) => block.end > preview.anchor),
   );
-  const afterBlocks = placements(preview.blocks);
+  const afterBlocks = placements(
+    preview.blocks.filter((block) => block.end > preview.anchor),
+  );
   const placementChanged = (id: string) =>
     beforeBlocks.get(id) !== afterBlocks.get(id);
   const forecastChanges = preview.forecast_changes
@@ -909,6 +911,10 @@ export function ScheduleReview({
     );
   });
   const editedTask = preview.edit?.kind === "task_time" ? preview.edit : null;
+  const taskSchedule =
+    preview.edit?.kind === "task_schedule"
+      ? preview.task_changes[0]
+      : undefined;
   const editedBlocks = editedTask
     ? preview.blocks.filter(
         (block) => block.task_id === editedTask.block.task_id,
@@ -1004,6 +1010,13 @@ export function ScheduleReview({
           await apply(extend);
         }}
       >
+        {taskSchedule && (
+          <p>
+            {taskSchedule.planned_start === null
+              ? "Move to Unscheduled"
+              : `Scheduled start ${shortTime(taskSchedule.planned_start)}`}
+          </p>
+        )}
         {conflicts.length > 0 && (
           <div className="review-conflicts" role="alert">
             <AlertTriangle size={16} aria-hidden="true" />
@@ -1195,12 +1208,13 @@ export function ScheduleReview({
               </p>
             </>
           )}
-          {preview.task_changes.map((task) => (
-            <p key={task.id}>
-              Remaining effort for {task.title}:{" "}
-              {duration(task.estimate_seconds)}
-            </p>
-          ))}
+          {editedTask &&
+            preview.task_changes.map((task) => (
+              <p key={task.id}>
+                Remaining effort for {task.title}:{" "}
+                {duration(task.estimate_seconds)}
+              </p>
+            ))}
           {[...new Set(preview.warnings)]
             .filter((warning) => !warning.startsWith("Auto-start for "))
             .map((warning) => (

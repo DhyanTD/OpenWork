@@ -5723,6 +5723,145 @@ test("new task suggests the first free start and keeps an earlier manual choice"
   await execute({ kind: "stop" });
 });
 
+test("the day board moves tasks between Scheduled and Unscheduled", async ({
+  page,
+}) => {
+  const date = localDate(Date.now(), "UTC");
+  const next = localDate(Date.now() + 86_400_000, "UTC");
+  const request = async (body: Request): Promise<Reply> => {
+    const reply: Reply = await (
+      await page.request.post("/__openwork", { data: body })
+    ).json();
+    expect(reply.error).toBeNull();
+    return reply;
+  };
+  const get = async () => (await request({ kind: "snapshot", date })).snapshot!;
+  const execute = async (
+    action: Extract<Request, { kind: "execute" }>["action"],
+  ) =>
+    request({
+      kind: "execute",
+      operation: randomUUID(),
+      expected: (await get()).state.meta.version,
+      action,
+    });
+  await execute({ kind: "stop" });
+  await execute({
+    kind: "save_calendar",
+    calendar: {
+      ...(await get()).state.meta.calendar,
+      timezone: "UTC",
+      accepted: true,
+      workdays: [1, 2, 3, 4, 5, 6, 7],
+      start_minute: 0,
+      end_minute: 1440,
+      break_start: 0,
+      break_end: 0,
+      holidays: [],
+    },
+  });
+  await execute({
+    kind: "create_project",
+    name: "Drag booking fixture",
+    color: "#729ce7",
+  });
+  const project = (await get()).state.projects.find(
+    (item) => item.name === "Drag booking fixture",
+  )!;
+  const draft = {
+    kind: "create_task",
+    project_id: project.id,
+    estimate_seconds: 1800,
+    deadline: null,
+    priority: "normal",
+    timer_mode: "manual",
+  } as const;
+  const title = "Move this board task";
+  for (let index = 1; index <= 16; index++) {
+    await execute({
+      ...draft,
+      title: `Board backlog task ${index}`,
+      auto_start: false,
+    });
+  }
+  await execute({ ...draft, title, auto_start: false });
+  await execute({
+    ...draft,
+    title: "Keep this booking",
+    planned_start: Date.parse(next + "T00:00:00Z"),
+    auto_start: false,
+  });
+  const before = await get();
+  const taskId = before.state.tasks.find((task) => task.title === title)!.id;
+  await page.goto("/");
+  const board = page.getByRole("region", { name: "Tasks by day" });
+  const backlog = board.getByRole("region", {
+    name: "Unscheduled",
+    exact: true,
+  });
+  const tomorrow = board.getByRole("region", { name: "Tomorrow", exact: true });
+  const row = { name: `Open ${title} details`, exact: true };
+  const dialog = page.getByRole("dialog");
+  const headingTomorrow = tomorrow.getByRole("heading", { name: "Tomorrow" });
+  await backlog.getByRole("button", row).scrollIntoViewIfNeeded();
+  await expect(headingTomorrow).toBeInViewport();
+  await backlog.getByRole("button", row).dragTo(headingTomorrow);
+  await expect(dialog.getByText(/Scheduled start .*00:30/)).toBeVisible();
+  expect((await get()).state.meta.plan).toEqual(before.state.meta.plan);
+  await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
+  await expect(backlog.getByRole("button", row)).toBeVisible();
+  await backlog.getByRole("button", row).dragTo(headingTomorrow);
+  await applyReviewedSchedule(page);
+  const scheduled = tomorrow.getByRole("button", row);
+  await expect(scheduled).toBeVisible();
+  await expect(backlog.getByRole("button", row)).toHaveCount(0);
+  const booked = await get();
+  const reservation = booked.state.meta.plan.find(
+    (block) => block.task_id === taskId,
+  )!;
+  expect(reservation.start).toBe(Date.parse(next + "T00:30:00Z"));
+  expect(
+    booked.state.meta.plan.filter((block) => block.task_id !== taskId),
+  ).toEqual(before.state.meta.plan);
+
+  await scheduled.scrollIntoViewIfNeeded();
+  const source = (await scheduled.boundingBox())!;
+  const x = source.x + source.width / 2;
+  const y = source.y + source.height / 2;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + 15, y, { steps: 5 });
+  const heading = backlog.getByRole("heading", { name: "Unscheduled" });
+  await heading.scrollIntoViewIfNeeded();
+  const target = (await heading.boundingBox())!;
+  await page.mouse.move(
+    target.x + target.width / 2,
+    target.y + target.height / 2,
+    { steps: 10 },
+  );
+  await page.mouse.move(
+    target.x + target.width / 2 + 2,
+    target.y + target.height / 2,
+  );
+  await page.mouse.up();
+  await expect(
+    dialog.getByText("Move to Unscheduled", { exact: true }),
+  ).toBeVisible();
+  expect((await get()).state.meta.plan).toEqual(booked.state.meta.plan);
+  await applyReviewedSchedule(page);
+  await expect(backlog.getByRole("button", row)).toBeVisible();
+  await expect(scheduled).toHaveCount(0);
+  await page.reload();
+  await expect(backlog.getByRole("button", row)).toBeVisible();
+  const after = await get();
+  expect(after.state.meta.plan).toEqual(before.state.meta.plan);
+  expect(after.state.segments).toEqual(before.state.segments);
+  expect(after.state.tasks.find((task) => task.id === taskId)).toMatchObject({
+    planned_start: null,
+    auto_start_at: null,
+  });
+});
+
 test("planned task controls pause and resume actual time without filling the gap", async ({
   page,
 }, testInfo) => {

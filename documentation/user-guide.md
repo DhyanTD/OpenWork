@@ -58,6 +58,8 @@ For an optional Hyprland binding, configure your own executable path in the sugg
 
 Select a task on the board, in the sidebar or on the timeline to open its details. Expand **Details** for the original commitment and project hours, or **Why it moved** for schedule history. The play button starts actual tracking. The timer stays at the bottom when changing views.
 
+Drag an **Unscheduled** task onto either day to review its next available start. Drag a scheduled task back into **Unscheduled** to release its remaining booked time. Choose **Apply** to save either move. Recorded time stays in Actual. You can also edit the task's schedule in its details.
+
 ### Read the sidebar by scheduled date
 
 Each project groups tasks by their intended start date in the workspace timezone. The actual reservation may be later when that time is occupied. Move to another day with the date controls and the sidebar updates with it. Unscheduled tasks use their creation date. Forecasts alone do not count as reservations in the sidebar or Planned lane.

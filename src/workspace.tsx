@@ -4,6 +4,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type DragEvent,
   type KeyboardEvent,
   type PointerEvent,
   type ReactNode,
@@ -371,6 +372,7 @@ export function DayBoard({
   start,
   stop,
   busy,
+  changeSchedule,
 }: {
   snapshot: Snapshot;
   tomorrow?: Pick<Snapshot, "view_start" | "view_end">;
@@ -383,10 +385,17 @@ export function DayBoard({
   start: (task: Task) => void;
   stop: () => void;
   busy: boolean;
+  changeSchedule: (task: Task, day: string | null) => Promise<void>;
 }) {
   const { state } = snapshot;
   const timezone = state.meta.calendar.timezone;
   const today = localDate(snapshot.now, timezone);
+  const [dragged, setDragged] = useState<{
+    task: Task;
+    scheduled: boolean;
+  } | null>(null);
+  const [dropTarget, setDropTarget] = useState<string | null>(null);
+  const [reviewingDrop, setReviewingDrop] = useState(false);
   const projects = useMemo(
     () =>
       new Map(state.projects.filter((p) => !p.archived).map((p) => [p.id, p])),
@@ -405,7 +414,26 @@ export function DayBoard({
     }
     return accepted;
   }, [state.meta.plan]);
+  const backlog = useMemo(
+    () =>
+      state.tasks
+        .filter((task) => {
+          const blocks = blocksByTask.get(task.id) ?? [];
+          return (
+            task.deleted_at === null &&
+            projects.has(task.project_id) &&
+            task.status !== "done" &&
+            task.settled_at === null &&
+            (!blocks.length ||
+              (task.planned_start === null &&
+                !blocks.some((block) => block.end > snapshot.now)))
+          );
+        })
+        .sort(taskOrder),
+    [blocksByTask, projects, snapshot.now, state.tasks],
+  );
   const days = useMemo(() => {
+    const backlogIds = new Set(backlog.map((task) => task.id));
     const dateFormat = new Intl.DateTimeFormat("en-CA", {
       timeZone: timezone,
       year: "numeric",
@@ -417,10 +445,13 @@ export function DayBoard({
       { date: nextDate, range: tomorrow },
     ].map(({ date: day, range }) => {
       const planned: { task: Task; first: Block; seconds: number }[] = [];
-      const backlog: Task[] = [];
       const completed: Task[] = [];
       for (const task of state.tasks) {
-        if (task.deleted_at !== null || !projects.has(task.project_id))
+        if (
+          task.deleted_at !== null ||
+          !projects.has(task.project_id) ||
+          backlogIds.has(task.id)
+        )
           continue;
         const blocks = blocksByTask.get(task.id) ?? [];
         const within = range
@@ -450,13 +481,6 @@ export function DayBoard({
             dateFormat.format(task.settled_at) === day
           )
             completed.push(task);
-        } else if (
-          !blocks.length &&
-          dateFormat.format(
-            task.planned_start ?? (task.created_at || task.estimate_at),
-          ) === day
-        ) {
-          backlog.push(task);
         }
       }
       planned.sort(
@@ -474,12 +498,12 @@ export function DayBoard({
         day,
         range,
         planned,
-        backlog: backlog.sort(taskOrder),
         completed,
         workload,
       };
     });
   }, [
+    backlog,
     blocksByTask,
     date,
     nextDate,
@@ -489,9 +513,46 @@ export function DayBoard({
     timezone,
     tomorrow,
   ]);
+  function dropZone(day: string | null, className = "") {
+    const key = day ?? "backlog";
+    const canDrop =
+      dragged &&
+      dragged.scheduled === (day === null) &&
+      !busy &&
+      !reviewingDrop;
+    const accepts = (event: DragEvent<HTMLElement>) =>
+      canDrop && event.dataTransfer.types.includes(boardTaskDragType);
+    return {
+      className: `board-drop ${className}${dropTarget === key ? " drop-target" : ""}`,
+      onDragOver(event: DragEvent<HTMLElement>) {
+        if (!accepts(event)) return;
+        event.preventDefault();
+        event.dataTransfer.dropEffect = "move";
+        setDropTarget(key);
+      },
+      onDragLeave(event: DragEvent<HTMLElement>) {
+        if (
+          event.relatedTarget instanceof Node &&
+          event.currentTarget.contains(event.relatedTarget)
+        )
+          return;
+        setDropTarget((current) => (current === key ? null : current));
+      },
+      onDrop(event: DragEvent<HTMLElement>) {
+        if (!dragged || !accepts(event)) return;
+        event.preventDefault();
+        setDropTarget(null);
+        setDragged(null);
+        setReviewingDrop(true);
+        void changeSchedule(dragged.task, day).finally(() =>
+          setReviewingDrop(false),
+        );
+      },
+    };
+  }
   return (
     <section className="day-board" aria-label="Tasks by day">
-      {days.map(({ day, range, planned, backlog, completed, workload }, i) => {
+      {days.map(({ day, range, planned, completed, workload }, i) => {
         const dayLabel = new Intl.DateTimeFormat("en", {
           weekday: "long",
           timeZone: "UTC",
@@ -509,13 +570,12 @@ export function DayBoard({
           const done = task.status === "done";
           const canDrag =
             !busy &&
+            !reviewingDrop &&
             !state.meta.recovery_required &&
             !running &&
             !done &&
-            task.status !== "blocked" &&
-            (!first ||
-              (!first.pinned &&
-                first.start > Math.max(snapshot.now, Date.now())));
+            task.settled_at === null &&
+            task.status !== "blocked";
           return (
             <div
               key={task.id}
@@ -527,6 +587,11 @@ export function DayBoard({
                   JSON.stringify({ taskId: task.id, blockId: first?.id }),
                 );
                 event.dataTransfer.effectAllowed = "move";
+                setDragged({ task, scheduled: !!first });
+              }}
+              onDragEnd={() => {
+                setDragged(null);
+                setDropTarget(null);
               }}
             >
               <button
@@ -580,7 +645,7 @@ export function DayBoard({
         }
         return (
           <section className="board-day" aria-label={title} key={day}>
-            <header className="board-day-heading">
+            <header {...dropZone(day, "board-day-heading")}>
               <div className="board-date-title">
                 <h1>{title}</h1>
                 {i === 0 && controls}
@@ -590,24 +655,31 @@ export function DayBoard({
                 {workload > 0 && <span>{duration(workload)} planned</span>}
               </div>
             </header>
-            <div className="board-task-list">
-              {planned.map(({ task, first, seconds }) =>
-                row(task, first, seconds),
-              )}
-              {completed.map((task) => row(task))}
+            <div {...dropZone(day)}>
+              <div className="board-task-list">
+                {planned.map(({ task, first, seconds }) =>
+                  row(task, first, seconds),
+                )}
+                {completed.map((task) => row(task))}
+              </div>
+              <button
+                className="text-button board-add"
+                aria-label={`Add task for ${title}`}
+                onClick={() => create(day)}
+              >
+                <Plus size={14} /> Add task
+              </button>
             </div>
-            <button
-              className="text-button board-add"
-              aria-label={`Add task for ${title}`}
-              onClick={() => create(day)}
-            >
-              <Plus size={14} /> Add task
-            </button>
-            {backlog.length > 0 && (
-              <section className="board-unscheduled">
-                <h2>Unscheduled</h2>
-                <div className="board-task-list">
-                  {backlog.map((task) => row(task))}
+            {i === 0 && (backlog.length > 0 || dragged?.scheduled) && (
+              <section className="board-unscheduled" aria-label="Unscheduled">
+                <div {...dropZone(null)}>
+                  <h2>Unscheduled</h2>
+                  <div className="board-task-list">
+                    {backlog.map((task) => row(task))}
+                  </div>
+                  {backlog.length === 0 && (
+                    <p className="board-drop-empty">Drop to unschedule</p>
+                  )}
                 </div>
               </section>
             )}

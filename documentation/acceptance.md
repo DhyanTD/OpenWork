@@ -444,3 +444,9 @@ All 25 Chromium workflows passed in 3.3 minutes. The minimum-size form screensho
 Pause closes the live Actual session at the click and leaves the reservation and deadline in place. Resume starts a new session when the timer is free and the existing cutoff permits it. The pause survives reopening and prevents that task from auto-starting.
 
 `pnpm verify` and all 26 Chromium workflows passed. The new workflow checks the Day and Week controls, an immediate Actual update, reload, and a separate session after resuming. Core tests cover the cutoff, other running work, and the backup from schema 7 to 8. The Tauri release binary built successfully. UI checks ran in Chromium with private SQLite data.
+
+## Schedule and unschedule from the board
+
+Dragging from the shared Unscheduled list onto either day previews its next available start. The day headings stay in view while scrolling a long list. Dragging a booked task back to Unscheduled previews releasing its remaining reservations. Apply preserves recorded work, past reservations, the task's deadline and unrelated bookings. Schedule undo restores the prior reservation.
+
+`pnpm verify`, all 27 Chromium workflows and the Tauri release binary build passed. The browser checks exercise both drop directions with a long backlog, cancel, apply, reload and the existing drag onto the timeline. The core regression also covers a partially elapsed reservation, a running timer guard and undo. Tests use private SQLite data.
