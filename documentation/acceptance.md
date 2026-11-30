@@ -450,3 +450,9 @@ Pause closes the live Actual session at the click and leaves the reservation and
 Dragging from the shared Unscheduled list onto either day previews its next available start. The day headings stay in view while scrolling a long list. Dragging a booked task back to Unscheduled previews releasing its remaining reservations. Apply preserves recorded work, past reservations, the task's deadline and unrelated bookings. Schedule undo restores the prior reservation.
 
 `pnpm verify`, all 27 Chromium workflows and the Tauri release binary build passed. The browser checks exercise both drop directions with a long backlog, cancel, apply, reload and the existing drag onto the timeline. The core regression also covers a partially elapsed reservation, a running timer guard and undo. Tests use private SQLite data.
+
+## Switch tickets from Planned
+
+After pausing the current ticket, use Resume for other tickets with recorded work or Start for untouched tickets in today's plan. The paused ticket remains resumable when the timer is free. Each start creates a separate Actual session, and the timer still follows its existing cutoff.
+
+`pnpm verify`, all 27 Chromium workflows and the Tauri release build passed. The browser workflow pauses one ticket, resumes earlier work, starts an untouched ticket, reloads, and returns to the first ticket by keyboard. It checks that only one session runs at a time and that the saved plan and earlier Actual boundaries are preserved.

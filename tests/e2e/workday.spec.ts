@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { randomUUID } from "node:crypto";
-import type { Reply, Request, Preview } from "../../src/contracts";
+import type { Reply, Request, Preview, Task } from "../../src/contracts";
 import { clock, localDate, localInput } from "../../src/api";
 
 function taskDateTime(scope: Page | Locator, field: "Start" | "Due") {
@@ -71,8 +71,11 @@ test("a workday keeps plans, interruptions, actual records and reports separate"
     .click();
   await page.getByRole("button", { name: "Explore an example day" }).click();
   await openSidebarProject(page, "Platform");
+  const navigation = page.getByRole("complementary", {
+    name: "Workspace navigation",
+  });
   await expect(
-    page.getByRole("button", {
+    navigation.getByRole("button", {
       name: "Start Build the authentication flow",
       exact: true,
     }),
@@ -196,7 +199,7 @@ test("a workday keeps plans, interruptions, actual records and reports separate"
     await expect(page.getByRole("dialog")).toHaveCount(0);
   });
   await test.step("capture and resume an interruption through the real Rust store", async () => {
-    await page
+    await navigation
       .getByRole("button", {
         name: "Start Build the authentication flow",
         exact: true,
@@ -239,13 +242,13 @@ test("a workday keeps plans, interruptions, actual records and reports separate"
     ).toBeVisible();
     await expect(
       sidebar.getByRole("button", {
-        name: "Start Build the authentication flow",
+        name: "Resume Build the authentication flow",
         exact: true,
       }),
     ).toBeVisible();
     await tasks
       .getByRole("button", {
-        name: "Start Build the authentication flow in task list",
+        name: "Resume Build the authentication flow in task list",
         exact: true,
       })
       .click();
@@ -274,7 +277,7 @@ test("a workday keeps plans, interruptions, actual records and reports separate"
       .click();
     await expect(
       tasks.getByRole("button", {
-        name: "Start Build the authentication flow in task list",
+        name: "Resume Build the authentication flow in task list",
         exact: true,
       }),
     ).toBeVisible();
@@ -285,7 +288,7 @@ test("a workday keeps plans, interruptions, actual records and reports separate"
       }),
     ).toBeVisible();
     await inspector
-      .getByRole("button", { name: "Start task", exact: true })
+      .getByRole("button", { name: "Resume task", exact: true })
       .click();
     await expect(
       inspector.getByRole("button", { name: "Stop task", exact: true }),
@@ -307,8 +310,8 @@ test("a workday keeps plans, interruptions, actual records and reports separate"
     await expect(page.locator(".active-bar")).toHaveCount(0);
     await page.reload();
     await expect(
-      page.getByRole("button", {
-        name: "Start Build the authentication flow",
+      navigation.getByRole("button", {
+        name: "Resume Build the authentication flow",
         exact: true,
       }),
     ).toBeVisible();
@@ -482,15 +485,15 @@ test("a workday keeps plans, interruptions, actual records and reports separate"
     .getByRole("button", { name: "Show Client services tasks", exact: true })
     .click();
   await expect(
-    page.getByRole("button", {
-      name: "Start Build the authentication flow",
+    navigation.getByRole("button", {
+      name: "Resume Build the authentication flow",
       exact: true,
     }),
   ).toHaveCount(0);
   await page.getByRole("button", { name: "Day plan", exact: true }).click();
   await expect(
-    page.getByRole("button", {
-      name: "Start Build the authentication flow",
+    navigation.getByRole("button", {
+      name: "Resume Build the authentication flow",
       exact: true,
     }),
   ).toBeVisible();
@@ -1575,7 +1578,7 @@ test("auto-stop task type stops at its agreed deadline and can switch back to ma
     .click();
   await sidebar
     .getByRole("button", {
-      name: "Start Deadline-controlled work",
+      name: "Resume Deadline-controlled work",
       exact: true,
     })
     .click();
@@ -1599,7 +1602,7 @@ test("auto-stop task type stops at its agreed deadline and can switch back to ma
   ).toBe("manual");
   await sidebar
     .getByRole("button", {
-      name: "Start Deadline-controlled work",
+      name: "Resume Deadline-controlled work",
       exact: true,
     })
     .click();
@@ -4930,7 +4933,7 @@ test("task clocks retain earlier work and pause for interruptions without counti
   const before = await get();
   const plan = before.state.meta.plan;
   await row
-    .getByRole("button", { name: `Start ${title} in task list`, exact: true })
+    .getByRole("button", { name: `Resume ${title} in task list`, exact: true })
     .click();
   const liveStart = (await get()).active!.start;
   await expect
@@ -5862,7 +5865,7 @@ test("the day board moves tasks between Scheduled and Unscheduled", async ({
   });
 });
 
-test("planned task controls pause and resume actual time without filling the gap", async ({
+test("planned task controls switch between tickets without filling the gaps", async ({
   page,
 }, testInfo) => {
   await page.emulateMedia({ colorScheme: "dark" });
@@ -5908,30 +5911,45 @@ test("planned task controls pause and resume actual time without filling the gap
     (item) => item.name === "Pause fixture",
   )!;
   const title = "Pause and resume fixture";
+  const earlier = "Earlier ticket";
+  const untouched = "New ticket";
   const now = (await get()).now;
   const plannedStart = Date.parse(date + "T00:00:00Z");
-  await execute({
+  const draft = {
     kind: "create_task",
-    title,
     project_id: project.id,
     priority: "normal",
     planned_start: plannedStart,
-    estimate_seconds: 3600,
+    estimate_seconds: 120,
     timer_mode: "deadline",
     deadline: now + 3600_000,
     auto_start: false,
-  });
-  const task = (await get()).state.tasks.find((item) => item.title === title)!;
-  await execute({
-    kind: "start",
-    activity: {
-      task_id: task.id,
-      project_id: project.id,
-      title,
-      category: "focus",
-      notes: "",
-    },
-  });
+  } as const;
+  const start = (task: Task) =>
+    execute({
+      kind: "start",
+      activity: {
+        task_id: task.id,
+        project_id: task.project_id,
+        title: task.title,
+        category: "focus",
+        notes: "",
+      },
+    });
+  for (const name of [title, earlier, untouched]) {
+    await execute({ ...draft, title: name });
+  }
+  const tasks = (await get()).state.tasks;
+  const task = tasks.find((item) => item.title === title)!;
+  const earlierTask = tasks.find((item) => item.title === earlier)!;
+  const untouchedTask = tasks.find((item) => item.title === untouched)!;
+  await start(earlierTask);
+  const earlierSession = (await get()).active!;
+  await expect
+    .poll(async () => (await get()).now)
+    .toBeGreaterThan(earlierSession.start);
+  await execute({ kind: "stop" });
+  await start(task);
   const before = await get();
   const first = before.active!;
   await page.goto("/");
@@ -5964,8 +5982,33 @@ test("planned task controls pause and resume actual time without filling the gap
   )!;
   expect(ended.end).toBeGreaterThan(first.start);
   expect(paused.state.meta.plan).toEqual(before.state.meta.plan);
+  const resumeEarlier = plan.getByRole("button", {
+    name: `Resume ${earlier}`,
+    exact: true,
+  });
+  const startUntouched = plan.getByRole("button", {
+    name: `Start ${untouched}`,
+    exact: true,
+  });
+  await expect(startUntouched).toBeEnabled();
+  await resumeEarlier.click();
+  await expect(actual.locator(".recording")).toContainText(earlier);
+  const resumedEarlier = (await get()).active!;
+  expect(resumedEarlier.activity.task_id).toBe(earlierTask.id);
+  expect(resumedEarlier.id).not.toBe(earlierSession.id);
+  await expect(resume).toBeDisabled();
+  await plan
+    .getByRole("button", { name: `Pause ${earlier}`, exact: true })
+    .click();
+  await startUntouched.click();
+  await expect(actual.locator(".recording")).toContainText(untouched);
+  expect((await get()).active?.activity.task_id).toBe(untouchedTask.id);
+  await plan
+    .getByRole("button", { name: `Pause ${untouched}`, exact: true })
+    .click();
   await page.reload();
   await expect(resume).toBeEnabled();
+  await expect(resumeEarlier).toBeEnabled();
   await page.screenshot({
     path: testInfo.outputPath("open-work-paused-task.png"),
   });

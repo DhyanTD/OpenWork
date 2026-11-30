@@ -30,7 +30,7 @@ Each task shows **Time spent** in the task list and details. The sidebar shows i
 
 Use the task's Start/Stop button to control its timer. Starting again adds a session to the same task total. Interrupting it pauses its clock; **Resume previous** continues in a new session. Breaks, recovery and unreviewed gaps do not count toward task time. Approximate work is labelled within the total. Correcting recorded work updates the total while retaining the earlier record. Moving or resizing a plan does not add work.
 
-On today's Planned card, select **Pause** to end the live session in Actual. Select **Resume** when the timer is free to start a new session within the task's existing timer limit. Paused time stays untracked, and the pause survives reopening the app.
+On today's Planned cards, select **Pause** to end the live session in Actual. When the timer is free, select **Resume** on any ticket you've worked on or **Start** on a new one. You can return to a paused ticket later, within its existing timer limit. Each switch begins a new session. Paused time stays untracked, and the pause survives reopening the app.
 
 Start a task. When something interrupts it, choose **Interrupt**, describe the work, give a reason and an initial estimate. Private requester details stay out of the default manager report. Nested interruptions preserve the resume chain.
 
