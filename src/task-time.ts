@@ -1,5 +1,29 @@
-import type { Snapshot, Task } from "./contracts";
+import type { Action, Snapshot, Task } from "./contracts";
 import { timerDisplay } from "./timer-display";
+
+export function taskStartLabel(task: Task, snapshot: Snapshot) {
+  const recorded = snapshot.task_times[task.id];
+  return snapshot.state.meta.paused_task_ids.includes(task.id) ||
+    (recorded && recorded.confirmed_millis + recorded.approximate_millis > 0)
+    ? "Resume"
+    : "Start";
+}
+
+export function taskStartAction(task: Task, snapshot: Snapshot): Action {
+  if (snapshot.state.meta.paused_task_ids.includes(task.id)) {
+    return { kind: "resume_task", task_id: task.id };
+  }
+  return {
+    kind: "start",
+    activity: {
+      task_id: task.id,
+      project_id: task.project_id,
+      title: task.title,
+      category: "focus",
+      notes: "",
+    },
+  };
+}
 
 export function elapsedTime(millis: number): string {
   const seconds = Math.floor(Math.max(0, millis) / 1000);

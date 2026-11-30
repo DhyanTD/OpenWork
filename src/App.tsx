@@ -1,4 +1,5 @@
 import { timerLimit } from "./timer-limit";
+import { taskStartAction } from "./task-time";
 import {
   useCallback,
   useEffect,
@@ -273,8 +274,8 @@ export default function App() {
     },
     [client, date, refresh],
   );
-  const run = (action: Action) => {
-    void act(action).catch((e: Error) => notify(e.message));
+  const run = (action: Action, expected?: number) => {
+    void act(action, expected).catch((e: Error) => notify(e.message));
   };
   useEffect(() => {
     const task = snapshot?.state.tasks.find(
@@ -453,17 +454,7 @@ export default function App() {
       );
     }
   }
-  const start = (task: Task) =>
-    run({
-      kind: "start",
-      activity: {
-        task_id: task.id,
-        project_id: task.project_id,
-        title: task.title,
-        category: "focus",
-        notes: "",
-      },
-    });
+  const start = (task: Task) => run(taskStartAction(task, snapshot));
   const select = (task: Task) => {
     setSelectedId(task.id);
     setSelectedSegment(null);
@@ -1009,6 +1000,7 @@ export default function App() {
               now={now}
               selected={selected}
               start={start}
+              busy={pending > 0}
               capture={() => setModal({ kind: "interrupt" })}
               run={run}
             />
@@ -1211,7 +1203,7 @@ function Week({
   focusNow,
 }: {
   recordBreak: (entry: Snapshot["state"]["breaks"][number]) => void;
-  run: (action: Action) => void;
+  run: (action: Action, expected?: number) => void;
   busy: boolean;
   date: string;
   focusNow: number;

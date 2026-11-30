@@ -15,6 +15,7 @@ import {
   Check,
   Circle,
   CircleDot,
+  CirclePlay,
   FileText,
   Folder,
   FolderOpen,
@@ -45,7 +46,7 @@ import { Empty } from "./components";
 import { SidebarDisclosure } from "./SidebarDisclosure";
 import { TaskMenu } from "./TaskMenu";
 import { timerDisplay } from "./timer-display";
-import { elapsedTime, taskTime } from "./task-time";
+import { elapsedTime, taskStartLabel, taskTime } from "./task-time";
 import { ProjectMenu, type ProjectMode } from "./Projects";
 import { projectHours } from "./project-hours";
 import { autoStartDisplay } from "./auto-start-display";
@@ -200,7 +201,12 @@ function TaskTimerButton({
   labelSuffix?: string;
 }) {
   const running = trackingTask(snapshot, task);
-  const label = `${running ? "Stop" : "Start"} ${task.title}${labelSuffix}`;
+  const verb = running ? "Stop" : taskStartLabel(task, snapshot);
+  const label = `${verb} ${task.title}${labelSuffix}`;
+  const waiting =
+    !running &&
+    snapshot.active !== null &&
+    snapshot.state.meta.paused_task_ids.includes(task.id);
   const needsSchedule =
     !running &&
     task.timer_mode === "planned" &&
@@ -210,11 +216,14 @@ function TaskTimerButton({
       className={`${iconOnly ? "icon-button" : "button"} task-timer-action ${running ? "is-running" : ""} ${className}`}
       aria-label={iconOnly ? label : undefined}
       title={
-        needsSchedule
-          ? "Schedule a future planned finish before starting this task"
-          : label
+        waiting
+          ? "Pause or stop the running activity first"
+          : needsSchedule
+            ? "Schedule a future planned finish before starting this task"
+            : label
       }
       disabled={
+        waiting ||
         needsSchedule ||
         busy ||
         snapshot.state.meta.recovery_required ||
@@ -226,8 +235,14 @@ function TaskTimerButton({
       }
       onClick={() => (running ? stop() : start(task))}
     >
-      {running ? <Square size={13} /> : <Play size={13} />}
-      {!iconOnly && (running ? "Stop task" : "Start task")}
+      {running ? (
+        <Square size={13} />
+      ) : verb === "Resume" ? (
+        <CirclePlay size={13} />
+      ) : (
+        <Play size={13} />
+      )}
+      {!iconOnly && `${verb} task`}
     </button>
   );
 }
@@ -1753,6 +1768,7 @@ export function TimerStrip({
   now,
   selected,
   start,
+  busy,
   capture,
   run,
 }: {
@@ -1760,6 +1776,7 @@ export function TimerStrip({
   now: number;
   selected: Task | null;
   start: (task: Task) => void;
+  busy: boolean;
   capture: () => void;
   run: (action: Action) => void;
 }) {
@@ -1868,14 +1885,13 @@ export function TimerStrip({
       ) : (
         <>
           {selected && selected.status !== "done" && (
-            <button
-              className="button"
-              aria-label="Start selected task"
-              onClick={() => start(selected)}
-            >
-              <Play size={13} />
-              Start task
-            </button>
+            <TaskTimerButton
+              snapshot={snapshot}
+              task={selected}
+              start={start}
+              stop={() => run({ kind: "stop" })}
+              busy={busy}
+            />
           )}
           <button className="button timer-interrupt" onClick={capture}>
             <Zap size={13} />

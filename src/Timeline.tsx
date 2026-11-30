@@ -9,6 +9,7 @@ import {
   AlertTriangle,
   CalendarDays,
   CheckCircle2,
+  CirclePlay,
   GripHorizontal,
   LockKeyhole,
   Pause,
@@ -38,6 +39,7 @@ import { resizeEnd } from "./timeline-gestures";
 import { ActualBlock, type CorrectTime } from "./ActualBlock";
 import { timerDisplay } from "./timer-display";
 import { timerLimit } from "./timer-limit";
+import { taskStartAction, taskStartLabel } from "./task-time";
 import { boardTaskDragType } from "./workspace";
 type Props = {
   snapshot: Snapshot;
@@ -53,7 +55,7 @@ type Props = {
   proposal?: Preview | null;
   focusNow?: number;
   recordBreak?: (entry: PlannedBreak) => void;
-  run: (action: Action) => void;
+  run: (action: Action, expected?: number) => void;
   busy: boolean;
 };
 export default function Timeline({
@@ -120,6 +122,7 @@ export default function Timeline({
   if (!proposal && from <= now && now < to) {
     for (const block of blocks) {
       if (
+        active &&
         runningTaskId !== block.task_id &&
         !state.meta.paused_task_ids.includes(block.task_id)
       )
@@ -420,9 +423,20 @@ export default function Timeline({
               const end = block.end + delta;
               const geometry = position(start, end);
               const timerAction =
-                item && timerBlocks.get(item.id)?.id === block.id;
+                item &&
+                timerBlocks.get(item.id)?.id === block.id &&
+                (item.status === "open" || item.status === "in_progress") &&
+                item.settled_at === null &&
+                state.projects.some(
+                  (project) =>
+                    project.id === item.project_id && !project.archived,
+                );
               const pausing = item?.id === runningTaskId;
-              const toggleName = pausing ? "Pause" : "Resume";
+              const toggleName = pausing
+                ? "Pause"
+                : item
+                  ? taskStartLabel(item, snapshot)
+                  : "Start";
               const cutoff = item ? timerLimit(item, snapshot) : null;
               const expired = cutoff !== null && cutoff <= now;
               const toggleDisabled =
@@ -517,12 +531,12 @@ export default function Timeline({
                       aria-label={`${toggleName} ${item.title}`}
                       title={
                         !pausing && active
-                          ? "Stop the running activity to resume"
+                          ? "Pause or stop the running activity first"
                           : !pausing &&
                               (expired ||
                                 (item.timer_mode === "planned" &&
                                   cutoff === null))
-                            ? `Update the ${item.timer_mode === "planned" ? "planned finish" : "deadline"} to resume`
+                            ? `Update the ${item.timer_mode === "planned" ? "planned finish" : "deadline"} first`
                             : `${toggleName} task`
                       }
                       disabled={toggleDisabled}
@@ -531,12 +545,21 @@ export default function Timeline({
                       onKeyDown={(event) => event.stopPropagation()}
                       onClick={(event) => {
                         event.stopPropagation();
-                        if (pausing && active)
-                          run({ kind: "pause_task", segment_id: active.id });
-                        else run({ kind: "resume_task", task_id: item.id });
+                        run(
+                          pausing && active
+                            ? { kind: "pause_task", segment_id: active.id }
+                            : taskStartAction(item, snapshot),
+                          state.meta.version,
+                        );
                       }}
                     >
-                      {pausing ? <Pause size={13} /> : <Play size={13} />}
+                      {pausing ? (
+                        <Pause size={13} />
+                      ) : toggleName === "Resume" ? (
+                        <CirclePlay size={13} />
+                      ) : (
+                        <Play size={13} />
+                      )}
                     </button>
                   )}
                   {!block.pinned && (
