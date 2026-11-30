@@ -28,6 +28,7 @@ import {
   Search,
   Settings,
   Square,
+  X,
   Zap,
 } from "lucide-react";
 import type {
@@ -404,13 +405,93 @@ export function DayBoard({
     }
     return accepted;
   }, [state.meta.plan]);
-  const dates = [
-    { date, range: snapshot },
-    { date: nextDate, range: tomorrow },
-  ];
+  const days = useMemo(() => {
+    const dateFormat = new Intl.DateTimeFormat("en-CA", {
+      timeZone: timezone,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    });
+    return [
+      { date, range: snapshot },
+      { date: nextDate, range: tomorrow },
+    ].map(({ date: day, range }) => {
+      const planned: { task: Task; first: Block; seconds: number }[] = [];
+      const backlog: Task[] = [];
+      const completed: Task[] = [];
+      for (const task of state.tasks) {
+        if (task.deleted_at !== null || !projects.has(task.project_id))
+          continue;
+        const blocks = blocksByTask.get(task.id) ?? [];
+        const within = range
+          ? blocks.filter(
+              (block) =>
+                block.start < range.view_end && block.end > range.view_start,
+            )
+          : [];
+        const first = within.reduce<Block | undefined>(
+          (earlier, block) =>
+            !earlier || block.start < earlier.start ? block : earlier,
+          undefined,
+        );
+        if (first && range) {
+          const seconds = within.reduce(
+            (sum, block) =>
+              sum +
+              (Math.min(block.end, range.view_end) -
+                Math.max(block.start, range.view_start)) /
+                1000,
+            0,
+          );
+          planned.push({ task, first, seconds });
+        } else if (task.status === "done" || task.settled_at !== null) {
+          if (
+            task.settled_at !== null &&
+            dateFormat.format(task.settled_at) === day
+          )
+            completed.push(task);
+        } else if (
+          !blocks.length &&
+          dateFormat.format(
+            task.planned_start ?? (task.created_at || task.estimate_at),
+          ) === day
+        ) {
+          backlog.push(task);
+        }
+      }
+      planned.sort(
+        (a, b) =>
+          Number(trackingTask(snapshot, b.task)) -
+            Number(trackingTask(snapshot, a.task)) ||
+          Number(a.task.status === "done") - Number(b.task.status === "done") ||
+          a.first.start - b.first.start ||
+          taskOrder(a.task, b.task),
+      );
+      const workload = planned
+        .filter(({ task }) => task.status !== "done")
+        .reduce((sum, { seconds }) => sum + seconds, 0);
+      return {
+        day,
+        range,
+        planned,
+        backlog: backlog.sort(taskOrder),
+        completed,
+        workload,
+      };
+    });
+  }, [
+    blocksByTask,
+    date,
+    nextDate,
+    projects,
+    snapshot,
+    state.tasks,
+    timezone,
+    tomorrow,
+  ]);
   return (
     <section className="day-board" aria-label="Tasks by day">
-      {dates.map(({ date: day, range }, i) => {
+      {days.map(({ day, range, planned, backlog, completed, workload }, i) => {
         const dayLabel = new Intl.DateTimeFormat("en", {
           weekday: "long",
           timeZone: "UTC",
@@ -421,62 +502,6 @@ export function DayBoard({
             : i === 1 && date === today
               ? "Tomorrow"
               : dayLabel;
-        const planned: { task: Task; first: Block; seconds: number }[] = [];
-        const backlog: Task[] = [];
-        const completed: Task[] = [];
-        for (const task of state.tasks) {
-          if (task.deleted_at !== null || !projects.has(task.project_id))
-            continue;
-          const blocks = blocksByTask.get(task.id) ?? [];
-          const within = range
-            ? blocks.filter(
-                (block) =>
-                  block.start < range.view_end && block.end > range.view_start,
-              )
-            : [];
-          const first = within.reduce<Block | undefined>(
-            (earlier, block) =>
-              !earlier || block.start < earlier.start ? block : earlier,
-            undefined,
-          );
-          if (first && range) {
-            const seconds = within.reduce(
-              (sum, block) =>
-                sum +
-                (Math.min(block.end, range.view_end) -
-                  Math.max(block.start, range.view_start)) /
-                  1000,
-              0,
-            );
-            planned.push({ task, first, seconds });
-          } else if (task.status === "done" || task.settled_at !== null) {
-            if (
-              task.settled_at !== null &&
-              localDate(task.settled_at, timezone) === day
-            )
-              completed.push(task);
-          } else if (
-            !blocks.length &&
-            localDate(
-              task.planned_start ?? task.created_at ?? task.estimate_at,
-              timezone,
-            ) === day
-          ) {
-            backlog.push(task);
-          }
-        }
-        planned.sort(
-          (a, b) =>
-            Number(trackingTask(snapshot, b.task)) -
-              Number(trackingTask(snapshot, a.task)) ||
-            Number(a.task.status === "done") -
-              Number(b.task.status === "done") ||
-            a.first.start - b.first.start ||
-            taskOrder(a.task, b.task),
-        );
-        const workload = planned
-          .filter(({ task }) => task.status !== "done")
-          .reduce((sum, { seconds }) => sum + seconds, 0);
         function row(task: Task, first?: Block, seconds?: number) {
           const project = projects.get(task.project_id)!;
           const late = forecasts.get(task.id)?.late_seconds ?? 0;
@@ -556,15 +581,15 @@ export function DayBoard({
         return (
           <section className="board-day" aria-label={title} key={day}>
             <header className="board-day-heading">
-              <div>
+              <div className="board-date-title">
                 <h1>{title}</h1>
-                <time dateTime={day}>{sidebarDateLabel(day, "")}</time>
+                {i === 0 && controls}
               </div>
-              {i === 0 && controls}
+              <div className="board-date-meta">
+                <time dateTime={day}>{sidebarDateLabel(day, "")}</time>
+                {workload > 0 && <span>{duration(workload)} planned</span>}
+              </div>
             </header>
-            {workload > 0 && (
-              <div className="board-workload">{duration(workload)} planned</div>
-            )}
             <div className="board-task-list">
               {planned.map(({ task, first, seconds }) =>
                 row(task, first, seconds),
@@ -582,7 +607,7 @@ export function DayBoard({
               <section className="board-unscheduled">
                 <h2>Unscheduled</h2>
                 <div className="board-task-list">
-                  {backlog.sort(taskOrder).map((task) => row(task))}
+                  {backlog.map((task) => row(task))}
                 </div>
               </section>
             )}
@@ -687,8 +712,7 @@ export function Sidebar({
     query: string;
     project: string | null;
   }>({ query: "", project: null });
-  const browsingProject =
-    expandedProject === undefined ? (projectKeys[0] ?? null) : expandedProject;
+  const browsingProject = expandedProject ?? null;
   const openProject = query
     ? searchProject.query === query
       ? searchProject.project
@@ -1129,6 +1153,7 @@ export function TaskInspector({
   busy,
   schedule,
   report,
+  close,
   clearSegment,
   editProject,
 }: {
@@ -1143,11 +1168,22 @@ export function TaskInspector({
   busy: boolean;
   schedule: (task: Task) => void;
   report: () => void;
+  close: () => void;
   clearSegment: () => void;
   editProject: (project: Project) => void;
 }) {
   const { state } = snapshot;
   const timezone = state.meta.calendar.timezone;
+  const dismiss = (
+    <button
+      className="icon-button"
+      aria-label="Close inspector"
+      title="Close inspector"
+      onClick={close}
+    >
+      <X size={15} />
+    </button>
+  );
   if (segment) {
     const display = timerDisplay(segment, snapshot);
     const incident = state.interruptions.find(
@@ -1157,9 +1193,12 @@ export function TaskInspector({
       <aside className="task-inspector" aria-label="Activity inspector">
         <div className="inspector-heading">
           <span>Recorded activity</span>
-          <button className="text-button" onClick={clearSegment}>
-            Task details
-          </button>
+          <div className="actions">
+            <button className="text-button" onClick={clearSegment}>
+              Task details
+            </button>
+            {dismiss}
+          </div>
         </div>
         <div className="inspector-scroll">
           <h2>{segment.activity.title}</h2>
@@ -1234,11 +1273,8 @@ export function TaskInspector({
   if (!task)
     return (
       <aside className="task-inspector" aria-label="Task inspector">
-        <div className="inspector-heading">Task details</div>
-        <Empty
-          title="Select a task"
-          text="Its estimates, commitments and recorded schedule impact will appear here."
-        />
+        <div className="inspector-heading">Task details {dismiss}</div>
+        <p className="hint inspector-empty">Select a task</p>
       </aside>
     );
   const forecast = snapshot.forecast.forecasts.find(
@@ -1257,25 +1293,48 @@ export function TaskInspector({
     <aside className="task-inspector" aria-label="Task inspector">
       <div className="inspector-heading">
         <span>Task details</span>
-        <button
-          className="icon-button"
-          aria-label={`Edit ${task.title}`}
-          title="Edit task"
-          onClick={() => edit(task)}
-        >
-          <MoreHorizontal size={16} />
-        </button>
+        <div className="actions">
+          <button
+            className="icon-button"
+            aria-label={`Edit ${task.title}`}
+            title="Edit task"
+            onClick={() => edit(task)}
+          >
+            <MoreHorizontal size={16} />
+          </button>
+          {dismiss}
+        </div>{" "}
       </div>
       <div className="inspector-scroll">
         <h2>{task.title}</h2>
         <p className="hint">{project?.name}</p>
+        <div className="inspector-task-actions">
+          {task.status !== "done" && task.status !== "blocked" && (
+            <button
+              className="button"
+              disabled={busy || state.meta.recovery_required}
+              onClick={() => schedule(task)}
+            >
+              <CalendarPlus size={13} />
+              Schedule task
+            </button>
+          )}
+          <button className="button" onClick={() => edit(task)}>
+            Edit task
+          </button>
+          {task.status !== "done" && (
+            <TaskTimerButton
+              snapshot={snapshot}
+              task={task}
+              start={start}
+              stop={stop}
+              busy={busy}
+            />
+          )}
+        </div>
         <section className="inspector-task-time" aria-label="Task time spent">
           <span className="hint">Time spent</span>
           <TaskTimeReadout snapshot={snapshot} task={task} now={now} />
-          <p className="hint">
-            All sessions, including the live timer. Breaks, recovery and
-            unreviewed gaps are excluded.
-          </p>
         </section>
         <dl className="properties">
           <div>
@@ -1290,20 +1349,6 @@ export function TaskInspector({
                     : task.status === "in_progress"
                       ? "In progress"
                       : "Open"}
-            </dd>
-          </div>
-          <div>
-            <dt>Priority</dt>
-            <dd className="capitalize">{task.priority}</dd>
-          </div>
-          <div>
-            <dt>Task type</dt>
-            <dd>
-              {task.timer_mode === "planned"
-                ? "Auto-stop at planned finish"
-                : task.timer_mode === "deadline"
-                  ? "Auto-stop at deadline"
-                  : "Standard"}
             </dd>
           </div>
           <div>
@@ -1331,18 +1376,10 @@ export function TaskInspector({
             </dd>
           </div>
           <div>
-            <dt>Original estimate</dt>
-            <dd>{duration(task.original_seconds)}</dd>
-          </div>
-          <div>
             <dt>Remaining</dt>
             <dd>
               {duration(forecast?.remaining_seconds ?? task.estimate_seconds)}
             </dd>
-          </div>
-          <div>
-            <dt>Original due</dt>
-            <dd>{dateTime(task.original_deadline, timezone)}</dd>
           </div>
           <div>
             <dt>Agreed due</dt>
@@ -1380,10 +1417,6 @@ export function TaskInspector({
                   : "Needs review"}
             </dd>
           </div>
-          <div>
-            <dt>Working shift</dt>
-            <dd>{forecast ? signed(forecast.shift_seconds) : "—"}</dd>
-          </div>
           {forecast && forecast.late_seconds > 0 && (
             <div>
               <dt>Beyond deadline</dt>
@@ -1392,89 +1425,77 @@ export function TaskInspector({
               </dd>
             </div>
           )}
-          {forecast?.low_finish !== null &&
-            forecast?.low_finish !== undefined && (
-              <div>
-                <dt>Low scenario</dt>
-                <dd>{dateTime(forecast.low_finish, timezone)}</dd>
-              </div>
-            )}
-          {forecast?.high_finish !== null &&
-            forecast?.high_finish !== undefined && (
-              <div>
-                <dt>High scenario</dt>
-                <dd>{dateTime(forecast.high_finish, timezone)}</dd>
-              </div>
-            )}
         </dl>
         {forecast?.remaining_seconds === 0 && task.status !== "done" && (
           <p className="warning-text">
             Estimate used. Complete or re-estimate this task.
           </p>
         )}
-        <p className="hint schedule-explanation">
-          Due is a finish-by deadline. Scheduled start reserves work; forecast
-          finish is an estimate.
-        </p>
         {automatic.detail && (
           <p className="warning-text auto-start-explanation">
             {automatic.detail}
           </p>
         )}
-        {project && (
-          <section className="inspector-section">
-            <h3>Working hours</h3>
-            <p className="hint">
-              {projectHours(project, snapshot)}. Work outside these hours moves
-              to the next available period.
-            </p>
-            <button
-              className="button"
-              disabled={busy || state.meta.recovery_required}
-              onClick={() => editProject(project)}
-            >
-              Edit project hours
-            </button>
-          </section>
-        )}
-        {task.timer_mode === "planned" && (
-          <p className="hint">
-            Auto-stop follows Planned finish. Due by is a separate commitment.
-            Hatching shows time left on the timer.
-          </p>
-        )}
-        {task.timer_mode === "deadline" && (
-          <p className="hint">
-            Auto-stop follows Agreed due. Resizing planned time changes this
-            cutoff only when you also revise the deadline.
-          </p>
-        )}
-        <div className="inspector-task-actions">
-          {task.status !== "done" && task.status !== "blocked" && (
-            <button
-              className="button"
-              disabled={busy || state.meta.recovery_required}
-              onClick={() => schedule(task)}
-            >
-              <CalendarPlus size={13} />
-              Schedule task
-            </button>
+        <details className="inspector-section">
+          <summary>Details</summary>
+          <dl className="properties">
+            <div>
+              <dt>Priority</dt>
+              <dd className="capitalize">{task.priority}</dd>
+            </div>
+            <div>
+              <dt>Task type</dt>
+              <dd>
+                {task.timer_mode === "planned"
+                  ? "Auto-stop at planned finish"
+                  : task.timer_mode === "deadline"
+                    ? "Auto-stop at deadline"
+                    : "Standard"}
+              </dd>
+            </div>
+            <div>
+              <dt>Original estimate</dt>
+              <dd>{duration(task.original_seconds)}</dd>
+            </div>
+            <div>
+              <dt>Original due</dt>
+              <dd>{dateTime(task.original_deadline, timezone)}</dd>
+            </div>
+            <div>
+              <dt>Working shift</dt>
+              <dd>{forecast ? signed(forecast.shift_seconds) : "—"}</dd>
+            </div>
+            {forecast?.low_finish !== null &&
+              forecast?.low_finish !== undefined && (
+                <div>
+                  <dt>Low scenario</dt>
+                  <dd>{dateTime(forecast.low_finish, timezone)}</dd>
+                </div>
+              )}
+            {forecast?.high_finish !== null &&
+              forecast?.high_finish !== undefined && (
+                <div>
+                  <dt>High scenario</dt>
+                  <dd>{dateTime(forecast.high_finish, timezone)}</dd>
+                </div>
+              )}
+          </dl>
+          {project && (
+            <section className="project-hours-details">
+              <h3>Working hours</h3>
+              <p className="hint">{projectHours(project, snapshot)}</p>
+              <button
+                className="button"
+                disabled={busy || state.meta.recovery_required}
+                onClick={() => editProject(project)}
+              >
+                Edit project hours
+              </button>
+            </section>
           )}
-          <button className="button" onClick={() => edit(task)}>
-            Edit task
-          </button>
-          {task.status !== "done" && (
-            <TaskTimerButton
-              snapshot={snapshot}
-              task={task}
-              start={start}
-              stop={stop}
-              busy={busy}
-            />
-          )}
-        </div>
-        <section className="inspector-section">
-          <h3>Why it moved</h3>
+        </details>
+        <details className="inspector-section">
+          <summary>Why it moved</summary>
           {impacts.length ? (
             <ol className="impact-history">
               {impacts.map((i) => (
@@ -1497,10 +1518,7 @@ export function TaskInspector({
           ) : (
             <p className="hint">No recorded forecast changes for this task.</p>
           )}
-          <p className="hint">
-            Recent recorded impacts. Original commitments stay separate.
-          </p>
-        </section>
+        </details>
       </div>
       <button className="button inspector-report" onClick={report}>
         <FileText size={14} />
@@ -1680,55 +1698,55 @@ export function TimerStrip({
     (task) => task.id === active?.activity.task_id,
   );
   const total = activeTask ? taskTime(activeTask, snapshot, now) : null;
-  const seconds = Math.floor(
-    Math.max(0, ((display?.end ?? now) - (active?.start ?? now)) / 1000),
-  );
-  const timer = `${Math.floor(seconds / 3600) > 0 ? `${Math.floor(seconds / 3600)}:` : ""}${String(Math.floor(seconds / 60) % 60).padStart(2, "0")}:${String(seconds % 60).padStart(2, "0")}`;
+  const elapsed = Math.max(0, (display?.end ?? now) - (active?.start ?? now));
   return (
     <section
       className={`timer-strip ${active ? "active-bar" : ""}`}
       aria-label="Activity timer"
     >
-      {display?.gap ? (
-        <PauseCircle size={17} className="warning-text" />
-      ) : active ? (
-        <CircleDot
-          size={17}
-          className={
-            snapshot.state.meta.recovery_required
-              ? "warning-text"
-              : "tracking-icon"
-          }
-        />
-      ) : (
-        <Circle size={17} />
-      )}
+      <span className="timer-icon">
+        {display?.gap ? (
+          <PauseCircle size={17} className="warning-text" />
+        ) : active ? (
+          <CircleDot
+            size={17}
+            className={
+              snapshot.state.meta.recovery_required
+                ? "warning-text"
+                : "tracking-icon"
+            }
+          />
+        ) : (
+          <Circle size={17} />
+        )}
+      </span>
       <div className="timer-description">
         <strong>{active?.activity.title ?? "Not tracking"}</strong>
         <small>
           {display && !display.running
             ? display?.label
             : active
-              ? `${active.activity.category} · started ${clock(active.start, snapshot.state.meta.calendar.timezone)}${cutoff !== null ? ` · auto-stops ${clock(cutoff, snapshot.state.meta.calendar.timezone)}` : ""}`
-              : "Select a task or capture an interruption"}
+              ? cutoff === null
+                ? `Started ${clock(active.start, snapshot.state.meta.calendar.timezone)}`
+                : `Stops ${clock(cutoff, snapshot.state.meta.calendar.timezone)}`
+              : null}
         </small>
       </div>
       {active ? (
         <>
           <div className="timer-clocks">
             <span>
-              <small>Session</small>
-              <time className="elapsed mono" aria-label="Elapsed activity time">
-                {timer}
+              <time className="elapsed" aria-label="Elapsed activity time">
+                {elapsedTime(elapsed)}
               </time>
             </span>
-            {total && (
-              <span>
-                <small>Task total</small>
-                <time className="mono" aria-label="Active task total time">
+            {total && total.totalMillis > elapsed && (
+              <small>
+                <time aria-label="Active task total time">
                   {elapsedTime(total.totalMillis)}
-                </time>
-              </span>
+                </time>{" "}
+                total
+              </small>
             )}
           </div>
           {snapshot.state.meta.resume_stack.length > 0 && (
@@ -1757,7 +1775,7 @@ export function TimerStrip({
               </button>
             )}
           <button
-            className="button"
+            className="button timer-interrupt"
             disabled={snapshot.state.meta.recovery_required}
             onClick={capture}
           >
@@ -1785,8 +1803,8 @@ export function TimerStrip({
               Start task
             </button>
           )}
-          <button className="button" onClick={capture}>
-            <Plus size={13} />
+          <button className="button timer-interrupt" onClick={capture}>
+            <Zap size={13} />
             Capture interruption
           </button>
         </>

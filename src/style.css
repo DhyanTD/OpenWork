@@ -214,15 +214,6 @@ textarea {
   margin-left: 4px;
   min-height: 32px;
 }
-.chrome-context {
-  color: var(--muted);
-  font-size: 12px;
-  border-left: 1px solid var(--line);
-  padding-left: 11px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
 .chrome-spacer,
 .toolbar-spacer {
   flex: 1;
@@ -618,6 +609,7 @@ textarea {
 }
 .task-inspector {
   grid-column: 5;
+  background: var(--surface);
   min-width: 0;
   min-height: 0;
   display: flex;
@@ -672,7 +664,20 @@ textarea {
   display: flex;
   gap: 7px;
   flex-wrap: wrap;
-  margin-top: 16px;
+  margin: 12px 0;
+}
+.inspector-empty {
+  padding-inline: 14px;
+}
+.inspector-section summary {
+  cursor: pointer;
+  color: var(--muted);
+}
+.inspector-section[open] summary {
+  margin-bottom: 12px;
+}
+.project-hours-details .hint {
+  margin-block: 4px 8px;
 }
 .inspector-section {
   margin-top: 21px;
@@ -825,9 +830,6 @@ textarea {
 }
 .task-table .actions {
   flex-wrap: nowrap;
-}
-.schedule-explanation {
-  margin: 12px 0;
 }
 .lane-empty > button {
   margin: 12px auto 0;
@@ -1735,9 +1737,6 @@ pre {
   .date-controls {
     gap: 0;
   }
-  .chrome-context {
-    display: none;
-  }
   .properties {
     font-size: 11px;
   }
@@ -1884,9 +1883,6 @@ kbd {
   max-width: 270px;
 }
 @media (max-width: 760px) {
-  .chrome-context {
-    display: none;
-  }
   .command-trigger {
     width: min(330px, 65%);
   }
@@ -1913,9 +1909,6 @@ kbd {
 .plan-block.short-block {
   padding: 2px 5px 12px;
   gap: 0;
-}
-.plan-block.short-block .block-project {
-  display: none;
 }
 .plan-block.short-block .block-time {
   font-size: 10px;
@@ -2351,7 +2344,7 @@ kbd {
   color: var(--muted);
 }
 .inspector-task-time {
-  margin-top: 20px;
+  margin-top: 13px;
   padding-bottom: 12px;
   border-bottom: 1px solid var(--line);
 }
@@ -2367,28 +2360,37 @@ kbd {
   line-height: 1.5;
   margin-bottom: 0;
 }
-.timer-clocks {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  min-width: 90px;
+.timer-icon {
+  display: grid;
+  place-items: center;
+  width: 31px;
+  height: 31px;
+  border-radius: 7px;
+  color: var(--muted);
+  border: 1px solid var(--line);
 }
-.timer-clocks > span {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 12px;
+.active-bar .timer-icon {
+  background: var(--green-bg);
+}
+.timer-strip .timer-interrupt {
+  color: var(--orange);
+  border-color: color-mix(in srgb, var(--orange) 45%, var(--line));
+}
+.timer-clocks {
+  display: grid;
+  justify-items: end;
+  gap: 2px;
+  font-variant-numeric: tabular-nums;
+}
+.timer-clocks .elapsed {
+  font-size: 18px;
+  font-weight: 630;
+  line-height: 1.15;
+  margin: 0;
 }
 .timer-clocks small {
   color: var(--muted);
   font-size: 10px;
-}
-.timer-clocks time {
-  margin: 0;
-  font-size: 11px;
-}
-.timer-clocks .elapsed {
-  font-size: 14px;
 }
 @container (max-width: 720px) {
   .task-table th:nth-child(2),
@@ -2552,13 +2554,16 @@ kbd {
 }
 
 .day-workspace {
+  position: relative;
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(358px, 43%);
+  grid-template-rows: minmax(0, 1fr);
   flex: 1;
   min-height: 0;
   min-width: 0;
 }
 .day-board {
+  grid-area: 1 / 1;
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   align-content: start;
@@ -2571,14 +2576,22 @@ kbd {
   min-width: 0;
 }
 .board-day-heading {
+  padding-bottom: 10px;
+  margin-bottom: 8px;
+  border-bottom: 1px solid var(--line);
+}
+.board-date-title,
+.board-date-meta {
   display: flex;
   flex-wrap: wrap;
-  align-items: start;
+  align-items: center;
   justify-content: space-between;
   gap: 5px;
-  min-height: 74px;
-  padding-bottom: 10px;
-  border-bottom: 1px solid var(--line);
+}
+.board-date-meta {
+  min-height: 20px;
+  font-size: 11px;
+  color: var(--muted);
 }
 .board-day-heading h1 {
   font-size: clamp(23px, 2.35vw, 33px);
@@ -2591,12 +2604,8 @@ kbd {
   color: var(--muted);
   font-weight: 550;
 }
-.board-day-heading time,
-.board-workload {
-  font-size: 11px;
-  color: var(--muted);
-}
 .board-day-heading .date-controls {
+  max-width: 100%;
   margin-left: auto;
 }
 .board-day-heading .date-controls input {
@@ -2610,11 +2619,8 @@ kbd {
 }
 .board-day-heading .date-controls input:focus {
   width: 111px;
+  min-width: 0;
   color: var(--text);
-}
-.board-workload {
-  min-height: 23px;
-  padding: 5px 0 0;
 }
 .board-task-list {
   display: grid;
@@ -2696,7 +2702,28 @@ kbd {
   color: var(--muted);
   padding: 0 0 4px 7px;
 }
+.day-inspector {
+  grid-area: 1 / 1;
+  justify-self: end;
+  position: relative;
+  z-index: 6;
+  display: grid;
+  grid-template-columns: 4px minmax(0, 1fr);
+  min-height: 0;
+  max-width: 100%;
+  box-shadow: -8px 0 24px var(--shadow);
+}
+.day-inspector .pane-divider[aria-label="Resize inspector"] {
+  grid-column: 1;
+}
+.day-inspector .task-inspector {
+  position: static;
+  grid-column: 2;
+  width: auto;
+  box-shadow: none;
+}
 .day-calendar {
+  grid-area: 1 / 2;
   min-width: 0;
   min-height: 0;
   display: flex;
@@ -2729,7 +2756,14 @@ kbd {
     overflow: visible;
     padding-block: 14px;
   }
+  .day-inspector {
+    position: absolute;
+    grid-area: auto;
+    inset: 0 0 auto auto;
+    height: min(455px, 100%);
+  }
   .day-calendar {
+    grid-area: 2 / 1;
     min-height: 430px;
     border-left: 0;
     border-top: 1px solid var(--line);

@@ -467,6 +467,7 @@ export default function Timeline({
                     <span className="block-time">
                       {clock(start, state.meta.calendar.timezone)}–
                       {clock(end, state.meta.calendar.timezone)}
+                      {end > start && end - start < 60_000 && " · <1m"}
                     </span>
                   </div>
                   {!block.pinned && (
@@ -484,7 +485,7 @@ export default function Timeline({
             })}
             {plannedPositions.length === 0 && (
               <div className="lane-empty">
-                No planned work
+                <p>No planned work</p>
                 {schedule && (
                   <button className="button" onClick={schedule}>
                     Schedule selected task
@@ -669,15 +670,6 @@ export function ScheduleTaskForm({
             onChange={(event) => setStart(event.target.value)}
           />
         </label>
-        <p className="hint">
-          Breaks, fixed events and other manually scheduled work are skipped.
-          This replaces this task’s future reservations; other automatic work
-          may move. Review all changes before applying.
-        </p>
-        <p className="hint">
-          A deadline is a finish-by time. Scheduling does not change your
-          deadline, start a timer or record actual work.
-        </p>
       </Form>
     </Dialog>
   );

@@ -199,9 +199,7 @@ export function BreakEditor({
           </label>
         </fieldset>
         <p className="hint">
-          Preview changes planned time only. Start a break explicitly to pause
-          task tracking and record the break. Resume previous ends the break and
-          returns to your task.
+          To record a break, open it on the timeline and choose Start.
         </p>
       </Form>
     </Dialog>

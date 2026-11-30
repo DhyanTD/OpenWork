@@ -360,7 +360,6 @@ export function TaskForm({
             snapshot.state.projects.find((p) => p.id === project),
             snapshot,
           )}
-          . Starts outside this period use the next available time.
         </p>
         <label className="checkbox">
           <input
@@ -392,13 +391,11 @@ export function TaskForm({
           />
           Auto-start timer
         </label>
-        <p className="hint">
-          Existing reservations stay fixed; flexible breaks follow the task. A
-          passed start uses the next available slot.{" "}
-          {scheduled && autoStart
-            ? "Auto-start waits for current activity. Open Work must be running; missed starts are not backfilled."
-            : "The timer starts only when you press Start."}
-        </p>
+        {scheduled && autoStart && (
+          <p className="hint">
+            Starts while Open Work is running. Waits for the current timer.
+          </p>
+        )}
         <div className="form-row task-timing-row">
           <label>
             Due by ({timerMode === "deadline" ? "required" : "optional"}) ·{" "}
@@ -424,11 +421,7 @@ export function TaskForm({
             />
           </label>
         </div>
-        <p className="hint">
-          Changing either field updates the other from Start at. If that time
-          has passed or scheduling is off, calculation starts at the next whole
-          minute. Breaks and busy periods can move the planned reservation.
-        </p>
+        <p className="hint">Due by and remaining effort update together.</p>
         {timingBusy && (
           <p className="hint" role="status">
             Updating task timing…
@@ -451,24 +444,6 @@ export function TaskForm({
             <option value="deadline">Auto-stop at deadline</option>
           </select>
         </label>
-        {timerMode === "planned" && (
-          <p className="hint">
-            The timer stops at the last accepted planned finish. Rescheduling
-            updates that limit. Due by remains a separate commitment. Schedule
-            the task before starting its timer.
-          </p>
-        )}
-        {timerMode === "deadline" && (
-          <p className="hint">
-            The timer stops at the agreed due time, even with the window hidden.
-            The task stays open for review. Extending its due time extends the
-            timer limit. Restart or sleep gaps still need review.
-          </p>
-        )}
-        <p className="hint">
-          Due by is a finish-by deadline. Saving confirms the displayed effort
-          and due time. Your original commitment stays in the history.
-        </p>
         {task ? (
           <>
             <div className="form-row">

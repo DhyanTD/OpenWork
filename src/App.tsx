@@ -11,6 +11,7 @@ import { isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
+  CalendarCheck2,
   Check,
   ChevronLeft,
   ChevronRight,
@@ -18,7 +19,6 @@ import {
   Coffee,
   LocateFixed,
   PanelsTopLeft,
-  RotateCcw,
   X,
 } from "lucide-react";
 import type {
@@ -171,6 +171,15 @@ export default function App() {
   }, [appearance]);
   useEffect(() => {
     function shortcut(event: KeyboardEvent) {
+      if (
+        event.key === "Escape" &&
+        !event.defaultPrevented &&
+        inspectorOpen &&
+        !document.querySelector("dialog[open]")
+      ) {
+        setInspectorOpen(false);
+        return;
+      }
       if ((!event.ctrlKey && !event.metaKey) || event.altKey || event.repeat)
         return;
       const key = event.key.toLowerCase();
@@ -196,7 +205,7 @@ export default function App() {
     }
     window.addEventListener("keydown", shortcut);
     return () => window.removeEventListener("keydown", shortcut);
-  }, [commandsOpen, setSidebarOpen, setInspectorOpen]);
+  }, [commandsOpen, inspectorOpen, setSidebarOpen, setInspectorOpen]);
   const current = useRef<Snapshot | null>(null);
   const closing = useRef(false);
   const welcomed = useRef(false);
@@ -224,9 +233,8 @@ export default function App() {
     if (!snapshot) return;
     const today = localDate(now, snapshot.state.meta.calendar.timezone);
     if (
-      previousToday.current &&
-      previousToday.current !== today &&
-      date === previousToday.current
+      previousToday.current === null ||
+      (previousToday.current !== today && date === previousToday.current)
     )
       setDate(today);
     previousToday.current = today;
@@ -540,7 +548,11 @@ export default function App() {
   ];
   const isDayBoard = page === "Day plan" && view === "day";
   const dateControls = (
-    <div className="date-controls">
+    <div
+      className="date-controls"
+      role="group"
+      aria-label="Timeline date controls"
+    >
       <button
         className="icon-button"
         aria-label="Previous day"
@@ -585,7 +597,7 @@ export default function App() {
   const timelineTools = (
     <div className="timeline-tools">
       {page === "Day plan" && (
-        <div className="view-toggle" aria-label="Timeline view">
+        <div className="view-toggle" role="group" aria-label="Timeline view">
           <button
             aria-pressed={view === "day"}
             className={view === "day" ? "selected" : ""}
@@ -627,7 +639,7 @@ export default function App() {
             void replan();
           }}
         >
-          <RotateCcw size={15} />
+          <CalendarCheck2 size={15} />
         </button>
       )}
       <ActionMenu
@@ -656,15 +668,42 @@ export default function App() {
       />
     </div>
   );
+  const inspectorSize = Math.max(232, Math.min(360, inspectorWidth));
+  const inspectorDivider = (
+    <PaneDivider
+      side="inspector"
+      value={inspectorSize}
+      min={232}
+      max={360}
+      change={setInspectorWidth}
+    />
+  );
+  const inspector = (
+    <TaskInspector
+      now={now}
+      snapshot={snapshot}
+      task={selected}
+      segment={inspectedSegment}
+      edit={(task) => setModal({ kind: "task", task })}
+      correct={(segment) => setModal({ kind: "manual", segment })}
+      start={start}
+      stop={() => run({ kind: "stop" })}
+      busy={pending > 0}
+      schedule={(task) => setModal({ kind: "schedule", task })}
+      report={() => setPage("Reports")}
+      close={() => setInspectorOpen(false)}
+      clearSegment={() => setSelectedSegment(null)}
+      editProject={(project) => setModal({ kind: "project", project })}
+    />
+  );
   const layout = {
     "--sidebar-size": sidebarOpen
       ? `${Math.max(176, Math.min(300, sidebarWidth))}px`
       : "0px",
     "--sidebar-divider": sidebarOpen ? "3px" : "0px",
-    "--inspector-size": showInspector
-      ? `${Math.max(232, Math.min(360, inspectorWidth))}px`
-      : "0px",
-    "--inspector-divider": showInspector ? "4px" : "0px",
+    "--inspector-size":
+      showInspector && !isDayBoard ? `${inspectorSize}px` : "0px",
+    "--inspector-divider": showInspector && !isDayBoard ? "4px" : "0px",
   } as CSSProperties;
 
   return (
@@ -791,6 +830,12 @@ export default function App() {
                 stop={() => run({ kind: "stop" })}
                 busy={pending > 0}
               />
+              {showInspector && (
+                <div className="day-inspector" style={{ width: inspectorSize }}>
+                  {inspectorDivider}
+                  {inspector}
+                </div>
+              )}
               <section className="day-calendar" aria-label="Timeline">
                 <header className="day-calendar-heading">
                   <h2>Timeline</h2>
@@ -930,30 +975,10 @@ export default function App() {
             run={run}
           />
         </main>
-        {showInspector && (
+        {showInspector && !isDayBoard && (
           <>
-            <PaneDivider
-              side="inspector"
-              value={Math.max(232, Math.min(360, inspectorWidth))}
-              min={232}
-              max={360}
-              change={setInspectorWidth}
-            />
-            <TaskInspector
-              now={now}
-              snapshot={snapshot}
-              task={selected}
-              segment={inspectedSegment}
-              edit={(task) => setModal({ kind: "task", task })}
-              correct={(segment) => setModal({ kind: "manual", segment })}
-              start={start}
-              stop={() => run({ kind: "stop" })}
-              busy={pending > 0}
-              schedule={(task) => setModal({ kind: "schedule", task })}
-              report={() => setPage("Reports")}
-              clearSegment={() => setSelectedSegment(null)}
-              editProject={(project) => setModal({ kind: "project", project })}
-            />
+            {inspectorDivider}
+            {inspector}
           </>
         )}
       </div>
@@ -961,19 +986,6 @@ export default function App() {
         <span className="local-status">
           <i />
           {pending > 0 ? "Saving…" : "Saved locally"}
-        </span>
-        <span>
-          {
-            state.tasks.filter(
-              (t) =>
-                t.status !== "done" &&
-                t.deleted_at == null &&
-                state.projects.some(
-                  (p) => p.id === t.project_id && !p.archived,
-                ),
-            ).length
-          }{" "}
-          open tasks
         </span>
         {risks > 0 && (
           <span className="warning-text">{risks} deadline risks</span>
