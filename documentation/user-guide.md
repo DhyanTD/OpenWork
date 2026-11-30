@@ -2,6 +2,8 @@
 
 ## Plan a day
 
+**Today** and **Tomorrow** sit beside the day timeline. **Add task** under either day sets the start date in the draft. Drag a task onto **Planned** to review a new time. For keyboard scheduling, open the task and choose **Schedule task**.
+
 Day and Week timelines show the full local day, from **00:00** through **24:00**. Scroll the center pane to reach early morning or late-night time; the bottom activity timer stays visible. Working hours still control automatic scheduling and forecasts, and do not hide hours from the timeline.
 
 Opening today's timeline automatically brings the current hour into view, including late at night. **Today** and the **Go to today** command bring it back after you scroll elsewhere. The Week view reveals the current-time marker in today's column. Clock ticks and background refreshes preserve your manual scroll position.
@@ -22,13 +24,13 @@ Fixed events reserve calendar space without logging work. Planning is bounded to
 
 ## Capture the real day
 
-Each task shows **Time spent** in the task list and details. The sidebar shows its clock after tracking begins. Time uses hours, minutes and seconds. The total includes earlier sessions across dates and the live session. **Live** shows the current session separately. The bottom bar also separates **Session** and **Task total**.
+Each task shows **Time spent** in the task list and details. The sidebar shows its clock after tracking begins. Time uses hours, minutes and seconds. The total includes earlier sessions across dates and the live session. **Live** shows the current session separately. The bottom bar shows the live session and adds the task total when earlier work is recorded.
 
 Use the task's Start/Stop button to control its timer. Starting again adds a session to the same task total. Interrupting it pauses its clock; **Resume previous** continues in a new session. Breaks, recovery and unreviewed gaps do not count toward task time. Approximate work is labelled within the total. Correcting recorded work updates the total while retaining the earlier record. Moving or resizing a plan does not add work.
 
 Start a task. When something interrupts it, choose **Interrupt**, describe the work, give a reason and an initial estimate. Private requester details stay out of the default manager report. Nested interruptions preserve the resume chain.
 
-Choose **Resume previous**, **Record recovery** or stop when finished. Recovery is optional actual time, not an automatic penalty. Use **Log past work** for missed records and **Activity** to correct closed records. Corrections require a reason and retain the earlier record. Overlaps must be explicitly resolved.
+Choose **Resume previous**, **Record recovery** or stop when finished. Recovery is optional actual time, not an automatic penalty. Use **More actions → Log past work** for missed records and **Activity** to correct closed records. Corrections require a reason and retain the earlier record. Overlaps must be explicitly resolved.
 
 After restart or a detected timer gap, review whether to stop at the last heartbeat, leave an unclassified gap and resume now, or confirm that you worked continuously. Do not use continuous confirmation to fill unknown time.
 
@@ -50,7 +52,7 @@ For an optional Hyprland binding, configure your own executable path in the sugg
 
 ## Workspace controls
 
-Select a sidebar task to inspect its estimate, deadlines, current forecast and recorded impact. Its play button starts actual tracking. Selecting alone never logs time. The timer stays at the bottom when changing views.
+Select a task on the board, in the sidebar or on the timeline to open its details. Expand **Details** for the original commitment and project hours, or **Why it moved** for schedule history. The play button starts actual tracking. The timer stays at the bottom when changing views.
 
 ### Read the sidebar by scheduled date
 
@@ -74,7 +76,7 @@ In the native app, drag the top bar to move the window and use its minimize/maxi
 
 When a task is tracking, its action changes from the play icon to the square Stop icon everywhere. The task list says Running and the inspector shows Timer: Running. Stopping a timer keeps the task open; finishing the task is a separate edit.
 
-Two planned blocks with the same title can be two parts of one task, for example before and after lunch. Today now says “1 task · 2 blocks” and labels each part. Planned time has dashed edges and diagonal hatching; actual time uses solid edges and recorded/live icons. Actual sessions count starts and stops, not additional tasks. Previously recorded sessions remain in history.
+Two planned blocks with the same title can be parts of one task, for example before and after lunch. The board shows one row for the task on each reserved day, and the timeline labels the separate parts. Dashed blue blocks show planned work. Solid green shows recorded work, and green hatching marks time until auto-stop.
 
 ## Start a task on a specific future day
 
@@ -95,9 +97,9 @@ If you previously entered the intended start in Due by, clear or revise that val
 
 ## Add and adjust breaks
 
-Use the chips above the day timeline: **Coffee 20m**, **Lunch 40m**, **Short break 10m**, or **Custom break**. Choose a time, label and duration, then preview. Breaks appear in their own labelled lane beside Planned and Actual. They reserve time. To take a break, open its chip with Enter or double-click and choose **Start Coffee now**, **Start Lunch now** or the matching label. This closes the current work session at the moment you start the break. **Resume previous** ends the recorded break and returns to the task if its timer limit still allows it. Scheduling a break alone records no actual time.
+Open **Break** above the day timeline and choose **Coffee 20m**, **Lunch 40m**, **Short break 10m** or **Custom break**. Choose a time, label and duration, then preview. Planned breaks appear alongside tasks in **Planned**. To take a break, open its chip with Enter or double-click and choose **Start Coffee now**, **Start Lunch now** or the matching label. This closes the current work session at the moment you start the break. **Resume previous** ends the recorded break and returns to the task if its timer limit still allows it. Scheduling a break alone records no actual time.
 
-Adding, resizing, moving or removing a break adjusts only work already reserved. If your plan contains only lunch, extending it leaves Planned empty and keeps lunch at your chosen time. Older unfinished tasks and unscheduled backlog are not added or used to push the break later. Their work dates and deadlines stay unchanged. The same restriction applies when resizing a scheduled task. Use **Schedule task** or the separate **Review schedule** action to deliberately reserve additional work.
+Adding, resizing, moving or removing a break adjusts only work already reserved. If your plan contains only lunch, extending it changes the lunch block alone. Older unfinished tasks and unscheduled backlog are not added or used to push the break later. Their work dates and deadlines stay unchanged. The same restriction applies when resizing a scheduled task. Use **Schedule task** or the separate **Review schedule** action to deliberately reserve additional work.
 
 The default is **Move break after the task**. For work scheduled 11:00–12:00 and a 30-minute break requested at 11:30, the preview places the break at 12:00–12:30 and keeps the task continuous. Choose **Keep break time; move remaining work later** if the break must remain at 11:30. The task then continues after the break and its forecast finish moves to 12:30. The review asks whether to extend an affected agreed deadline; leave it unchecked to preserve the current due date. Original deadlines always remain in history.
 

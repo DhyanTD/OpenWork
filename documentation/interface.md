@@ -1,16 +1,16 @@
 # Workspace interface
 
-The approved Workspace direction is implemented as a desktop window with a compact title bar, a project/task sidebar, a scrollable center pane and a task inspector. The activity timer and local-save status remain visible across navigation. There are no page-level hero sections or metric cards. Sidebar and inspector sizes, visibility, selected task and appearance are remembered as presentation preferences on this device; business records remain in SQLite.
+Today and Tomorrow share the task board beside the day timeline. The board shows each day's reservations, unscheduled work and completed tasks. Split reservations still appear as one row per task per day. Use a day's Add task button to set the intended start date, or drag a task onto Planned to open schedule review. For keyboard scheduling, select the task and choose Schedule task.
 
-Select a task from its sidebar row, task table or planned block. The inspector shows its original estimate, remaining effort, original/latest deadline, forecast, optional low/high scenarios and recent recorded impact entries. Selecting actual work opens activity details; closed records can be corrected there. No inferred causes or deadlines are written by selection.
+Select a task from the board, project tree, task list or timeline. The inspector opens beside the timeline without moving its cards. Expand **Details** for the original estimate and deadline, priority, timer type, scenarios and project hours. Expand **Why it moved** for recorded impacts. Selecting actual work opens activity details and correction controls.
 
 Start work with a task's play control. Capture an interruption to keep the prior activity's place, then resume it or explicitly record recovery. The bottom timer stays visible in Reports, Activity, Integrations and Settings. Restart/suspend gaps still need review. Closing a native window while tracking offers Cancel, Stop and close, or Keep tracking in background.
 
-At smaller desktop sizes, secondary toolbar actions move to More actions so the date controls and capture remain on one row.
+New task is in the title bar. The timeline offers Day, Week, Break and Review schedule. More actions contains Log past work, Fixed event and Undo schedule when available.
 
 The center timeline retains separate planned/actual lanes. Pointer move, bottom-handle resize, Enter/double-click editing, five-minute arrow-key moves and Shift+arrow resize all open schedule review before Apply. Numeric fields allow cross-day moves and split/pin operations. Fixed events reserve capacity without creating actual work. Dotted outlines retain the original accepted plan. Small adjacent actual records have staggered selection targets so they remain accessible; their timestamps/accounting are unchanged and their details show exact times.
 
-`Ctrl+K` opens searchable commands and tasks; arrow keys navigate and Enter executes the selected command. `Ctrl+Shift+I` opens quick interruption capture, `Ctrl+B` toggles the sidebar, and `Ctrl+Shift+B` toggles the task inspector. Escape closes dialogs. Shortcuts do not replace a form that is already open. Selecting a task through command search does not start its timer.
+`Ctrl+K` opens searchable commands and tasks; arrow keys navigate and Enter executes the selected command. `Ctrl+Shift+I` opens quick interruption capture, `Ctrl+B` toggles the sidebar, and `Ctrl+Shift+B` toggles the task inspector. Escape closes dialogs or the inspector. Shortcuts do not replace a form that is already open. Selecting a task through command search does not start its timer.
 
 Drag a pane divider, or focus it and use arrow keys, Home or End, to resize. Settings provides Follow system, Light and Dark themes. The native title bar supports dragging/double-click maximize and real minimize/maximize/close buttons. Browser development omits native window controls. Window operations have narrowly scoped Tauri permissions; the renderer still has no arbitrary filesystem, shell or SQL access.
 
@@ -22,7 +22,7 @@ The task tree/table shows at most 100 matching tasks; refine search for larger w
 
 Start becomes Stop for the active task in the project tree, task list and inspector. The task row shows Running and a distinct icon; the inspector shows the timer state explicitly. Stop closes the recorded session without completing the task. Controls wait for the current save and remain disabled during unresolved timer-gap review.
 
-A task may reserve several blocks when work spans a break, another reservation or another workday. Today shows unique task counts and block counts separately, and labels split reservations as parts of one task. The task list remains one row per task. Dashed, hatched calendar blocks are planned time; solid activity blocks are actual sessions, with a Live indicator for an open timer. Dotted outlines mark the original plan. Select an actual session for its exact times. Existing actual sessions are retained independently of planned parts.
+A task may reserve several blocks when work spans a break, another reservation or another workday. The calendar labels these as parts of the same task. Blue blocks with dashed borders show planned work. Green fill shows recorded work, and green hatching shows time until a scheduled timer stop. Dotted outlines mark the original plan. Select an actual session for its exact times.
 
 ## Explicit work starts and due dates (0.1.3)
 
@@ -32,7 +32,7 @@ Task rows, task details and schedule review distinguish Scheduled start, Forecas
 
 ## Visible breaks and duration controls (0.1.4)
 
-The day workspace has Planned, Breaks and Actual lanes on one time axis. Coffee, Lunch, Short break and Custom presets open an editable form; five-minute drag/resize gestures and keyboard controls produce a review. Short adjacent blocks stagger so their minimum clickable targets stay individually selectable without altering timestamps. Exact task-duration editing offers a separate remaining-effort checkbox. Deadline extensions are per-task and opt-in. Every proposal can be cancelled without writing records.
+Planned and Actual share one time axis. The Break menu opens an editable Coffee, Lunch, Short break or Custom preset. Planned breaks appear with tasks and fixed events in Planned. Dragging, resizing and keyboard edits open a review. Short adjacent blocks stagger so their minimum clickable targets stay individually selectable without altering timestamps. Exact task-duration editing offers a separate remaining-effort checkbox. Deadline extensions are per-task and opt-in. Every proposal can be cancelled without writing records.
 
 ## Linked task timing (0.1.12)
 

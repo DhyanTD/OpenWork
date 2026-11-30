@@ -420,3 +420,13 @@ The browser regression reproduced the spurious next-day row before the fix. It c
 A running timer with a scheduled stop draws its Actual card from the recorded start to the stop on the same time axis as Planned. The solid fill and elapsed label follow recorded work. Hatching marks time until the stop. For planned-finish timers the hatched span follows the resize preview, and cancelling restores the accepted stop. The renderer uses the existing timer and recording rules.
 
 The browser regression reproduced the shorter green card before the fix. It checks matching Day and Week heights, a five-minute elapsed boundary, preview and cancellation, and the recorded card after an early stop. Gap-review coverage verifies a frozen card. The checks use private fixture data. `pnpm verify`, the final production build and all 23 browser workflows passed (4.1m).
+
+## Two-day desktop workspace
+
+Today and Tomorrow show the selected day and the following day using local dates and accepted reservations. A task with multiple reservations appears once per day. Unscheduled work is separate. Adding a task from a day sets the initial date. Dropping a task onto Planned opens the existing Rust schedule review. Cancel keeps the accepted reservations and Apply preserves actual records.
+
+Planned work, breaks and fixed events share a lane beside Actual. Tasks retain their resize and exact-time controls. The inspector opens beside the timeline without moving cards during editing. Details and impact history open on demand. Notifications sit above the activity timer, keeping Resume and Stop accessible.
+
+The browser regression exercises day selection, date-specific task creation, board timers, opening and closing details, and cancel/apply of a calendar drop. It also checks the 1000 by 700 layout. The planned-finish timer workflow asserts that a visible notification does not cover Resume. Both workflows use private fixture records.
+
+All 24 Chromium workflows passed in 3.3 minutes. Screenshots at 1440 and 1000 pixels wide were inspected. `pnpm verify` and the Tauri release binary build passed. The UI checks ran in Chromium against the Rust engine and private SQLite data. Native compositor interaction and a new AppImage package are outside this verification.
