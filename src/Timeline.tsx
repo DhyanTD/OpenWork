@@ -1,12 +1,16 @@
-import { useLayoutEffect, useRef, useState, type PointerEvent } from "react";
+import {
+  useLayoutEffect,
+  useRef,
+  useState,
+  type DragEvent,
+  type PointerEvent,
+} from "react";
 import {
   AlertTriangle,
   CalendarDays,
   CheckCircle2,
-  Coffee,
   GripHorizontal,
   LockKeyhole,
-  Move,
   Split,
 } from "lucide-react";
 import type {
@@ -26,10 +30,11 @@ import {
   arrangeIntervals,
   intervalGeometry,
 } from "./timeline-layout";
-import { BreakEditor, BreakChip, breakPresets } from "./Breaks";
+import { BreakEditor, BreakChip } from "./Breaks";
 import { resizeEnd } from "./timeline-gestures";
 import { ActualBlock, type CorrectTime } from "./ActualBlock";
 import { timerDisplay } from "./timer-display";
+import { boardTaskDragType } from "./workspace";
 type Props = {
   snapshot: Snapshot;
   propose: (preview: Preview) => void;
@@ -69,10 +74,7 @@ export default function Timeline({
   }, [from, to, compact, focusNow]);
   const [editor, setEditor] = useState<Block | null>(null);
   const [liveSchedule, setLiveSchedule] = useState<Task | null>(null);
-  const [breakEditor, setBreakEditor] = useState<{
-    entry?: PlannedBreak;
-    preset?: string;
-  } | null>(null);
+  const [breakEditor, setBreakEditor] = useState<PlannedBreak | null>(null);
   const [ghost, setGhost] = useState<{
     id: string;
     delta: number;
@@ -101,10 +103,24 @@ export default function Timeline({
     .sort((a, b) => a.start - b.start || a.id.localeCompare(b.id));
   const blocks = plannedBlocks.filter((b) => b.start < to && b.end > from);
   // A review must draw its tasks and breaks from the same proposed schedule.
-  const plannedBreaks = proposal?.breaks ?? state.breaks;
-  const taskCount = new Set(blocks.map((b) => b.task_id)).size;
+  const plannedBreaks = (proposal?.breaks ?? state.breaks).filter(
+    (entry) => !entry.archived,
+  );
+  const fixedEvents = state.events.filter((event) => !event.archived);
   const plannedPositions = arrangeIntervals(
-    blocks,
+    [
+      ...blocks.map((entry) => ({ kind: "task" as const, ...entry, entry })),
+      ...plannedBreaks.map((entry) => ({
+        kind: "break" as const,
+        ...entry,
+        entry,
+      })),
+      ...fixedEvents.map((entry) => ({
+        kind: "event" as const,
+        ...entry,
+        entry,
+      })),
+    ],
     from,
     to,
     snapshot.now,
@@ -190,6 +206,60 @@ export default function Timeline({
       .catch((e: Error) => notify(e.message))
       .finally(() => setGhost(null));
   }
+  function dropTask(event: DragEvent<HTMLDivElement>) {
+    event.preventDefault();
+    if (proposal || state.meta.recovery_required) return;
+    const payload = event.dataTransfer.getData(boardTaskDragType);
+    if (!payload) return;
+    async function reviewDrop(start: number) {
+      const { taskId, blockId } = JSON.parse(payload) as {
+        taskId: string;
+        blockId?: string;
+      };
+      const item = state.tasks.find((entry) => entry.id === taskId);
+      if (
+        !item ||
+        item.deleted_at !== null ||
+        item.status === "done" ||
+        item.status === "blocked"
+      )
+        return;
+      const earliest =
+        from +
+        Math.ceil((Math.max(snapshot.now, Date.now()) - from) / 300000) *
+          300000;
+      start = Math.max(start, earliest);
+      if (start >= to) throw new Error("Choose a future time on the timeline.");
+      if (blockId) {
+        const block = acceptedBlocks.find(
+          (entry) => entry.id === blockId && entry.task_id === taskId,
+        );
+        if (
+          !block ||
+          block.pinned ||
+          block.start <= Math.max(snapshot.now, Date.now())
+        )
+          throw new Error("This planned block can no longer be moved.");
+        if (block.start !== start)
+          await preview({
+            ...block,
+            start,
+            end: start + block.end - block.start,
+          });
+      } else {
+        const reply = await call({
+          kind: "schedule_task",
+          task_id: taskId,
+          start,
+        });
+        if (reply.preview) propose(reply.preview);
+      }
+    }
+    const y = event.clientY - event.currentTarget.getBoundingClientRect().top;
+    const at = from + Math.round((y / scale) * 12) * 300000;
+    void reviewDrop(at).catch((error: Error) => notify(error.message));
+  }
+
   const rows = Array.from(
     { length: Math.ceil((to - from) / 3600000) + 1 },
     (_, i) => from + i * 3600000,
@@ -211,92 +281,19 @@ export default function Timeline({
   return (
     <>
       <div className={`timeline ${compact ? "compact" : ""}`}>
-        {!compact && (
-          <div className="break-palette" aria-label="Add planned breaks">
-            <span>
-              <Coffee size={13} />
-              Add break
-            </span>
-            {breakPresets.map((preset) => (
-              <button
-                className="break-preset"
-                key={preset.type}
-                onClick={() => setBreakEditor({ preset: preset.type })}
-              >
-                {preset.title}
-                <small>{preset.minutes}m</small>
-              </button>
-            ))}
-          </div>
-        )}
         <div className="timeline-labels">
-          <span>TIME</span>
+          <span aria-hidden="true" />
           <span className="planned-heading">
             <b>
-              <CalendarDays size={14} /> Planned
+              <CalendarDays size={13} /> {proposal ? "Plan preview" : "Planned"}
             </b>
-            <small>
-              {taskCount} {taskCount === 1 ? "task" : "tasks"} · {blocks.length}{" "}
-              {blocks.length === 1 ? "block" : "blocks"}
-            </small>
-            <small>
-              {proposal
-                ? "Preview · apply or cancel"
-                : "Accepted schedule · draggable"}
-            </small>
-          </span>
-          <span className="break-heading">
-            <b>
-              <Coffee size={14} />
-              Breaks
-            </b>
-            <small>
-              {
-                plannedBreaks.filter(
-                  (b) => !b.archived && b.start < to && b.end > from,
-                ).length
-              }{" "}
-              planned
-            </small>
-            <small>Drag · resize</small>
           </span>
           <span className="actual-heading">
-            <b>
-              <CheckCircle2 size={14} /> Actual
+            <b title="Solid fill is recorded work. Hatching shows the time until auto-stop.">
+              <CheckCircle2 size={13} /> Actual
             </b>
-            <small>
-              {actualPositions.length} recorded{" "}
-              {actualPositions.length === 1 ? "session" : "sessions"}
-              {actualPositions.some(({ segment }) => segment.end === null)
-                ? state.meta.recovery_required
-                  ? " · paused for gap review"
-                  : " · recording now"
-                : ""}
-            </small>
-            <small>Time tracked · select to inspect</small>
           </span>
         </div>
-        {!compact && (
-          <div className="timeline-legend">
-            <span>
-              <i className="legend-planned" /> Planned reservation
-            </span>
-            <span>
-              <i className="legend-actual" /> Actual time
-            </span>
-            <span>
-              <i className="legend-original" /> Original plan
-            </span>
-            {blocks.some(
-              (b) =>
-                plannedBlocks.filter((p) => p.task_id === b.task_id).length > 1,
-            ) && (
-              <small>
-                Parts belong to the same task; gaps allow breaks or other work.
-              </small>
-            )}
-          </div>
-        )}
         <div className="time-canvas" style={{ height }}>
           <div className="time-axis">
             {rows.map((at) => (
@@ -305,7 +302,21 @@ export default function Timeline({
               </span>
             ))}
           </div>
-          <div className="time-lane planned">
+          <div
+            className="time-lane planned"
+            aria-label="Planned reservations"
+            onDragOver={(event) => {
+              if (
+                event.dataTransfer.types.includes(boardTaskDragType) &&
+                !proposal &&
+                !state.meta.recovery_required
+              ) {
+                event.preventDefault();
+                event.dataTransfer.dropEffect = "move";
+              }
+            }}
+            onDrop={dropTask}
+          >
             {rows.map((at) => (
               <div
                 className="hour-line"
@@ -328,11 +339,47 @@ export default function Timeline({
                   title={`Original plan: ${state.tasks.find((t) => t.id === block.task_id)?.title ?? "Task"}`}
                 />
               ))}
-            {plannedPositions.map(({ item: block, column, columns }) => {
+            {plannedPositions.map(({ item: reservation, ...placement }) => {
+              const { column, columns } = placement;
+              if (reservation.kind === "break") {
+                const entry = reservation.entry;
+                return (
+                  <BreakChip
+                    key={`break-${entry.id}`}
+                    position={{ ...placement, item: entry }}
+                    snapshot={snapshot}
+                    scale={scale}
+                    compact={compact}
+                    edit={() => setBreakEditor(entry)}
+                    propose={propose}
+                    notify={notify}
+                  />
+                );
+              }
+              if (reservation.kind === "event") {
+                const event = reservation.entry;
+                return (
+                  <button
+                    key={`event-${event.id}`}
+                    className="actual-block fixed-event"
+                    style={{
+                      ...position(event.start, event.end),
+                      left: `calc(${(column / columns) * 100}% + 3px)`,
+                      right: `calc(${((columns - column - 1) / columns) * 100}% + 3px)`,
+                    }}
+                    title={`Fixed event: ${event.title}`}
+                    onClick={() => editEvent?.(event)}
+                  >
+                    <strong>{event.title}</strong>
+                    <span className="block-time">
+                      {clock(event.start, state.meta.calendar.timezone)}–
+                      {clock(event.end, state.meta.calendar.timezone)}
+                    </span>
+                  </button>
+                );
+              }
+              const block = reservation.entry;
               const item = state.tasks.find((t) => t.id === block.task_id);
-              const project = state.projects.find(
-                (p) => p.id === item?.project_id,
-              );
               const parts = plannedBlocks.filter(
                 (b) => b.task_id === block.task_id,
               );
@@ -404,19 +451,10 @@ export default function Timeline({
                   }}
                 >
                   <div className="interval-details">
-                    <span className="block-project">
-                      <span className="block-kind">
-                        {proposal ? "Preview" : "Plan"}
-                        {project ? ` · ${project.name}` : ""}
-                      </span>
-                      {block.pinned ? (
-                        <LockKeyhole size={11} />
-                      ) : (
-                        <Move size={11} />
-                      )}
-                    </span>
                     <strong className="block-title">
-                      <CalendarDays size={12} />
+                      {block.pinned && (
+                        <LockKeyhole size={11} aria-label="Pinned" />
+                      )}
                       <span>{item?.title ?? "Task"}</span>
                       {part && (
                         <em className="block-part">
@@ -428,10 +466,7 @@ export default function Timeline({
                     </strong>
                     <span className="block-time">
                       {clock(start, state.meta.calendar.timezone)}–
-                      {clock(end, state.meta.calendar.timezone)} ·{" "}
-                      {end > start && end - start < 60_000
-                        ? "<1m"
-                        : duration((end - start) / 1000)}
+                      {clock(end, state.meta.calendar.timezone)}
                     </span>
                   </div>
                   {!block.pinned && (
@@ -447,30 +482,9 @@ export default function Timeline({
                 </div>
               );
             })}
-            {state.events
-              .filter((e) => !e.archived && e.start < to && e.end > from)
-              .map((event) => (
-                <button
-                  key={event.id}
-                  className="actual-block fixed-event"
-                  style={position(event.start, event.end)}
-                  onClick={() => editEvent?.(event)}
-                >
-                  <span className="block-project">
-                    Fixed event <LockKeyhole size={11} />
-                  </span>
-                  <strong>{event.title}</strong>
-                  <span className="block-time">
-                    {clock(event.start, state.meta.calendar.timezone)}–
-                    {clock(event.end, state.meta.calendar.timezone)}
-                  </span>
-                </button>
-              ))}
-            {blocks.length === 0 && state.events.length === 0 && (
+            {plannedPositions.length === 0 && (
               <div className="lane-empty">
-                Nothing scheduled on this date.
-                <br />
-                <small>A due date does not reserve a work slot.</small>
+                No planned work
                 {schedule && (
                   <button className="button" onClick={schedule}>
                     Schedule selected task
@@ -478,34 +492,6 @@ export default function Timeline({
                 )}
               </div>
             )}
-          </div>
-          <div className="time-lane breaks" aria-label="Planned breaks">
-            {rows.map((at) => (
-              <div
-                className="hour-line"
-                key={at}
-                style={{ top: ((at - from) / 3600000) * scale }}
-              />
-            ))}
-            {arrangeIntervals(
-              plannedBreaks.filter((b) => !b.archived),
-              from,
-              to,
-              snapshot.now,
-              scale,
-              compact ? 18 : 40,
-            ).map((position) => (
-              <BreakChip
-                key={position.item.id}
-                position={position}
-                snapshot={snapshot}
-                scale={scale}
-                compact={compact}
-                edit={() => setBreakEditor({ entry: position.item })}
-                propose={propose}
-                notify={notify}
-              />
-            ))}
           </div>
           <div className="time-lane actual">
             {rows.map((at) => (
@@ -571,11 +557,7 @@ export default function Timeline({
               );
             })}
             {state.segments.length === 0 && (
-              <div className="lane-empty actual-empty">
-                No work recorded yet.
-                <br />
-                <small>Start a task to see your day unfold.</small>
-              </div>
+              <div className="lane-empty actual-empty">No recorded work</div>
             )}
           </div>
           {Date.now() > from && Date.now() < to && (
@@ -588,18 +570,6 @@ export default function Timeline({
             </div>
           )}
         </div>
-        {!compact && (
-          <p className="timeline-hint">
-            Drag task handles to resize. In Actual, closed records open a
-            correction review; a live task handle adjusts its planned end. Short
-            planned spans use a time rail with a label beside it.
-          </p>
-        )}
-        {actualPositions.some((item) => item.columns > 1) && (
-          <p className="timeline-hint">
-            Short records are staggered. Select a record for its exact times.
-          </p>
-        )}
       </div>
       {liveSchedule && (
         <ScheduleTaskForm
@@ -617,13 +587,8 @@ export default function Timeline({
         <BreakEditor
           snapshot={snapshot}
           date={localInput(from, state.meta.calendar.timezone).slice(0, 10)}
-          entry={breakEditor.entry}
-          record={
-            breakEditor.entry && recordBreak
-              ? () => recordBreak(breakEditor.entry!)
-              : undefined
-          }
-          preset={breakEditor.preset}
+          entry={breakEditor}
+          record={recordBreak ? () => recordBreak(breakEditor) : undefined}
           close={() => setBreakEditor(null)}
           propose={(preview) => {
             setBreakEditor(null);

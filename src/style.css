@@ -852,105 +852,59 @@ textarea {
 }
 /* All lanes share one time axis; dragging never changes recorded work. */
 .timeline {
-  padding: 0 12px 12px;
+  --axis-width: 49px;
   min-width: 0;
+  padding: 0 0 12px;
+  background: var(--surface);
+}
+.timeline-labels,
+.time-canvas {
+  display: grid;
+  grid-template-columns: var(--axis-width) repeat(2, minmax(0, 1fr));
 }
 .timeline-labels {
   position: sticky;
   top: 0;
   z-index: 4;
-  display: grid;
-  grid-template-columns: 49px minmax(0, 1fr) minmax(80px, 0.4fr) minmax(0, 1fr);
-  gap: 8px;
-  padding: 12px 0;
-  background: var(--bg);
-  color: var(--muted);
-  font-size: 11px;
-}
-.timeline-labels span {
-  min-width: 0;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface);
 }
 .timeline-labels b {
   display: flex;
   align-items: center;
   gap: 6px;
-  color: var(--text);
+  padding: 8px 9px;
+  border-left: 1px solid var(--line);
   font-size: 12px;
   font-weight: 600;
 }
-.planned-heading,
-.break-heading,
-.actual-heading {
-  border-left: 3px dashed var(--accent);
-  padding-left: 9px;
-}
-.break-heading {
-  border-left: 3px solid var(--orange);
+.planned-heading {
+  color: var(--accent);
 }
 .actual-heading {
-  border-left: 4px solid var(--green);
-}
-.timeline-legend {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 6px 16px;
-  font-size: 11px;
-  color: var(--muted);
-  padding: 0 0 12px 49px;
-}
-.timeline-legend > span {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-}
-.timeline-legend i {
-  width: 16px;
-  height: 10px;
-  border-radius: 2px;
-}
-.legend-planned {
-  background: var(--accent-bg);
-  border: 1px dashed var(--accent);
-}
-.legend-actual {
-  background: var(--green);
-}
-.legend-original {
-  border: 1px dotted var(--muted);
-}
-.timeline-labels small {
-  display: block;
-  font-size: 11px;
-  opacity: 0.9;
-  margin-top: 2px;
+  color: var(--green);
 }
 .time-canvas {
-  margin-top: 8px;
-  display: grid;
-  grid-template-columns: 49px minmax(0, 1fr) minmax(80px, 0.4fr) minmax(0, 1fr);
-  gap: 8px;
   position: relative;
+  isolation: isolate;
+  margin-top: 8px;
 }
 .time-axis {
   position: relative;
   color: var(--muted);
-  font-family: ui-monospace, monospace;
+  font-variant-numeric: tabular-nums;
 }
 .time-axis > span {
   position: absolute;
+  right: 7px;
   transform: translateY(-50%);
   font-size: 11px;
 }
 .time-lane {
   position: relative;
   min-width: 0;
-}
-.time-lane.actual {
-  background: color-mix(in srgb, var(--green-bg) 28%, transparent);
-  box-shadow:
-    -4px 0 0 var(--bg),
-    -5px 0 0 var(--line);
+  z-index: 2;
+  border-left: 1px solid var(--line);
 }
 .hour-line {
   position: absolute;
@@ -968,8 +922,8 @@ textarea {
   flex-direction: column;
   text-align: left;
   gap: 4px;
-  border-radius: 4px;
-  padding: 7px 9px;
+  border-radius: 6px;
+  padding: 5px 7px;
   overflow: hidden;
   border: 0;
   border-left: 2px solid var(--accent);
@@ -979,14 +933,8 @@ textarea {
 }
 .plan-block {
   border: 1px dashed color-mix(in srgb, var(--accent) 65%, var(--line));
-  border-left: 3px dashed var(--accent);
-  background:
-    repeating-linear-gradient(
-      135deg,
-      transparent 0 7px,
-      color-mix(in srgb, var(--accent) 5%, transparent) 7px 9px
-    ),
-    var(--accent-bg);
+  border-left: 3px solid var(--accent);
+  background: var(--accent-bg);
   touch-action: none;
   cursor: grab;
   user-select: none;
@@ -1050,9 +998,9 @@ textarea {
 }
 .plan-block strong,
 .actual-block strong {
-  font-weight: 500;
+  font-weight: 640;
   font-size: 12px;
-  line-height: 1.4;
+  line-height: 1.3;
   overflow-wrap: anywhere;
 }
 .block-time {
@@ -1123,8 +1071,8 @@ textarea {
   border-left-color: var(--violet);
 }
 .fixed-event {
-  background: var(--violet-bg);
-  border-color: var(--violet);
+  background: var(--hover);
+  border-color: var(--muted);
 }
 .baseline-block {
   position: absolute;
@@ -1142,25 +1090,26 @@ textarea {
   padding: 30px 9px;
   line-height: 1.8;
 }
-.actual-empty {
-  margin-top: 100px;
-}
 .now-line {
   position: absolute;
-  left: 49px;
+  left: 0;
   right: 0;
-  border-top: 1px solid var(--red);
+  border-top: 1px solid color-mix(in srgb, var(--red) 74%, transparent);
   pointer-events: none;
-  z-index: 3;
+  z-index: 1;
 }
 .now-line span {
   position: absolute;
-  top: -17px;
-  right: 0;
+  left: 4px;
+  top: 0;
+  translate: 0 -50%;
   font-size: 11px;
-  color: var(--red);
-  background: var(--bg);
-  padding: 0 3px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  border-radius: 4px;
+  color: light-dark(white, #252334);
+  background: var(--red);
+  padding: 0 4px;
 }
 .week-grid {
   display: grid;
@@ -1181,34 +1130,19 @@ textarea {
   z-index: 5;
 }
 .compact {
-  padding: 0 6px 10px;
+  --axis-width: 38px;
 }
 .compact .timeline-labels {
-  grid-template-columns: 36px minmax(0, 1fr) minmax(35px, 0.6fr) minmax(0, 1fr);
-  gap: 3px;
   top: 34px;
 }
-.compact .timeline-labels small,
-.compact .block-project {
-  display: none;
-}
 .compact .timeline-labels b {
-  font-size: 9px;
-  gap: 2px;
+  font-size: 10px;
+  padding: 5px;
 }
 .compact .timeline-labels b > svg,
 .compact .block-title > svg,
 .compact .plan-block .block-time {
   display: none;
-}
-.compact .planned-heading,
-.compact .break-heading,
-.compact .actual-heading {
-  padding-left: 3px;
-}
-.compact .time-canvas {
-  grid-template-columns: 36px minmax(0, 1fr) minmax(35px, 0.6fr) minmax(0, 1fr);
-  gap: 3px;
 }
 .compact .plan-block,
 .compact .actual-block {
@@ -1223,9 +1157,6 @@ textarea {
 }
 .compact .block-time {
   font-size: 11px;
-}
-.compact .now-line {
-  left: 36px;
 }
 .compact .lane-empty {
   font-size: 11px;
@@ -1777,9 +1708,6 @@ pre {
   .task-table td:nth-child(2) {
     display: none;
   }
-  .timeline-labels small {
-    display: none;
-  }
 }
 @media (max-width: 520px) {
   .workspace-body {
@@ -1982,12 +1910,6 @@ kbd {
   font-size: 11px;
 }
 
-.timeline-hint {
-  font-size: 11px;
-  color: var(--muted);
-  margin: 10px 0 0 49px;
-}
-
 .plan-block.short-block {
   padding: 2px 5px 12px;
   gap: 0;
@@ -2096,10 +2018,13 @@ kbd {
 }
 
 .toolbar-more {
-  display: block;
   position: relative;
 }
 .toolbar-more > summary {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
   list-style: none;
   padding: 3px 8px;
   min-height: 26px;
@@ -2138,31 +2063,6 @@ kbd {
   font-size: 12px;
 }
 
-.break-palette {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 6px;
-  padding: 10px 0 0 49px;
-}
-.break-preset {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  border: 1px solid var(--line);
-  border-radius: 16px;
-  padding: 4px 9px;
-  font-size: 11px;
-  color: var(--muted);
-}
-.break-preset:hover {
-  background: var(--orange-bg);
-  color: var(--text);
-}
-.time-lane.breaks {
-  background: color-mix(in srgb, var(--orange-bg) 28%, transparent);
-  border-inline: 1px solid var(--line);
-}
 .break-chip {
   position: absolute;
   display: flex;
@@ -2247,13 +2147,6 @@ kbd {
   margin: 10px 0;
 }
 
-.break-palette > span {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  color: var(--muted);
-  font-size: 11px;
-}
 .project-actions {
   display: flex;
   flex-shrink: 0;

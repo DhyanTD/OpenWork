@@ -15,6 +15,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Clock3,
+  Coffee,
   LocateFixed,
   PanelsTopLeft,
   RotateCcw,
@@ -40,6 +41,7 @@ import {
   Welcome,
   DeleteTaskDialog,
 } from "./components";
+import { BreakEditor, breakPresets } from "./Breaks";
 import { ProjectForm, ProjectManager, type ProjectMode } from "./Projects";
 import {
   ActionMenu,
@@ -75,6 +77,7 @@ type Modal =
       expected?: number;
     }
   | { kind: "welcome" }
+  | { kind: "break"; preset: string }
   | { kind: "event"; event?: CalendarEvent }
   | { kind: "schedule"; task: Task };
 function addDays(date: string, days: number): string {
@@ -581,33 +584,52 @@ export default function App() {
   );
   const timelineTools = (
     <div className="timeline-tools">
-      <div className="view-toggle" aria-label="Timeline view">
+      {page === "Day plan" && (
+        <div className="view-toggle" aria-label="Timeline view">
+          <button
+            aria-pressed={view === "day"}
+            className={view === "day" ? "selected" : ""}
+            onClick={() => setView("day")}
+          >
+            Day
+          </button>
+          <button
+            aria-pressed={view === "week"}
+            className={view === "week" ? "selected" : ""}
+            onClick={() => setView("week")}
+          >
+            Week
+          </button>
+        </div>
+      )}
+      {isDayBoard && (
+        <ActionMenu
+          label="Break"
+          trigger={
+            <>
+              <Coffee size={14} /> Break
+            </>
+          }
+          actions={breakPresets.map((preset) => ({
+            id: preset.type,
+            title: `${preset.title} ${preset.minutes}m`,
+            run: () => setModal({ kind: "break", preset: preset.type }),
+          }))}
+        />
+      )}
+      {workPage && (
         <button
-          aria-pressed={view === "day"}
-          className={view === "day" ? "selected" : ""}
-          onClick={() => setView("day")}
+          className="icon-button"
+          aria-label="Review schedule"
+          title="Review schedule"
+          disabled={state.meta.recovery_required}
+          onClick={() => {
+            void replan();
+          }}
         >
-          Day
+          <RotateCcw size={15} />
         </button>
-        <button
-          aria-pressed={view === "week"}
-          className={view === "week" ? "selected" : ""}
-          onClick={() => setView("week")}
-        >
-          Week
-        </button>
-      </div>
-      <button
-        className="icon-button"
-        aria-label="Review schedule"
-        title="Review schedule"
-        disabled={state.meta.recovery_required}
-        onClick={() => {
-          void replan();
-        }}
-      >
-        <RotateCcw size={15} />
-      </button>
+      )}
       <ActionMenu
         actions={[
           {
@@ -1019,6 +1041,18 @@ export default function App() {
           expected={modal.expected}
           act={act}
           close={() => setModal(null)}
+        />
+      )}
+      {modal?.kind === "break" && (
+        <BreakEditor
+          snapshot={snapshot}
+          date={date}
+          preset={modal.preset}
+          close={() => setModal(null)}
+          propose={(preview) => {
+            setModal(null);
+            propose(preview);
+          }}
         />
       )}
       {modal?.kind === "event" && (

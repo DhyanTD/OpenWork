@@ -1,4 +1,11 @@
-import { useEffect, useId, useRef, useState, type MouseEvent } from "react";
+import {
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type MouseEvent,
+  type ReactNode,
+} from "react";
 import { isTauri } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
@@ -330,7 +337,15 @@ export function CloseActivityDialog({
   );
 }
 
-export function ActionMenu({ actions }: { actions: Command[] }) {
+export function ActionMenu({
+  actions,
+  label = "More actions",
+  trigger = "•••",
+}: {
+  actions: Command[];
+  label?: string;
+  trigger?: ReactNode;
+}) {
   const details = useRef<HTMLDetailsElement>(null);
   useEffect(() => {
     const outside = (event: globalThis.PointerEvent) => {
@@ -355,8 +370,8 @@ export function ActionMenu({ actions }: { actions: Command[] }) {
         }
       }}
     >
-      <summary aria-label="More actions" title="More actions">
-        •••
+      <summary aria-label={label} title={label}>
+        {trigger}
       </summary>
       <div className="toolbar-menu">
         {actions.map((action) => (
