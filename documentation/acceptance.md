@@ -430,3 +430,11 @@ Planned work, breaks and fixed events share a lane beside Actual. Tasks retain t
 The browser regression exercises day selection, date-specific task creation, board timers, opening and closing details, and cancel/apply of a calendar drop. It also checks the 1000 by 700 layout. The planned-finish timer workflow asserts that a visible notification does not cover Resume. Both workflows use private fixture records.
 
 All 24 Chromium workflows passed in 3.3 minutes. Screenshots at 1440 and 1000 pixels wide were inspected. `pnpm verify` and the Tauri release binary build passed. The UI checks ran in Chromium against the Rust engine and private SQLite data. Native compositor interaction and a new AppImage package are outside this verification.
+
+## Available start in the task form
+
+New-task drafts suggest the first available whole minute from the chosen day. The calculation uses project hours, accepted task reservations, planned breaks and fixed events. A live task's timer limit supplies its expected end. Manual timers use remaining effort when no cutoff exists. The draft accepts a manually chosen earlier start and continues linking Start at, Due by and remaining effort. Suggestions do not reserve time or change how saving schedules work.
+
+The core regression covers a running timer followed by booked work, coffee and a fixed event, a partial-minute boundary, a manual timer estimate and the next day allowed by project hours. The browser regression checks the suggested and manually chosen values, linked Due by, project switching, cancellation against private data and the Create button at 1000 by 700.
+
+All 25 Chromium workflows passed in 3.3 minutes. The minimum-size form screenshot was inspected. `pnpm verify` and the Tauri release binary build passed. Browser tests used private SQLite data.

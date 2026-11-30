@@ -1,7 +1,26 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import { randomUUID } from "node:crypto";
 import type { Reply, Request, Preview } from "../../src/contracts";
 import { clock, localDate, localInput } from "../../src/api";
+
+function taskDateTime(scope: Page | Locator, field: "Start" | "Due") {
+  const date = scope.getByLabel(`${field} date`, { exact: true });
+  const time = scope.getByLabel(`${field} time`, { exact: true });
+  return {
+    date,
+    time,
+    async fill(value: string) {
+      const [day, clock] = value.split("T");
+      await date.fill(day);
+      await time.fill(clock);
+    },
+    async expectValue(value: string) {
+      const [day, clock] = value.split("T");
+      await expect(date).toHaveValue(day);
+      await expect(time).toHaveValue(clock);
+    },
+  };
+}
 
 async function applyReviewedSchedule(page: Page) {
   const keep = page.getByRole("checkbox", {
@@ -1480,12 +1499,13 @@ test("auto-stop task type stops at its agreed deadline and can switch back to ma
   await expect(
     page.getByLabel("Auto-start timer", { exact: true }),
   ).toBeChecked();
-  const dueInput = page.getByLabel(/Due by \(required\)/);
-  await expect(dueInput).toHaveAttribute("required", "");
+  const dueInput = taskDateTime(page, "Due");
+  await expect(dueInput.date).toHaveAttribute("required", "");
+  await expect(dueInput.time).toHaveAttribute("required", "");
   const future = new Date(Date.now() + 2 * 86_400_000)
     .toISOString()
     .slice(0, 10);
-  await page.getByLabel(/^Start at ·/).fill(`${future}T11:59`);
+  await taskDateTime(page, "Start").fill(`${future}T11:59`);
   await dueInput.fill(`${future}T12:00`);
   await page.screenshot({
     path: testInfo.outputPath("open-work-auto-stop-type.png"),
@@ -1937,12 +1957,10 @@ test("new tasks reserve their start automatically and sidebar menus preserve wor
     await expect(
       page.getByLabel("Schedule automatically", { exact: true }),
     ).toBeChecked();
-    await page
-      .getByLabel("Start at · UTC", { exact: true })
-      .fill(localInput(chosenStart, "UTC"));
-    await page
-      .getByLabel(/Due by \(optional\)/)
-      .fill(localInput(chosenStart + 600_000, "UTC"));
+    await taskDateTime(page, "Start").fill(localInput(chosenStart, "UTC"));
+    await taskDateTime(page, "Due").fill(
+      localInput(chosenStart + 600_000, "UTC"),
+    );
     await page
       .getByRole("button", { name: "Create task", exact: true })
       .click();
@@ -2189,7 +2207,7 @@ test("new-task defaults auto-start tracking and retain an explicit manual choice
   await expect(dialog.getByLabel("Task type", { exact: true })).toHaveValue(
     "planned",
   );
-  await expect(dialog.getByLabel(/Due by \(optional\)/)).not.toHaveAttribute(
+  await expect(taskDateTime(dialog, "Due").date).not.toHaveAttribute(
     "required",
     "",
   );
@@ -2198,12 +2216,8 @@ test("new-task defaults auto-start tracking and retain an explicit manual choice
     .fill("Automatic start from the task form");
   const at = (await get()).now;
   date = localDate(at, "UTC");
-  await dialog
-    .getByLabel("Start at · UTC", { exact: true })
-    .fill(localInput(at, "UTC"));
-  await dialog
-    .getByLabel(/Due by \(optional\)/)
-    .fill(localInput(at + 600_000, "UTC"));
+  await taskDateTime(dialog, "Start").fill(localInput(at, "UTC"));
+  await taskDateTime(dialog, "Due").fill(localInput(at + 600_000, "UTC"));
   await page.screenshot({
     path: testInfo.outputPath("open-work-auto-start-defaults.png"),
   });
@@ -2334,28 +2348,28 @@ test("task due time and remaining effort stay linked without rewriting history b
     .getByRole("button", { name: "New task", exact: true })
     .click();
   const dialog = page.getByRole("dialog");
-  const start = dialog.getByLabel(/^Start at ·/);
+  const start = taskDateTime(dialog, "Start");
   const minutes = dialog.getByLabel("Remaining effort · minutes", {
     exact: true,
   });
-  const deadline = dialog.getByLabel(/^Due by/);
+  const deadline = taskDateTime(dialog, "Due");
   const save = dialog.getByRole("button", { name: "Create task", exact: true });
-  await expect(deadline).toHaveValue(`${date}T01:00`);
+  await deadline.expectValue(`${date}T01:00`);
   await dialog
     .getByLabel("Task name", { exact: true })
     .fill("Linked task timing");
   await dialog.getByLabel("Project", { exact: true }).selectOption(project.id);
   await start.fill(`${date}T17:20`);
   await minutes.fill("60");
-  await expect(deadline).toHaveValue(`${date}T18:20`);
+  await deadline.expectValue(`${date}T18:20`);
   await deadline.fill(`${date}T18:00`);
   await expect(minutes).toHaveValue("40");
   await start.fill(`${date}T23:40`);
-  await expect(deadline).toHaveValue(`${tomorrow}T00:20`);
+  await deadline.expectValue(`${tomorrow}T00:20`);
   await deadline.fill(`${tomorrow}T00:40`);
   await expect(minutes).toHaveValue("60");
   await start.fill(`${date}T11:00`);
-  await expect(deadline).toHaveValue(`${date}T12:00`);
+  await deadline.expectValue(`${date}T12:00`);
   const before = await get();
   await deadline.fill(`${date}T10:59`);
   await expect(dialog.getByRole("alert")).toContainText(
@@ -2368,7 +2382,7 @@ test("task due time and remaining effort stay linked without rewriting history b
   await minutes.fill("");
   await expect(save).toBeDisabled();
   await minutes.fill("30");
-  await expect(deadline).toHaveValue(`${date}T11:30`);
+  await deadline.expectValue(`${date}T11:30`);
 
   // Delay an older response until after the latest edit has already completed.
   let releaseOld!: () => void;
@@ -2405,12 +2419,12 @@ test("task due time and remaining effort stay linked without rewriting history b
     await expect(save).toBeEnabled();
     releaseOld();
     await delivered;
-    await expect(deadline).toHaveValue(`${date}T11:30`);
+    await deadline.expectValue(`${date}T11:30`);
   } finally {
     releaseOld();
   }
   await page.unroute("**/__openwork");
-  const dueBox = (await deadline.boundingBox())!;
+  const dueBox = (await deadline.date.boundingBox())!;
   const effortBox = (await minutes.boundingBox())!;
   expect(Math.abs(dueBox.y - effortBox.y)).toBeLessThan(2);
   expect(dueBox.x + dueBox.width).toBeLessThan(effortBox.x);
@@ -2443,7 +2457,7 @@ test("task due time and remaining effort stay linked without rewriting history b
   await inspector
     .getByRole("button", { name: "Edit task", exact: true })
     .click();
-  await expect(deadline).toHaveValue(`${date}T11:30`);
+  await deadline.expectValue(`${date}T11:30`);
   await expect(minutes).toHaveValue("30");
   await deadline.fill(`${date}T11:45`);
   await expect(minutes).toHaveValue("45");
@@ -2472,7 +2486,7 @@ test("task due time and remaining effort stay linked without rewriting history b
     .getByRole("button", { name: "Edit task", exact: true })
     .click();
   await minutes.fill("90");
-  await expect(deadline).toHaveValue(`${date}T12:30`);
+  await deadline.expectValue(`${date}T12:30`);
   await page.setViewportSize({ width: 1000, height: 700 });
   await page.screenshot({
     path: testInfo.outputPath("open-work-linked-task-timing-minimum.png"),
@@ -2485,9 +2499,11 @@ test("task due time and remaining effort stay linked without rewriting history b
     .getByRole("button", { name: "Edit task", exact: true })
     .click();
   await expect(minutes).toHaveValue("45");
-  await expect(deadline).toHaveValue(`${date}T11:45`);
+  await deadline.expectValue(`${date}T11:45`);
   await dialog.getByLabel("Task type", { exact: true }).selectOption("manual");
-  await deadline.fill("");
+  await dialog.getByRole("button", { name: "Clear due time" }).click();
+  await expect(deadline.date).toHaveValue("");
+  await expect(deadline.time).toHaveValue("");
   await expect(minutes).toHaveValue("45");
   await dialog
     .getByLabel("Reason for this change", { exact: true })
@@ -3717,9 +3733,7 @@ test("deleted tasks stay out of planned lanes after creation, readjustment and r
     await page
       .getByLabel("Remaining effort · minutes", { exact: true })
       .fill("30");
-    await page
-      .getByLabel("Start at · UTC", { exact: true })
-      .fill(localInput(start, "UTC"));
+    await taskDateTime(page, "Start").fill(localInput(start, "UTC"));
     await page
       .getByRole("button", { name: "Create task", exact: true })
       .click();
@@ -4150,9 +4164,9 @@ test("dragging a new ticket never appends untracked minutes to another task", as
     await page
       .getByLabel("Remaining effort · minutes", { exact: true })
       .fill("60");
-    await page
-      .getByLabel("Start at · UTC", { exact: true })
-      .fill(localInput(Date.now() - 60_000, "UTC"));
+    await taskDateTime(page, "Start").fill(
+      localInput(Date.now() - 60_000, "UTC"),
+    );
     if (earlier) {
       await page.getByLabel("Auto-start timer", { exact: true }).uncheck();
       await page
@@ -4589,7 +4603,7 @@ test("planned-finish timers follow resizing and coffee while Actual records only
     await dialog
       .getByLabel("Project", { exact: true })
       .selectOption(project.id);
-    await dialog.getByLabel("Start at · UTC", { exact: true }).fill(start);
+    await taskDateTime(dialog, "Start").fill(start);
     await dialog
       .getByLabel("Remaining effort · minutes", { exact: true })
       .fill(minutes);
@@ -5530,9 +5544,7 @@ test("the two-day board uses real reservations and drops changes into review", a
 
   const dialog = page.getByRole("dialog");
   await tomorrow.getByRole("button", { name: "Add task for Tomorrow" }).click();
-  await expect(dialog.getByLabel(/^Start at/)).toHaveValue(
-    new RegExp("^" + next),
-  );
+  await expect(taskDateTime(dialog, "Start").date).toHaveValue(next);
   await dialog.getByRole("button", { name: "Close dialog" }).click();
 
   await page.getByRole("button", { name: "Next day", exact: true }).click();
@@ -5580,4 +5592,133 @@ test("the two-day board uses real reservations and drops changes into review", a
   await page.screenshot({
     path: testInfo.outputPath("open-work-approved-compact.png"),
   });
+});
+
+test("new task suggests the first free start and keeps an earlier manual choice", async ({
+  page,
+}, testInfo) => {
+  await page.emulateMedia({ colorScheme: "dark" });
+  const request = async (body: Request): Promise<Reply> => {
+    const reply: Reply = await (
+      await page.request.post("/__openwork", { data: body })
+    ).json();
+    expect(reply.error).toBeNull();
+    return reply;
+  };
+  const get = async () =>
+    (await request({ kind: "snapshot", date: localDate(Date.now(), "UTC") }))
+      .snapshot!;
+  const execute = async (
+    action: Extract<Request, { kind: "execute" }>["action"],
+  ) =>
+    request({
+      kind: "execute",
+      operation: randomUUID(),
+      expected: (await get()).state.meta.version,
+      action,
+    });
+  await execute({ kind: "stop" });
+  const initial = await get();
+  await execute({
+    kind: "save_calendar",
+    calendar: {
+      ...initial.state.meta.calendar,
+      accepted: true,
+      timezone: "UTC",
+      workdays: [1, 2, 3, 4, 5, 6, 7],
+      start_minute: 0,
+      end_minute: 1440,
+      break_start: 0,
+      break_end: 0,
+      holidays: [],
+    },
+  });
+  for (const name of ["Suggested start fixture", "Alternate start fixture"])
+    await execute({ kind: "create_project", name, color: "#648ed6" });
+  const project = (await get()).state.projects.find(
+    (item) => item.name === "Suggested start fixture",
+  )!;
+  const minute = 60_000;
+  const earlier = Math.ceil(initial.now / minute) * minute + 2 * minute;
+  let cutoff = earlier + 8 * minute;
+  const bookings = await get();
+  const reserved = [
+    ...bookings.state.meta.plan,
+    ...bookings.state.events.filter((event) => !event.archived),
+    ...bookings.state.breaks.filter((entry) => !entry.archived),
+  ].sort((a, b) => a.start - b.start);
+  for (const block of reserved) {
+    if (block.start <= cutoff + 21 * minute && block.end > cutoff) {
+      cutoff = Math.ceil(block.end / minute) * minute;
+    }
+  }
+  await execute({
+    kind: "create_task",
+    title: "Booked handoff",
+    project_id: project.id,
+    estimate_seconds: 20 * 60,
+    planned_start: cutoff,
+    deadline: null,
+    priority: "normal",
+    timer_mode: "manual",
+  });
+  await execute({
+    kind: "create_task",
+    title: "Current work",
+    project_id: project.id,
+    estimate_seconds: 3 * 60,
+    deadline: cutoff,
+    timer_mode: "deadline",
+    priority: "normal",
+  });
+  const running = (await get()).state.tasks.find(
+    (item) => item.title === "Current work",
+  )!;
+  await execute({
+    kind: "start",
+    activity: {
+      task_id: running.id,
+      project_id: project.id,
+      title: running.title,
+      category: "focus",
+      notes: "",
+    },
+  });
+  const before = await get();
+  await page.goto("/");
+  await page.getByRole("button", { name: "New task", exact: true }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("Project", { exact: true }).selectOption(project.id);
+  const start = taskDateTime(dialog, "Start");
+  const due = taskDateTime(dialog, "Due");
+  await start.expectValue(localInput(cutoff + 20 * minute, "UTC"));
+  await due.expectValue(localInput(cutoff + 80 * minute, "UTC"));
+  await page.setViewportSize({ width: 1000, height: 700 });
+  const startDate = (await start.date.boundingBox())!;
+  const startTime = (await start.time.boundingBox())!;
+  expect(startDate.x + startDate.width).toBeLessThan(startTime.x);
+  const create = dialog.getByRole("button", {
+    name: "Create task",
+    exact: true,
+  });
+  await expect(create).toBeInViewport({ ratio: 1 });
+  await page.screenshot({
+    path: testInfo.outputPath("open-work-suggested-task-start.png"),
+  });
+
+  await start.fill(localInput(earlier, "UTC"));
+  await due.expectValue(localInput(earlier + 60 * minute, "UTC"));
+  const alternate = before.state.projects.find(
+    (item) => item.name === "Alternate start fixture",
+  )!;
+  await dialog
+    .getByLabel("Project", { exact: true })
+    .selectOption(alternate.id);
+  await start.expectValue(localInput(earlier, "UTC"));
+  await dialog.getByRole("button", { name: "Close dialog" }).click();
+  const after = await get();
+  expect(after.state.tasks).toEqual(before.state.tasks);
+  expect(after.state.meta.plan).toEqual(before.state.meta.plan);
+  expect(after.active?.id).toBe(before.active?.id);
+  await execute({ kind: "stop" });
 });

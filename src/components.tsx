@@ -119,6 +119,64 @@ export function Form({
     </form>
   );
 }
+function completeDateTime(value: string) {
+  const [date, time] = value.split("T");
+  return Boolean(date && time);
+}
+
+function TaskDateTime({
+  title,
+  name,
+  value,
+  required,
+  disabled = false,
+  onChange,
+}: {
+  title: string;
+  name: "Start" | "Due";
+  value: string;
+  required: boolean;
+  disabled?: boolean;
+  onChange: (value: string) => void;
+}) {
+  const [date = "", time = ""] = value.split("T");
+  function change(day: string, clock: string) {
+    onChange(day || clock ? `${day}T${clock}` : "");
+  }
+  return (
+    <fieldset className="task-date-time" disabled={disabled}>
+      <legend>{title}</legend>
+      <div className="task-date-time-inputs">
+        <input
+          type="date"
+          aria-label={`${name} date`}
+          value={date}
+          required={required}
+          onChange={(event) => change(event.target.value, time)}
+        />
+        <input
+          type="time"
+          aria-label={`${name} time`}
+          value={time}
+          required={required}
+          onChange={(event) => change(date, event.target.value)}
+        />
+        {name === "Due" && !required && value && (
+          <button
+            className="icon-button"
+            type="button"
+            aria-label="Clear due time"
+            title="Clear due time"
+            onClick={() => onChange("")}
+          >
+            <X size={14} />
+          </button>
+        )}
+      </div>
+    </fieldset>
+  );
+}
+
 export function TaskForm({
   snapshot,
   task,
@@ -161,25 +219,30 @@ export function TaskForm({
   );
   const [priority, setPriority] = useState(task?.priority ?? "normal");
   const timezone = snapshot.state.meta.calendar.timezone;
-  const today = localDate(snapshot.now, timezone);
-  const targetDate = date ?? today;
-  const minute = snapshot.state.meta.calendar.start_minute;
-  const beginning = `${targetDate}T${String(Math.floor(minute / 60)).padStart(2, "0")}:${String(minute % 60).padStart(2, "0")}`;
-  const nextStart = localInput(
-    Math.ceil(snapshot.now / 300000) * 300000,
-    timezone,
-  );
+  const targetDate = date ?? localDate(snapshot.now, timezone);
   const [scheduled, setScheduled] = useState(
     task ? task.planned_start != null : true,
   );
   const [autoStart, setAutoStart] = useState(task?.auto_start ?? true);
-  const [start, setStart] = useState(
-    task?.planned_start != null
-      ? localInput(task.planned_start, timezone)
-      : targetDate === today && nextStart > beginning
-        ? nextStart
-        : beginning,
-  );
+  const [start, setStart] = useState(() => {
+    if (!task) return "";
+    if (task.planned_start !== null)
+      return localInput(task.planned_start, timezone);
+    const minute = snapshot.state.meta.calendar.start_minute;
+    const hour = String(Math.floor(minute / 60)).padStart(2, "0");
+    const minutes = String(minute % 60).padStart(2, "0");
+    const beginning = `${targetDate}T${hour}:${minutes}`;
+    const next = localInput(
+      Math.ceil(snapshot.now / 300000) * 300000,
+      timezone,
+    );
+    return targetDate === localDate(snapshot.now, timezone) && next > beginning
+      ? next
+      : beginning;
+  });
+  const followsSuggestion = useRef(!task);
+  const [suggestingStart, setSuggestingStart] = useState(!task);
+  const [startNote, setStartNote] = useState("");
   const [timerMode, setTimerMode] = useState<TimerMode>(
     task?.timer_mode ?? "planned",
   );
@@ -208,7 +271,9 @@ export function TaskForm({
     setTimingBusy(true);
     timingJob.current = (async () => {
       try {
-        if (source === "deadline" && !current.deadline) return;
+        if (source === "deadline" && !completeDateTime(current.deadline))
+          return;
+        if (current.scheduled && !completeDateTime(current.start)) return;
         const effort = Number(current.minutes);
         if (
           source === "effort" &&
@@ -221,8 +286,6 @@ export function TaskForm({
             "Enter remaining effort between 0 and 525600 whole minutes.",
           );
         }
-        if (current.scheduled && !current.start)
-          throw new Error("Choose a start time to calculate Due by.");
         const reply = await call({
           kind: "task_timing",
           start: current.scheduled ? current.start : null,
@@ -255,21 +318,55 @@ export function TaskForm({
     })();
   }
   useEffect(() => {
-    // Opening an existing task must not revise its saved estimate or commitment.
-    if (!task) updateTiming({});
+    if (!scheduled || !project || !followsSuggestion.current) return;
+    let ignore = false;
+    setSuggestingStart(true);
+    setStartNote("");
+    function showSuggestion(value: string | null) {
+      if (ignore || !followsSuggestion.current) return;
+      setSuggestingStart(false);
+      if (!value) setStartNote("Choose a start date and time.");
+      updateTiming({ start: value ?? "" });
+    }
+    void call({
+      kind: "suggest_task_start",
+      project_id: project,
+      date: targetDate,
+    })
+      .then((reply) => showSuggestion(reply.output))
+      .catch(() => showSuggestion(null));
     return () => {
-      timingSequence.current += 1;
+      ignore = true;
     };
-    // Initialise once; subsequent changes are explicit field edits.
-  }, []);
+  }, [project, scheduled, targetDate]);
+
+  useEffect(
+    () => () => {
+      timingSequence.current += 1;
+    },
+    [],
+  );
+
+  function chooseTiming(fields: { start: string } | { deadline: string }) {
+    followsSuggestion.current = false;
+    setSuggestingStart(false);
+    setStartNote("");
+    updateTiming(fields, "deadline" in fields ? "deadline" : "effort");
+  }
   return (
     <Dialog
       title={task ? "Edit task & remaining work" : "Add a task"}
       close={close}
     >
       <Form
+        className="task-form"
         label={task ? "Save revision" : "Create task"}
-        disabled={timingBusy || !!timingError}
+        disabled={
+          timingBusy ||
+          !!timingError ||
+          (scheduled && (suggestingStart || !completeDateTime(start))) ||
+          (!!deadline && !completeDateTime(deadline))
+        }
         submit={async () => {
           await timingJob.current;
           if (timingProblem.current) throw new Error(timingProblem.current);
@@ -343,7 +440,11 @@ export function TaskForm({
           <select
             aria-label="Project"
             value={project}
-            onChange={(e) => setProject(e.target.value)}
+            onChange={(e) => {
+              if (scheduled && followsSuggestion.current)
+                setSuggestingStart(true);
+              setProject(e.target.value);
+            }}
             disabled={!!task}
           >
             {snapshot.state.projects
@@ -372,15 +473,16 @@ export function TaskForm({
           Schedule automatically
         </label>
         {scheduled && (
-          <label>
-            Start at · {timezone}
-            <input
-              type="datetime-local"
+          <>
+            <TaskDateTime
+              title={`Start at · ${timezone}`}
+              name="Start"
               required
               value={start}
-              onChange={(event) => updateTiming({ start: event.target.value })}
+              onChange={(value) => chooseTiming({ start: value })}
             />
-          </label>
+            {startNote && <p className="hint">{startNote}</p>}
+          </>
         )}
         <label className="checkbox">
           <input
@@ -397,22 +499,19 @@ export function TaskForm({
           </p>
         )}
         <div className="form-row task-timing-row">
+          <TaskDateTime
+            title={timerMode === "deadline" ? "Due by (required)" : "Due by"}
+            name="Due"
+            required={timerMode === "deadline"}
+            disabled={scheduled && suggestingStart}
+            value={deadline}
+            onChange={(value) => chooseTiming({ deadline: value })}
+          />
           <label>
-            Due by ({timerMode === "deadline" ? "required" : "optional"}) ·{" "}
-            {snapshot.state.meta.calendar.timezone}
-            <input
-              type="datetime-local"
-              required={timerMode === "deadline"}
-              value={deadline}
-              onChange={(e) =>
-                updateTiming({ deadline: e.target.value }, "deadline")
-              }
-            />
-          </label>
-          <label>
-            Remaining effort · minutes
+            Remaining (min)
             <input
               type="number"
+              aria-label="Remaining effort · minutes"
               min={task ? 0 : 1}
               max={525600}
               required
