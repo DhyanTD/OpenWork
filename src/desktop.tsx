@@ -11,6 +11,7 @@ import {
   PanelLeft,
   PanelRight,
   PanelsTopLeft,
+  Plus,
   Search,
   X,
 } from "lucide-react";
@@ -144,7 +145,7 @@ export function WindowChrome({
   toggleSidebar,
   toggleInspector,
   commands,
-  context,
+  createTask,
   notify,
 }: {
   sidebarOpen: boolean;
@@ -153,7 +154,7 @@ export function WindowChrome({
   toggleSidebar: () => void;
   toggleInspector: () => void;
   commands: () => void;
-  context: string;
+  createTask: () => void;
   notify: (message: string) => void;
 }) {
   const native = isTauri();
@@ -197,7 +198,9 @@ export function WindowChrome({
   return (
     <header className="window-chrome" onMouseDown={drag}>
       <div className="app-name">
-        <PanelsTopLeft size={16} />
+        <i className="app-mark">
+          <PanelsTopLeft size={15} />
+        </i>
         <span>Open Work</span>
       </div>
       <button
@@ -208,11 +211,13 @@ export function WindowChrome({
       >
         <PanelLeft size={16} />
       </button>
-      <span className="chrome-context">{context}</span>
       <button className="command-trigger" onClick={commands}>
         <Search size={14} />
-        <span>Search or run a command</span>
+        <span>Find a task or command</span>
         <kbd>Ctrl K</kbd>
+      </button>
+      <button className="button primary chrome-create" onClick={createTask}>
+        <Plus size={14} /> New task
       </button>
       {inspectorAvailable && (
         <button

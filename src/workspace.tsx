@@ -1,10 +1,12 @@
 import { plannedFinish, timerLimit } from "./timer-limit";
 import {
   useEffect,
+  useMemo,
   useRef,
   useState,
   type KeyboardEvent,
   type PointerEvent,
+  type ReactNode,
 } from "react";
 import {
   CalendarDays,
@@ -36,7 +38,7 @@ import type {
   Snapshot,
   Task,
 } from "./contracts";
-import { clock, duration } from "./api";
+import { clock, duration, localDate } from "./api";
 import { Empty } from "./components";
 import { SidebarDisclosure } from "./SidebarDisclosure";
 import { TaskMenu } from "./TaskMenu";
@@ -354,6 +356,243 @@ function SidebarTask({
   );
 }
 
+export const boardTaskDragType = "application/x-open-work-task";
+
+export function DayBoard({
+  snapshot,
+  tomorrow,
+  date,
+  nextDate,
+  controls,
+  create,
+  select,
+  selected,
+  start,
+  stop,
+  busy,
+}: {
+  snapshot: Snapshot;
+  tomorrow?: Pick<Snapshot, "view_start" | "view_end">;
+  date: string;
+  nextDate: string;
+  controls: ReactNode;
+  create: (date: string) => void;
+  select: (task: Task) => void;
+  selected?: string;
+  start: (task: Task) => void;
+  stop: () => void;
+  busy: boolean;
+}) {
+  const { state } = snapshot;
+  const timezone = state.meta.calendar.timezone;
+  const today = localDate(snapshot.now, timezone);
+  const projects = useMemo(
+    () =>
+      new Map(state.projects.filter((p) => !p.archived).map((p) => [p.id, p])),
+    [state.projects],
+  );
+  const forecasts = useMemo(
+    () => new Map(snapshot.forecast.forecasts.map((f) => [f.task_id, f])),
+    [snapshot.forecast.forecasts],
+  );
+  const blocksByTask = useMemo(() => {
+    const accepted = new Map<string, Block[]>();
+    for (const block of state.meta.plan) {
+      const group = accepted.get(block.task_id) ?? [];
+      group.push(block);
+      accepted.set(block.task_id, group);
+    }
+    return accepted;
+  }, [state.meta.plan]);
+  const dates = [
+    { date, range: snapshot },
+    { date: nextDate, range: tomorrow },
+  ];
+  return (
+    <section className="day-board" aria-label="Tasks by day">
+      {dates.map(({ date: day, range }, i) => {
+        const dayLabel = new Intl.DateTimeFormat("en", {
+          weekday: "long",
+          timeZone: "UTC",
+        }).format(new Date(day + "T12:00:00Z"));
+        const title =
+          day === today
+            ? "Today"
+            : i === 1 && date === today
+              ? "Tomorrow"
+              : dayLabel;
+        const planned: { task: Task; first: Block; seconds: number }[] = [];
+        const backlog: Task[] = [];
+        const completed: Task[] = [];
+        for (const task of state.tasks) {
+          if (task.deleted_at !== null || !projects.has(task.project_id))
+            continue;
+          const blocks = blocksByTask.get(task.id) ?? [];
+          const within = range
+            ? blocks.filter(
+                (block) =>
+                  block.start < range.view_end && block.end > range.view_start,
+              )
+            : [];
+          const first = within.reduce<Block | undefined>(
+            (earlier, block) =>
+              !earlier || block.start < earlier.start ? block : earlier,
+            undefined,
+          );
+          if (first && range) {
+            const seconds = within.reduce(
+              (sum, block) =>
+                sum +
+                (Math.min(block.end, range.view_end) -
+                  Math.max(block.start, range.view_start)) /
+                  1000,
+              0,
+            );
+            planned.push({ task, first, seconds });
+          } else if (task.status === "done" || task.settled_at !== null) {
+            if (
+              task.settled_at !== null &&
+              localDate(task.settled_at, timezone) === day
+            )
+              completed.push(task);
+          } else if (
+            !blocks.length &&
+            localDate(
+              task.planned_start ?? task.created_at ?? task.estimate_at,
+              timezone,
+            ) === day
+          ) {
+            backlog.push(task);
+          }
+        }
+        planned.sort(
+          (a, b) =>
+            Number(trackingTask(snapshot, b.task)) -
+              Number(trackingTask(snapshot, a.task)) ||
+            Number(a.task.status === "done") -
+              Number(b.task.status === "done") ||
+            a.first.start - b.first.start ||
+            taskOrder(a.task, b.task),
+        );
+        const workload = planned
+          .filter(({ task }) => task.status !== "done")
+          .reduce((sum, { seconds }) => sum + seconds, 0);
+        function row(task: Task, first?: Block, seconds?: number) {
+          const project = projects.get(task.project_id)!;
+          const late = forecasts.get(task.id)?.late_seconds ?? 0;
+          const running = trackingTask(snapshot, task);
+          const done = task.status === "done";
+          const canDrag =
+            !busy &&
+            !state.meta.recovery_required &&
+            !running &&
+            !done &&
+            task.status !== "blocked" &&
+            (!first ||
+              (!first.pinned &&
+                first.start > Math.max(snapshot.now, Date.now())));
+          return (
+            <div
+              key={task.id}
+              className={`board-task ${running ? "tracking" : ""} ${done ? "done" : ""}`}
+              draggable={canDrag}
+              onDragStart={(event) => {
+                event.dataTransfer.setData(
+                  boardTaskDragType,
+                  JSON.stringify({ taskId: task.id, blockId: first?.id }),
+                );
+                event.dataTransfer.effectAllowed = "move";
+              }}
+            >
+              <button
+                className="board-task-summary"
+                aria-label={`Open ${task.title} details`}
+                aria-pressed={selected === task.id}
+                onClick={() => select(task)}
+              >
+                <strong>{task.title}</strong>
+                <small>
+                  {first && range && (
+                    <time>
+                      {clock(Math.max(first.start, range.view_start), timezone)}
+                    </time>
+                  )}
+                  <span className="board-project">
+                    <i style={{ background: project.color }} />
+                    {project.name}
+                  </span>
+                  <time>
+                    {duration(
+                      seconds ??
+                        forecasts.get(task.id)?.remaining_seconds ??
+                        task.estimate_seconds,
+                    )}
+                  </time>
+                  {!done && late > 0 && (
+                    <span className="warning-text">{duration(late)} late</span>
+                  )}
+                </small>
+              </button>
+              {done ? (
+                <Check
+                  className="board-done"
+                  size={14}
+                  aria-label="Completed"
+                />
+              ) : (
+                <TaskTimerButton
+                  snapshot={snapshot}
+                  task={task}
+                  start={start}
+                  stop={stop}
+                  busy={busy}
+                  labelSuffix=" on day board"
+                  iconOnly
+                />
+              )}
+            </div>
+          );
+        }
+        return (
+          <section className="board-day" aria-label={title} key={day}>
+            <header className="board-day-heading">
+              <div>
+                <h1>{title}</h1>
+                <time dateTime={day}>{sidebarDateLabel(day, "")}</time>
+              </div>
+              {i === 0 && controls}
+            </header>
+            {workload > 0 && (
+              <div className="board-workload">{duration(workload)} planned</div>
+            )}
+            <div className="board-task-list">
+              {planned.map(({ task, first, seconds }) =>
+                row(task, first, seconds),
+              )}
+              {completed.map((task) => row(task))}
+            </div>
+            <button
+              className="text-button board-add"
+              aria-label={`Add task for ${title}`}
+              onClick={() => create(day)}
+            >
+              <Plus size={14} /> Add task
+            </button>
+            {backlog.length > 0 && (
+              <section className="board-unscheduled">
+                <h2>Unscheduled</h2>
+                <div className="board-task-list">
+                  {backlog.sort(taskOrder).map((task) => row(task))}
+                </div>
+              </section>
+            )}
+          </section>
+        );
+      })}
+    </section>
+  );
+}
+
 export function Sidebar({
   snapshot,
   now,
@@ -368,7 +607,6 @@ export function Sidebar({
   createProject,
   manageProjects,
   editProject,
-  createTask,
   start,
   stop,
   busy,
@@ -392,7 +630,6 @@ export function Sidebar({
   createProject: () => void;
   manageProjects: () => void;
   editProject: (project: Project, mode: ProjectMode) => void;
-  createTask: () => void;
   start: (task: Task) => void;
   stop: () => void;
   busy: boolean;
@@ -668,14 +905,6 @@ export function Sidebar({
           </button>
           <button
             className="icon-button"
-            aria-label="New task"
-            title="New task"
-            onClick={createTask}
-          >
-            <Plus size={14} />
-          </button>
-          <button
-            className="icon-button"
             aria-label="Add project"
             title="Add project"
             onClick={createProject}
@@ -738,7 +967,6 @@ export function Sidebar({
                 </>
               }
             >
-              <p>Unfinished work from earlier dates.</p>
               {state.projects
                 .filter((p) => !p.archived)
                 .map((p) =>
@@ -769,7 +997,6 @@ export function Sidebar({
                 </>
               }
             >
-              <p>Completed tasks.</p>
               {state.projects
                 .filter((project) => !project.archived)
                 .map((project) =>

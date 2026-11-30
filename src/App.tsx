@@ -15,8 +15,8 @@ import {
   ChevronLeft,
   ChevronRight,
   Clock3,
+  LocateFixed,
   PanelsTopLeft,
-  Plus,
   RotateCcw,
   X,
 } from "lucide-react";
@@ -29,7 +29,7 @@ import type {
   Task,
   Project,
 } from "./contracts";
-import { call, clock, duration, localDate, mutate } from "./api";
+import { call, clock, localDate, mutate } from "./api";
 import { timerDisplay } from "./timer-display";
 import {
   EventForm,
@@ -53,6 +53,7 @@ import type { CorrectTime } from "./ActualBlock";
 import type { TimeRange } from "./timeline-gestures";
 import { ActivityPage, IntegrationsPage, ReportsPage } from "./pages";
 import {
+  DayBoard,
   PaneDivider,
   Sidebar,
   TaskInspector,
@@ -62,7 +63,7 @@ import {
 } from "./workspace";
 
 type Modal =
-  | { kind: "task"; task?: Task }
+  | { kind: "task"; task?: Task; date?: string }
   | { kind: "delete-task"; task: Task }
   | { kind: "project"; project?: Project; mode?: ProjectMode }
   | { kind: "projects" }
@@ -139,12 +140,12 @@ export default function App() {
     true,
   );
   const [inspectorOpen, setInspectorOpen] = usePreference<boolean>(
-    "inspector-open",
-    true,
+    "details-open",
+    false,
   );
   const [sidebarWidth, setSidebarWidth] = usePreference<number>(
     "sidebar-width",
-    222,
+    176,
   );
   const [inspectorWidth, setInspectorWidth] = usePreference<number>(
     "inspector-width",
@@ -205,6 +206,17 @@ export default function App() {
     },
   });
   const snapshot = workspace.data;
+  const nextDate = addDays(date, 1);
+  const tomorrow = useQuery({
+    queryKey: ["workspace", nextDate],
+    enabled: page === "Day plan" && view === "day" && !!snapshot,
+    queryFn: async () => {
+      const reply = await call({ kind: "snapshot", date: nextDate });
+      if (!reply.snapshot) throw new Error("No workspace response");
+      return reply.snapshot;
+    },
+    select: ({ view_start, view_end }) => ({ view_start, view_end }),
+  });
   useEffect(() => {
     if (!snapshot) return;
     const today = localDate(now, snapshot.state.meta.calendar.timezone);
@@ -391,12 +403,13 @@ export default function App() {
   const showInspector =
     inspectorOpen &&
     (workPage || (page === "Activity" && inspectedSegment !== null));
-  const createTask = () =>
+  const createTaskOn = (targetDate: string) =>
     setModal(
       state.projects.some((p) => !p.archived)
-        ? { kind: "task" }
+        ? { kind: "task", date: targetDate }
         : { kind: "project" },
     );
+  const createTask = () => createTaskOn(date);
   const start = (task: Task) =>
     run({
       kind: "start",
@@ -432,16 +445,9 @@ export default function App() {
   const changedPlan = state.audit
     .filter((a) => ["apply_plan", "apply_timeline"].includes(a.kind))
     .at(-1);
-  const shifted = snapshot.forecast.forecasts.filter(
-    (f) => f.shift_seconds !== 0,
-  ).length;
   const risks = snapshot.forecast.forecasts.filter(
     (f) => f.late_seconds > 0,
   ).length;
-  const remaining = snapshot.forecast.forecasts.reduce(
-    (sum, f) => sum + f.remaining_seconds,
-    0,
-  );
   const commands: Command[] = [
     {
       id: "interrupt",
@@ -529,11 +535,110 @@ export default function App() {
         },
       })),
   ];
+  const isDayBoard = page === "Day plan" && view === "day";
+  const dateControls = (
+    <div className="date-controls">
+      <button
+        className="icon-button"
+        aria-label="Previous day"
+        onClick={() =>
+          setDate(
+            addDays(date, view === "week" && page === "Day plan" ? -7 : -1),
+          )
+        }
+      >
+        <ChevronLeft size={15} />
+      </button>
+      <input
+        aria-label="Timeline date"
+        type="date"
+        value={date}
+        onChange={(e) => {
+          if (e.target.value) setDate(e.target.value);
+        }}
+      />
+      <button
+        className="icon-button"
+        aria-label="Next day"
+        onClick={() =>
+          setDate(addDays(date, view === "week" && page === "Day plan" ? 7 : 1))
+        }
+      >
+        <ChevronRight size={15} />
+      </button>
+      <button
+        className="icon-button"
+        aria-label="Today"
+        title="Go to today and show the current time"
+        onClick={() => {
+          setDate(localDate(now, timezone));
+          setFocusNow((value) => value + 1);
+        }}
+      >
+        <LocateFixed size={14} />
+      </button>
+    </div>
+  );
+  const timelineTools = (
+    <div className="timeline-tools">
+      <div className="view-toggle" aria-label="Timeline view">
+        <button
+          aria-pressed={view === "day"}
+          className={view === "day" ? "selected" : ""}
+          onClick={() => setView("day")}
+        >
+          Day
+        </button>
+        <button
+          aria-pressed={view === "week"}
+          className={view === "week" ? "selected" : ""}
+          onClick={() => setView("week")}
+        >
+          Week
+        </button>
+      </div>
+      <button
+        className="icon-button"
+        aria-label="Review schedule"
+        title="Review schedule"
+        disabled={state.meta.recovery_required}
+        onClick={() => {
+          void replan();
+        }}
+      >
+        <RotateCcw size={15} />
+      </button>
+      <ActionMenu
+        actions={[
+          {
+            id: "manual",
+            title: "Log past work",
+            run: () => setModal({ kind: "manual" }),
+          },
+          {
+            id: "event",
+            title: "Fixed event",
+            run: () => setModal({ kind: "event" }),
+          },
+          ...(changedPlan
+            ? [
+                {
+                  id: "undo",
+                  title: "Undo schedule",
+                  run: () =>
+                    run({ kind: "undo_plan", audit_id: changedPlan.id }),
+                },
+              ]
+            : []),
+        ]}
+      />
+    </div>
+  );
   const layout = {
     "--sidebar-size": sidebarOpen
       ? `${Math.max(176, Math.min(300, sidebarWidth))}px`
       : "0px",
-    "--sidebar-divider": sidebarOpen ? "4px" : "0px",
+    "--sidebar-divider": sidebarOpen ? "3px" : "0px",
     "--inspector-size": showInspector
       ? `${Math.max(232, Math.min(360, inspectorWidth))}px`
       : "0px",
@@ -552,10 +657,7 @@ export default function App() {
         toggleSidebar={() => setSidebarOpen((open) => !open)}
         toggleInspector={() => setInspectorOpen((open) => !open)}
         commands={() => setCommandsOpen(true)}
-        context={
-          state.projects.find((p) => p.id === projectFilter)?.name ??
-          "Workspace"
-        }
+        createTask={createTask}
         notify={notify}
       />
       <div className="workspace-body">
@@ -576,7 +678,6 @@ export default function App() {
             editProject={(project, mode) =>
               setModal({ kind: "project", project, mode })
             }
-            createTask={createTask}
             start={start}
             stop={() => run({ kind: "stop" })}
             busy={pending > 0}
@@ -598,136 +699,14 @@ export default function App() {
           />
         )}
         <main className="workspace-main">
-          <header className="workspace-toolbar">
-            <h1>
-              {page === "Day plan"
-                ? date === localDate(snapshot.now, timezone)
-                  ? "Today"
-                  : "Day plan"
-                : page}
-            </h1>
-            <div className="date-controls">
-              <button
-                className="icon-button"
-                aria-label="Previous day"
-                onClick={() =>
-                  setDate(
-                    addDays(
-                      date,
-                      view === "week" && page === "Day plan" ? -7 : -1,
-                    ),
-                  )
-                }
-              >
-                <ChevronLeft size={15} />
-              </button>
-              <input
-                aria-label="Timeline date"
-                type="date"
-                value={date}
-                onChange={(e) => {
-                  if (e.target.value) setDate(e.target.value);
-                }}
-              />
-              <button
-                className="icon-button"
-                aria-label="Next day"
-                onClick={() =>
-                  setDate(
-                    addDays(
-                      date,
-                      view === "week" && page === "Day plan" ? 7 : 1,
-                    ),
-                  )
-                }
-              >
-                <ChevronRight size={15} />
-              </button>
-              <button
-                className="text-button"
-                onClick={() => {
-                  setDate(localDate(now, timezone));
-                  setFocusNow((value) => value + 1);
-                }}
-              >
-                Today
-              </button>
-            </div>
-            <div className="toolbar-spacer" />
-            {page === "Day plan" && (
-              <>
-                <button
-                  className="button small secondary-tool"
-                  onClick={() => setModal({ kind: "event" })}
-                >
-                  Fixed event
-                </button>
-                <div className="view-toggle">
-                  <button
-                    aria-pressed={view === "day"}
-                    className={view === "day" ? "selected" : ""}
-                    onClick={() => setView("day")}
-                  >
-                    Day
-                  </button>
-                  <button
-                    aria-pressed={view === "week"}
-                    className={view === "week" ? "selected" : ""}
-                    onClick={() => setView("week")}
-                  >
-                    Week
-                  </button>
-                </div>
-              </>
-            )}
-            <button
-              className="button small secondary-tool"
-              onClick={() => setModal({ kind: "manual" })}
-              title="Log past work"
-            >
-              <Clock3 size={13} />
-              <span>Log past work</span>
-            </button>
-            <button
-              className="button small secondary-tool"
-              onClick={createTask}
-            >
-              <Plus size={13} />
-              New task
-            </button>
-            <button
-              className="button small"
-              disabled={state.meta.recovery_required}
-              onClick={() => setModal({ kind: "interrupt" })}
-            >
-              Capture
-            </button>
-            <ActionMenu
-              actions={[
-                {
-                  id: "manual",
-                  title: "Log past work",
-                  run: () => setModal({ kind: "manual" }),
-                },
-                { id: "task", title: "New task", run: createTask },
-                {
-                  id: "event",
-                  title: "Fixed event",
-                  run: () => setModal({ kind: "event" }),
-                },
-                ...(changedPlan
-                  ? [
-                      {
-                        id: "undo",
-                        title: "Undo last schedule change",
-                        run: () =>
-                          run({ kind: "undo_plan", audit_id: changedPlan.id }),
-                      },
-                    ]
-                  : []),
-              ]}
-            />
-          </header>
+          {!isDayBoard && (
+            <header className="workspace-toolbar">
+              <h1>{page === "Day plan" ? "Week plan" : page}</h1>
+              {dateControls}
+              <div className="toolbar-spacer" />
+              {timelineTools}
+            </header>
+          )}
           {state.meta.recovery_required && (
             <div className="recovery-banner" role="alert">
               <Clock3 size={17} />
@@ -775,44 +754,27 @@ export default function App() {
               </div>
             </div>
           )}
-          {workPage && (
-            <div className="schedule-notice">
-              <RotateCcw size={14} />
-              <span>
-                {shifted
-                  ? `${shifted} task forecasts shifted`
-                  : "Forecasts use current estimates and working hours"}
-                {risks > 0 && ` · ${risks} beyond deadline`}
-              </span>
-              <div className="toolbar-spacer" />
-              {changedPlan && (
-                <button
-                  className="text-button schedule-undo"
-                  onClick={() =>
-                    run({ kind: "undo_plan", audit_id: changedPlan.id })
-                  }
-                >
-                  Undo schedule
-                </button>
-              )}
-              <button
-                className="text-button"
-                disabled={state.meta.recovery_required}
-                onClick={() => {
-                  void replan();
-                }}
-              >
-                Review schedule
-                <ChevronRight size={14} />
-              </button>
-            </div>
-          )}
-          <div
-            className={`workspace-content ${page === "Day plan" ? "schedule-content" : "document-content"}`}
-          >
-            {page === "Day plan" && (
-              <>
-                {view === "day" ? (
+          {isDayBoard && (
+            <div className="day-workspace">
+              <DayBoard
+                snapshot={snapshot}
+                tomorrow={tomorrow.data}
+                date={date}
+                nextDate={nextDate}
+                controls={dateControls}
+                create={createTaskOn}
+                select={select}
+                selected={showInspector ? selected?.id : undefined}
+                start={start}
+                stop={() => run({ kind: "stop" })}
+                busy={pending > 0}
+              />
+              <section className="day-calendar" aria-label="Timeline">
+                <header className="day-calendar-heading">
+                  <h2>Timeline</h2>
+                  {timelineTools}
+                </header>
+                <div className="workspace-content schedule-content">
                   <Timeline
                     snapshot={snapshot}
                     focusNow={focusNow}
@@ -838,98 +800,105 @@ export default function App() {
                         : undefined
                     }
                   />
-                ) : (
-                  <Week
-                    recordBreak={(entry) =>
-                      run({ kind: "start_break", id: entry.id })
-                    }
-                    date={date}
-                    focusNow={focusNow}
-                    proposal={proposal}
-                    propose={propose}
-                    notify={notify}
-                    task={select}
-                    segment={inspectSegment}
-                    correct={(segment, proposed, expected) =>
-                      setModal({ kind: "manual", segment, proposed, expected })
-                    }
-                    selectedTaskId={selected?.id}
-                  />
-                )}
-              </>
-            )}
-            {page === "Tasks" && (
-              <TaskTable
-                now={now}
-                snapshot={snapshot}
-                tasks={tasks}
-                selected={selected?.id ?? null}
-                select={select}
-                edit={(task) => setModal({ kind: "task", task })}
-                start={start}
-                stop={() => run({ kind: "stop" })}
-                busy={pending > 0}
-                create={createTask}
-              />
-            )}
-            {page === "Reports" && (
-              <ReportsPage
-                snapshot={snapshot}
-                date={date}
-                act={act}
-                notify={notify}
-              />
-            )}
-            {page === "Activity" && (
-              <ActivityPage
-                snapshot={snapshot}
-                act={act}
-                correct={(segment) => setModal({ kind: "manual", segment })}
-              />
-            )}
-            {page === "Integrations" && (
-              <IntegrationsPage
-                snapshot={snapshot}
-                date={date}
-                act={act}
-                notify={notify}
-                refresh={refresh}
-              />
-            )}
-            {page === "Settings" && (
-              <>
-                <section className="panel padded appearance-settings">
-                  <h2>Appearance</h2>
-                  <label>
-                    Theme
-                    <select
-                      aria-label="Theme"
-                      value={
-                        ["light", "dark"].includes(appearance)
-                          ? appearance
-                          : "system"
-                      }
-                      onChange={(event) => setAppearance(event.target.value)}
-                    >
-                      <option value="system">Follow system</option>
-                      <option value="light">Light</option>
-                      <option value="dark">Dark</option>
-                    </select>
-                  </label>
-                  <p className="hint">
-                    Pane sizes, visibility and selected task are remembered on
-                    this device.
-                  </p>
-                </section>
-                <SettingsPanel
+                </div>
+              </section>
+            </div>
+          )}
+          {!isDayBoard && (
+            <div
+              className={`workspace-content ${page === "Day plan" ? "schedule-content" : "document-content"}`}
+            >
+              {page === "Day plan" && (
+                <Week
+                  recordBreak={(entry) =>
+                    run({ kind: "start_break", id: entry.id })
+                  }
+                  date={date}
+                  focusNow={focusNow}
+                  proposal={proposal}
+                  propose={propose}
+                  notify={notify}
+                  task={select}
+                  segment={inspectSegment}
+                  correct={(segment, proposed, expected) =>
+                    setModal({ kind: "manual", segment, proposed, expected })
+                  }
+                  selectedTaskId={selected?.id}
+                />
+              )}
+              {page === "Tasks" && (
+                <TaskTable
+                  now={now}
                   snapshot={snapshot}
+                  tasks={tasks}
+                  selected={selected?.id ?? null}
+                  select={select}
+                  edit={(task) => setModal({ kind: "task", task })}
+                  start={start}
+                  stop={() => run({ kind: "stop" })}
+                  busy={pending > 0}
+                  create={createTask}
+                />
+              )}
+              {page === "Reports" && (
+                <ReportsPage
+                  snapshot={snapshot}
+                  date={date}
                   act={act}
                   notify={notify}
-                  manageProjects={() => setModal({ kind: "projects" })}
                 />
-              </>
-            )}
-          </div>
+              )}
+              {page === "Activity" && (
+                <ActivityPage
+                  snapshot={snapshot}
+                  act={act}
+                  correct={(segment) => setModal({ kind: "manual", segment })}
+                />
+              )}
+              {page === "Integrations" && (
+                <IntegrationsPage
+                  snapshot={snapshot}
+                  date={date}
+                  act={act}
+                  notify={notify}
+                  refresh={refresh}
+                />
+              )}
+              {page === "Settings" && (
+                <>
+                  <section className="panel padded appearance-settings">
+                    <h2>Appearance</h2>
+                    <label>
+                      Theme
+                      <select
+                        aria-label="Theme"
+                        value={
+                          ["light", "dark"].includes(appearance)
+                            ? appearance
+                            : "system"
+                        }
+                        onChange={(event) => setAppearance(event.target.value)}
+                      >
+                        <option value="system">Follow system</option>
+                        <option value="light">Light</option>
+                        <option value="dark">Dark</option>
+                      </select>
+                    </label>
+                    <p className="hint">
+                      Pane sizes, visibility and selected task are remembered on
+                      this device.
+                    </p>
+                  </section>
+                  <SettingsPanel
+                    snapshot={snapshot}
+                    act={act}
+                    notify={notify}
+                    manageProjects={() => setModal({ kind: "projects" })}
+                  />
+                </>
+              )}
+            </div>
+          )}
           <TimerStrip
             snapshot={snapshot}
             now={now}
@@ -984,10 +953,9 @@ export default function App() {
           }{" "}
           open tasks
         </span>
-        <span>Remaining {duration(remaining)}</span>
-        <span className={risks ? "warning-text" : ""}>
-          {risks ? `${risks} deadline risks` : "No deadline overruns"}
-        </span>
+        {risks > 0 && (
+          <span className="warning-text">{risks} deadline risks</span>
+        )}
         <span className="statusbar-zone">{timezone}</span>
       </footer>
       {modal?.kind === "schedule" && (
@@ -1008,7 +976,7 @@ export default function App() {
           task={modal.task}
           act={act}
           close={() => setModal(null)}
-          date={date}
+          date={modal.date ?? date}
         />
       )}
       {modal?.kind === "delete-task" && (
