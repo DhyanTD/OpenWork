@@ -425,7 +425,7 @@ fn schema_six_upgrade_preserves_choices_and_rolls_back_with_a_consistent_backup(
                     .query_row("SELECT max(version) FROM schema_versions", [], |r| r
                         .get::<_, i64>(0))
                     .unwrap(),
-                7
+                8
             );
         }
         assert!(std::fs::read_dir(dir.path().join("backups"))

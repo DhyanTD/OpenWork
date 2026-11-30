@@ -293,6 +293,8 @@ pub struct Meta {
     pub version: u64,
     pub calendar: Calendar,
     pub resume_stack: Vec<Activity>,
+    #[serde(default)]
+    pub paused_task_ids: Vec<String>,
     pub heartbeat: i64,
     pub recovery_required: bool,
     pub plan: Vec<Block>,
@@ -473,6 +475,12 @@ pub enum Action {
     },
     Start {
         activity: Activity,
+    },
+    PauseTask {
+        segment_id: String,
+    },
+    ResumeTask {
+        task_id: String,
     },
     StartBreak {
         id: String,

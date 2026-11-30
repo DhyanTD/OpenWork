@@ -58,6 +58,7 @@ impl Store {
         store.upgrade_auto_start()?;
         store.upgrade_project_hours()?;
         store.upgrade_planned_timers()?;
+        store.upgrade_task_pauses()?;
         if actions::active(&store.state).is_some() {
             let previous = store.state.clone();
             store.state.meta.recovery_required = true;
@@ -393,6 +394,29 @@ impl Store {
         self.state = upgraded;
         Ok(())
     }
+    fn upgrade_task_pauses(&mut self) -> AppResult<()> {
+        let version: i64 =
+            self.conn
+                .query_row("SELECT max(version) FROM schema_versions", [], |row| {
+                    row.get(0)
+                })?;
+        if version >= 8 {
+            return Ok(());
+        }
+        let populated: bool =
+            self.conn
+                .query_row("SELECT EXISTS(SELECT 1 FROM entities)", [], |row| {
+                    row.get(0)
+                })?;
+        if populated || self.state.meta.version > 6 {
+            self.backup()?;
+        }
+        // Version 7 metadata decodes with an empty pause list. The version
+        // prevents older apps from dropping the new field when saving.
+        self.conn
+            .execute_batch(include_str!("../migrations/008-task-pauses.sql"))?;
+        Ok(())
+    }
     fn upgrade_project_hours(&mut self) -> AppResult<()> {
         let version: i64 =
             self.conn
@@ -678,6 +702,7 @@ impl Store {
         self.upgrade_auto_start()?;
         self.upgrade_project_hours()?;
         self.upgrade_planned_timers()?;
+        self.upgrade_task_pauses()?;
         self.auto_start_floor = now();
         self.auto_start_check = self.auto_start_floor;
         let old = self.state.clone();
@@ -884,7 +909,7 @@ fn check_schema(conn: &SqlConnection) -> AppResult<()> {
             [],
             |r| r.get(0),
         )?;
-        if ![1, 2, 3, 4, 5, 6, 7].contains(&version) {
+        if ![1, 2, 3, 4, 5, 6, 7, 8].contains(&version) {
             return Err(AppError::new(
                 "schema_version",
                 "This database belongs to an unsupported schema version. It has been preserved.",

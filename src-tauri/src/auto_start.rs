@@ -17,12 +17,14 @@ pub fn arm(state: &mut Workspace, task_id: &str, at: i64) {
         .iter()
         .find(|t| t.id == task_id)
         .is_some_and(|t| crate::projects::available(state, &t.project_id));
+    let paused = state.meta.paused_task_ids.iter().any(|id| id == task_id);
     if let Some(task) = state.tasks.iter_mut().find(|t| t.id == task_id) {
-        task.auto_start_at = if task.auto_start && task.plannable() && project_active && !running {
-            boundary
-        } else {
-            None
-        };
+        task.auto_start_at =
+            if task.auto_start && task.plannable() && project_active && !running && !paused {
+                boundary
+            } else {
+                None
+            };
     }
 }
 
@@ -54,7 +56,9 @@ pub fn service(state: &mut Workspace, at: i64, floor: i64) -> AppResult<bool> {
             .plan
             .iter()
             .any(|b| b.task_id == task_id && b.start <= at && b.end > at);
-        let reason = if !task.auto_start
+        let reason = if state.meta.paused_task_ids.contains(&task_id) {
+            Some("Auto-start skipped while the task is paused")
+        } else if !task.auto_start
             || !task.plannable()
             || !crate::projects::available(state, &task.project_id)
         {

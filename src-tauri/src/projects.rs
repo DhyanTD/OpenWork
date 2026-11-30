@@ -132,6 +132,10 @@ fn stage(state: &mut Workspace, project: &Project, replan: bool, at: i64) -> App
                 incident.end = Some(boundary.max(incident.start));
             }
         }
+        state
+            .meta
+            .paused_task_ids
+            .retain(|id| !task_ids.contains(id.as_str()));
         state.meta.resume_stack.retain(|a| {
             a.project_id.as_deref() != Some(&project.id)
                 && !a.task_id.as_ref().is_some_and(|id| task_ids.contains(id))

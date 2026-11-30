@@ -108,6 +108,7 @@ fn validate_priority(priority: &str) -> AppResult<()> {
     Ok(())
 }
 fn deactivate_task(state: &mut Workspace, task_id: &str, at: i64) {
+    state.meta.paused_task_ids.retain(|id| id != task_id);
     if let Some(task) = state.tasks.iter_mut().find(|t| t.id == task_id) {
         task.auto_start_at = None;
     }
@@ -191,6 +192,9 @@ fn start(
     validate_activity(state, &mut activity)?;
     validate_start_time(state, &activity, at)?;
     close(state, at);
+    if let Some(task_id) = &activity.task_id {
+        state.meta.paused_task_ids.retain(|id| id != task_id);
+    }
     if let Some(task) = state
         .tasks
         .iter_mut()
@@ -215,23 +219,21 @@ fn start(
     state.meta.heartbeat = at;
     Ok(())
 }
+fn focus_activity(task: &Task) -> Activity {
+    Activity {
+        task_id: Some(task.id.clone()),
+        project_id: Some(task.project_id.clone()),
+        title: task.title.clone(),
+        category: "focus".into(),
+        notes: String::new(),
+    }
+}
 pub(crate) fn begin_auto_start(state: &mut Workspace, task: &Task, at: i64) -> AppResult<()> {
     if active(state).is_some() {
         return Err(AppError::new("validation", "Another activity is running"));
     }
     state.meta.resume_stack.clear();
-    start(
-        state,
-        Activity {
-            task_id: Some(task.id.clone()),
-            project_id: Some(task.project_id.clone()),
-            title: task.title.clone(),
-            category: "focus".into(),
-            notes: String::new(),
-        },
-        at,
-        None,
-    )
+    start(state, focus_activity(task), at, None)
 }
 fn validate_interval(
     state: &Workspace,
@@ -335,6 +337,7 @@ fn update_work_dates(state: &mut Workspace, proposed: &[Block], anchor: i64, at:
         }
         if let Some(start) = next.iter().filter(|b| b.end > at).map(|b| b.start).min() {
             if task.auto_start
+                && !state.meta.paused_task_ids.contains(&task.id)
                 && running.as_deref() != Some(&task.id)
                 && (task.auto_start_at.is_some()
                     || (task.planned_start != Some(start) && start > at))
@@ -398,6 +401,8 @@ pub fn apply(state: &mut Workspace, action: Action, at: i64) -> AppResult<Option
         )?,
         Action::SaveEvent { .. } => serde_json::to_string(&state.events)?,
         Action::EditInterruption { .. } => serde_json::to_string(&state.interruptions)?,
+        Action::PauseTask { .. } => serde_json::to_string(&active(state))?,
+        Action::ResumeTask { .. } => serde_json::to_string(&state.meta.paused_task_ids)?,
         _ => serde_json::to_string(&state.meta.plan)?,
     };
     let action_detail = serde_json::to_string(&action)?;
@@ -803,6 +808,34 @@ pub fn apply(state: &mut Workspace, action: Action, at: i64) -> AppResult<Option
                 incident.end = Some(at);
             }
             start(state, activity, at, None)?;
+        }
+        Action::PauseTask { segment_id } => {
+            let segment = active(state)
+                .filter(|segment| {
+                    segment.id == segment_id
+                        && segment.interruption_id.is_none()
+                        && segment.activity.category == "focus"
+                        && segment.activity.task_id.is_some()
+                })
+                .ok_or_else(|| AppError::new("validation", "This task is no longer running"))?;
+            validate_start_time(state, &segment.activity, at)?;
+            let task_id = segment.activity.task_id.clone().unwrap();
+            close(state, at);
+            state.meta.paused_task_ids.push(task_id);
+        }
+        Action::ResumeTask { task_id } => {
+            if active(state).is_some() {
+                return Err(AppError::new(
+                    "validation",
+                    "Stop the running activity before resuming this task",
+                ));
+            }
+            let task = state
+                .tasks
+                .iter()
+                .find(|task| task.id == task_id && state.meta.paused_task_ids.contains(&task.id))
+                .ok_or_else(|| AppError::new("validation", "This task is no longer paused"))?;
+            start(state, focus_activity(task), at, None)?;
         }
         Action::StartBreak { id: break_id } => {
             let entry = state
