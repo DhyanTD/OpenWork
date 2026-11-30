@@ -730,6 +730,10 @@ impl Store {
                     at,
                 )?);
             }
+            Request::SuggestTaskStart { date, project_id } => {
+                reply.output =
+                    crate::task_timing::suggest_start(&self.state, at, &date, &project_id)?;
+            }
             Request::TaskTiming { start, change } => {
                 reply.task_timing = Some(crate::task_timing::calculate(
                     &self.state.meta.calendar,

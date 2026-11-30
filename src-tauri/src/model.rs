@@ -581,6 +581,10 @@ pub enum Request {
         replan: bool,
         reason: String,
     },
+    SuggestTaskStart {
+        date: String,
+        project_id: String,
+    },
     TaskTiming {
         start: Option<String>,
         change: TaskTimingChange,

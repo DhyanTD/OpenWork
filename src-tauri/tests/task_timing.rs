@@ -143,3 +143,130 @@ fn timing_requests_are_drafts_and_do_not_write_workspace_history() {
     assert!(reply.error.is_some());
     assert_eq!(store.state, before);
 }
+
+#[test]
+fn start_suggestion_skips_the_live_cutoff_and_chained_bookings() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = Store::open(dir.path()).unwrap();
+    store
+        .execute_at(
+            &id(),
+            store.state.meta.version,
+            Action::SaveCalendar {
+                calendar: Calendar {
+                    accepted: true,
+                    ..calendar("UTC")
+                },
+            },
+            at(),
+        )
+        .unwrap();
+    store
+        .execute_at(
+            &id(),
+            store.state.meta.version,
+            Action::CreateProject {
+                name: "Timing".into(),
+                color: "#648ed6".into(),
+            },
+            at(),
+        )
+        .unwrap();
+    let project_id = store.state.projects[0].id.clone();
+    let instant = |time: &str| planner::parse_local(time, &calendar("UTC")).unwrap();
+    store
+        .execute_at(
+            &id(),
+            store.state.meta.version,
+            Action::CreateTask {
+                project_id: project_id.clone(),
+                title: "Running".into(),
+                estimate_seconds: 7200,
+                deadline: Some(instant("2026-11-16T10:00")),
+                priority: "normal".into(),
+                timer_mode: Some(TimerMode::Deadline),
+                planned_start: None,
+                auto_start: None,
+            },
+            at(),
+        )
+        .unwrap();
+    let running = &store.state.tasks[0];
+    let task_id = running.id.clone();
+    store
+        .execute_at(
+            &id(),
+            store.state.meta.version,
+            Action::Start {
+                activity: Activity {
+                    task_id: Some(task_id),
+                    project_id: Some(project_id.clone()),
+                    title: "Running".into(),
+                    category: "focus".into(),
+                    notes: "".into(),
+                },
+            },
+            at(),
+        )
+        .unwrap();
+    store.state.meta.plan.push(Block {
+        id: id(),
+        task_id: id(),
+        start: instant("2026-11-16T10:00"),
+        end: instant("2026-11-16T10:30"),
+        pinned: false,
+        manual: false,
+    });
+    store.state.breaks.push(PlannedBreak {
+        id: id(),
+        title: "Coffee".into(),
+        break_type: "coffee".into(),
+        preferred_start: instant("2026-11-16T10:30"),
+        start: instant("2026-11-16T10:30"),
+        end: instant("2026-11-16T10:50"),
+        mode: "after_task".into(),
+        archived: false,
+    });
+    store.state.events.push(CalendarEvent {
+        id: id(),
+        title: "Handoff".into(),
+        start: instant("2026-11-16T10:50"),
+        end: instant("2026-11-16T11:07") + 10_000,
+        archived: false,
+    });
+    let before = store.state.clone();
+    assert_eq!(
+        task_timing::suggest_start(&store.state, at(), "2026-11-16", &project_id)
+            .unwrap()
+            .as_deref(),
+        Some("2026-11-16T11:08")
+    );
+    assert_eq!(store.state, before);
+    store.state.tasks[0].timer_mode = TimerMode::Manual;
+    // With no automatic cutoff, use the active task's remaining estimate.
+    assert_eq!(
+        task_timing::suggest_start(&store.state, at(), "2026-11-16", &project_id)
+            .unwrap()
+            .as_deref(),
+        Some("2026-11-16T11:08")
+    );
+    store.state.tasks[0].estimate_seconds = 3 * 3600;
+    assert_eq!(
+        task_timing::suggest_start(&store.state, at(), "2026-11-16", &project_id)
+            .unwrap()
+            .as_deref(),
+        Some("2026-11-16T12:01")
+    );
+    store.state.projects[0].hours = Some(WorkHours {
+        workdays: vec![1, 2, 3, 4, 5],
+        start_minute: 10 * 60 + 30,
+        end_minute: 16 * 60,
+        holidays: vec![],
+    });
+    assert_eq!(
+        task_timing::suggest_start(&store.state, at(), "2026-11-21", &project_id)
+            .unwrap()
+            .as_deref(),
+        Some("2026-11-23T10:30")
+    );
+}
