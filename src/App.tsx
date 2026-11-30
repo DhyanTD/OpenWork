@@ -966,14 +966,29 @@ export default function App() {
               )}
             </div>
           )}
-          <TimerStrip
-            snapshot={snapshot}
-            now={now}
-            selected={selected}
-            start={start}
-            capture={() => setModal({ kind: "interrupt" })}
-            run={run}
-          />
+          <div className="timer-dock">
+            <TimerStrip
+              snapshot={snapshot}
+              now={now}
+              selected={selected}
+              start={start}
+              capture={() => setModal({ kind: "interrupt" })}
+              run={run}
+            />
+            {toast && (
+              <div className="toast" role="status">
+                <Check size={16} />
+                <span>{toast}</span>
+                <button
+                  className="icon-button"
+                  aria-label="Dismiss notification"
+                  onClick={() => setToast("")}
+                >
+                  <X size={16} />
+                </button>
+              </div>
+            )}
+          </div>
         </main>
         {showInspector && !isDayBoard && (
           <>
@@ -1115,7 +1130,7 @@ export default function App() {
             }
             setProposal(null);
             setProposalDate(null);
-            notify("Revised plan applied. Commitments preserved.");
+            notify("Schedule updated");
           }}
         />
       )}
@@ -1139,19 +1154,6 @@ export default function App() {
             await getCurrentWindow().close();
           }}
         />
-      )}
-      {toast && (
-        <div className="toast" role="status">
-          <Check size={16} />
-          <span>{toast}</span>
-          <button
-            className="icon-button"
-            aria-label="Dismiss notification"
-            onClick={() => setToast("")}
-          >
-            <X size={16} />
-          </button>
-        </div>
       )}
     </div>
   );
