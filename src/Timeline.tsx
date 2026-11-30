@@ -11,9 +11,12 @@ import {
   CheckCircle2,
   GripHorizontal,
   LockKeyhole,
+  Pause,
+  Play,
   Split,
 } from "lucide-react";
 import type {
+  Action,
   Block,
   Preview,
   Snapshot,
@@ -34,6 +37,7 @@ import { BreakEditor, BreakChip } from "./Breaks";
 import { resizeEnd } from "./timeline-gestures";
 import { ActualBlock, type CorrectTime } from "./ActualBlock";
 import { timerDisplay } from "./timer-display";
+import { timerLimit } from "./timer-limit";
 import { boardTaskDragType } from "./workspace";
 type Props = {
   snapshot: Snapshot;
@@ -49,6 +53,8 @@ type Props = {
   proposal?: Preview | null;
   focusNow?: number;
   recordBreak?: (entry: PlannedBreak) => void;
+  run: (action: Action) => void;
+  busy: boolean;
 };
 export default function Timeline({
   snapshot,
@@ -64,6 +70,8 @@ export default function Timeline({
   proposal,
   focusNow = 0,
   recordBreak,
+  run,
+  busy,
 }: Props) {
   const { state, view_start: from, view_end: to } = snapshot;
   const nowLine = useRef<HTMLDivElement>(null);
@@ -102,6 +110,24 @@ export default function Timeline({
     .map((block) => (actualDraft?.id === block.id ? actualDraft : block))
     .sort((a, b) => a.start - b.start || a.id.localeCompare(b.id));
   const blocks = plannedBlocks.filter((b) => b.start < to && b.end > from);
+  const now = Math.max(snapshot.now, Date.now());
+  const active = snapshot.active;
+  const runningTaskId =
+    active?.interruption_id === null && active.activity.category === "focus"
+      ? active.activity.task_id
+      : null;
+  const timerBlocks = new Map<string, Block>();
+  if (!proposal && from <= now && now < to) {
+    for (const block of blocks) {
+      if (
+        runningTaskId !== block.task_id &&
+        !state.meta.paused_task_ids.includes(block.task_id)
+      )
+        continue;
+      const current = timerBlocks.get(block.task_id);
+      if (!current || current.end <= now) timerBlocks.set(block.task_id, block);
+    }
+  }
   // A review must draw its tasks and breaks from the same proposed schedule.
   const plannedBreaks = (proposal?.breaks ?? state.breaks).filter(
     (entry) => !entry.archived,
@@ -393,13 +419,27 @@ export default function Timeline({
                 block.start + (ghost?.mode === "resize" ? 0 : delta);
               const end = block.end + delta;
               const geometry = position(start, end);
+              const timerAction =
+                item && timerBlocks.get(item.id)?.id === block.id;
+              const pausing = item?.id === runningTaskId;
+              const toggleName = pausing ? "Pause" : "Resume";
+              const cutoff = item ? timerLimit(item, snapshot) : null;
+              const expired = cutoff !== null && cutoff <= now;
+              const toggleDisabled =
+                busy ||
+                state.meta.recovery_required ||
+                expired ||
+                (!pausing &&
+                  (active !== null ||
+                    (item?.timer_mode === "planned" && cutoff === null)));
+
               return (
                 <div
                   key={block.id}
                   role="button"
                   tabIndex={0}
                   aria-label={`${item?.title}, planned ${clock(block.start, state.meta.calendar.timezone)}${part ? `, ${part}` : ""}. Enter to edit; arrow keys move five minutes; Shift and arrow keys resize.${proposal ? " Schedule preview; apply or cancel." : ""}`}
-                  className={`plan-block ${geometry.height < 65 ? "short-block" : ""} ${geometry.height < 40 ? "condensed-interval" : ""} ${geometry.height < 18 ? "interval-callout" : ""} ${selectedTaskId === block.task_id ? "selected" : ""} ${block.pinned ? "pinned" : ""} ${ghost?.id === block.id || actualDraft?.id === block.id ? "dragging" : ""} ${proposal ? "proposal-block" : ""}`}
+                  className={`plan-block ${geometry.height < 65 ? "short-block" : ""} ${geometry.height < 40 ? "condensed-interval" : ""} ${geometry.height < 18 ? "interval-callout" : ""} ${selectedTaskId === block.task_id ? "selected" : ""} ${block.pinned ? "pinned" : ""} ${ghost?.id === block.id || actualDraft?.id === block.id ? "dragging" : ""} ${proposal ? "proposal-block" : ""} ${timerAction ? "with-timer-toggle" : ""}`}
                   title={`${proposal ? "Preview" : "Planned"}: ${item?.title ?? "Task"}${part ? ` · ${part} · same task` : ""} · ${clock(start, state.meta.calendar.timezone)}–${clock(end, state.meta.calendar.timezone)}`}
                   style={{
                     ...geometry,
@@ -470,6 +510,35 @@ export default function Timeline({
                       {end > start && end - start < 60_000 && " · <1m"}
                     </span>
                   </div>
+                  {timerAction && (
+                    <button
+                      type="button"
+                      className="icon-button planned-timer-toggle"
+                      aria-label={`${toggleName} ${item.title}`}
+                      title={
+                        !pausing && active
+                          ? "Stop the running activity to resume"
+                          : !pausing &&
+                              (expired ||
+                                (item.timer_mode === "planned" &&
+                                  cutoff === null))
+                            ? `Update the ${item.timer_mode === "planned" ? "planned finish" : "deadline"} to resume`
+                            : `${toggleName} task`
+                      }
+                      disabled={toggleDisabled}
+                      onPointerDown={(event) => event.stopPropagation()}
+                      onDoubleClick={(event) => event.stopPropagation()}
+                      onKeyDown={(event) => event.stopPropagation()}
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        if (pausing && active)
+                          run({ kind: "pause_task", segment_id: active.id });
+                        else run({ kind: "resume_task", task_id: item.id });
+                      }}
+                    >
+                      {pausing ? <Pause size={13} /> : <Play size={13} />}
+                    </button>
+                  )}
                   {!block.pinned && (
                     <button
                       className="resize-handle"

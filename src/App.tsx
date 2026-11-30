@@ -843,6 +843,8 @@ export default function App() {
                 </header>
                 <div className="workspace-content schedule-content">
                   <Timeline
+                    run={run}
+                    busy={pending > 0}
                     snapshot={snapshot}
                     focusNow={focusNow}
                     proposal={proposal}
@@ -877,6 +879,8 @@ export default function App() {
             >
               {page === "Day plan" && (
                 <Week
+                  run={run}
+                  busy={pending > 0}
                   recordBreak={(entry) =>
                     run({ kind: "start_break", id: entry.id })
                   }
@@ -1161,6 +1165,8 @@ export default function App() {
 
 function Week({
   recordBreak,
+  run,
+  busy,
   date,
   propose,
   notify,
@@ -1172,6 +1178,8 @@ function Week({
   focusNow,
 }: {
   recordBreak: (entry: Snapshot["state"]["breaks"][number]) => void;
+  run: (action: Action) => void;
+  busy: boolean;
   date: string;
   focusNow: number;
   propose: (preview: Preview) => void;
@@ -1204,6 +1212,8 @@ function Week({
           </header>
           {queries[i].data ? (
             <Timeline
+              run={run}
+              busy={busy}
               snapshot={queries[i].data!}
               recordBreak={recordBreak}
               focusNow={focusNow}

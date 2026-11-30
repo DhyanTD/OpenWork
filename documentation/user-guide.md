@@ -30,6 +30,8 @@ Each task shows **Time spent** in the task list and details. The sidebar shows i
 
 Use the task's Start/Stop button to control its timer. Starting again adds a session to the same task total. Interrupting it pauses its clock; **Resume previous** continues in a new session. Breaks, recovery and unreviewed gaps do not count toward task time. Approximate work is labelled within the total. Correcting recorded work updates the total while retaining the earlier record. Moving or resizing a plan does not add work.
 
+On today's Planned card, select **Pause** to end the live session in Actual. Select **Resume** when the timer is free to start a new session within the task's existing timer limit. Paused time stays untracked, and the pause survives reopening the app.
+
 Start a task. When something interrupts it, choose **Interrupt**, describe the work, give a reason and an initial estimate. Private requester details stay out of the default manager report. Nested interruptions preserve the resume chain.
 
 Choose **Resume previous**, **Record recovery** or stop when finished. Recovery is optional actual time, not an automatic penalty. Use **More actions → Log past work** for missed records and **Activity** to correct closed records. Corrections require a reason and retain the earlier record. Overlaps must be explicitly resolved.
@@ -132,6 +134,8 @@ Choose **Auto-stop at deadline** for a hard cutoff at Agreed due. Changing the r
 A planned-finish task needs a reservation with a future end before it can start or resume. Stop a running timer or change its type before removing its reservation. An expired timer leaves the task open for review, and stopping it does not complete the task. The desktop worker checks timer limits while the window is hidden. A fully quit app cannot run its worker. Restart, sleep and clock gaps require review; confirmed work is capped at the selected timer limit, and expired work cannot resume through a gap.
 
 Schema 7 enables the planned-finish choice. It preserves existing task choices, accepted plans, original commitments, actual records, baselines and saved reports. Populated or modified workspaces receive a consistent backup before upgrade. Older builds reject schema 7. Use this build or restore a matching pre-upgrade backup with a compatible older build.
+
+Schema 8 saves explicit task pauses. Open Work backs up populated or modified workspaces before this upgrade. Use a schema 8 build with the upgraded database.
 
 ## Start tracking automatically
 

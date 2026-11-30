@@ -1366,7 +1366,9 @@ export function TaskInspector({
                 ? display.gap || display.cutoffReached
                   ? display.label
                   : "Running"
-                : "Not running"}
+                : state.meta.paused_task_ids.includes(task.id)
+                  ? "Paused"
+                  : "Not running"}
             </dd>
           </div>
           <div>

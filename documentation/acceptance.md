@@ -438,3 +438,9 @@ New-task drafts suggest the first available whole minute from the chosen day. Th
 The core regression covers a running timer followed by booked work, coffee and a fixed event, a partial-minute boundary, a manual timer estimate and the next day allowed by project hours. The browser regression checks the suggested and manually chosen values, linked Due by, project switching, cancellation against private data and the Create button at 1000 by 700.
 
 All 25 Chromium workflows passed in 3.3 minutes. The minimum-size form screenshot was inspected. `pnpm verify` and the Tauri release binary build passed. Browser tests used private SQLite data.
+
+## Pause and resume planned work
+
+Pause closes the live Actual session at the click and leaves the reservation and deadline in place. Resume starts a new session when the timer is free and the existing cutoff permits it. The pause survives reopening and prevents that task from auto-starting.
+
+`pnpm verify` and all 26 Chromium workflows passed. The new workflow checks the Day and Week controls, an immediate Actual update, reload, and a separate session after resuming. Core tests cover the cutoff, other running work, and the backup from schema 7 to 8. The Tauri release binary built successfully. UI checks ran in Chromium with private SQLite data.

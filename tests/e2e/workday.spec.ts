@@ -5722,3 +5722,133 @@ test("new task suggests the first free start and keeps an earlier manual choice"
   expect(after.active?.id).toBe(before.active?.id);
   await execute({ kind: "stop" });
 });
+
+test("planned task controls pause and resume actual time without filling the gap", async ({
+  page,
+}, testInfo) => {
+  await page.emulateMedia({ colorScheme: "dark" });
+  const date = localDate(Date.now(), "UTC");
+  const request = async (body: Request): Promise<Reply> => {
+    const reply: Reply = await (
+      await page.request.post("/__openwork", { data: body })
+    ).json();
+    expect(reply.error).toBeNull();
+    return reply;
+  };
+  const get = async () => (await request({ kind: "snapshot", date })).snapshot!;
+  const execute = async (
+    action: Extract<Request, { kind: "execute" }>["action"],
+  ) =>
+    request({
+      kind: "execute",
+      operation: randomUUID(),
+      expected: (await get()).state.meta.version,
+      action,
+    });
+  await execute({ kind: "stop" });
+  await execute({
+    kind: "save_calendar",
+    calendar: {
+      ...(await get()).state.meta.calendar,
+      timezone: "UTC",
+      accepted: true,
+      workdays: [1, 2, 3, 4, 5, 6, 7],
+      start_minute: 0,
+      end_minute: 1440,
+      break_start: 0,
+      break_end: 0,
+      holidays: [],
+    },
+  });
+  await execute({
+    kind: "create_project",
+    name: "Pause fixture",
+    color: "#527ec0",
+  });
+  const project = (await get()).state.projects.find(
+    (item) => item.name === "Pause fixture",
+  )!;
+  const title = "Pause and resume fixture";
+  const now = (await get()).now;
+  const plannedStart = Date.parse(date + "T00:00:00Z");
+  await execute({
+    kind: "create_task",
+    title,
+    project_id: project.id,
+    priority: "normal",
+    planned_start: plannedStart,
+    estimate_seconds: 3600,
+    timer_mode: "deadline",
+    deadline: now + 3600_000,
+    auto_start: false,
+  });
+  const task = (await get()).state.tasks.find((item) => item.title === title)!;
+  await execute({
+    kind: "start",
+    activity: {
+      task_id: task.id,
+      project_id: project.id,
+      title,
+      category: "focus",
+      notes: "",
+    },
+  });
+  const before = await get();
+  const first = before.active!;
+  await page.goto("/");
+  const plan = page.locator(".time-lane.planned");
+  const actual = page.locator(".time-lane.actual");
+  const planned = plan
+    .getByRole("button", { name: new RegExp(title + ", planned") })
+    .first();
+  const pause = planned.getByRole("button", {
+    name: "Pause " + title,
+    exact: true,
+  });
+  const resume = planned.getByRole("button", {
+    name: "Resume " + title,
+    exact: true,
+  });
+  const live = actual.locator(".recording").filter({ hasText: title });
+  const closed = actual.locator(".editable-record").filter({ hasText: title });
+  await expect(live).toHaveCount(1);
+  await pause.click();
+  await expect(resume).toBeEnabled();
+  await expect(live).toHaveCount(0);
+  await expect(closed).toHaveCount(1);
+  await expect(closed.locator(".actual-remaining")).toHaveCount(0);
+  await expect(closed.locator(".actual-recorded-span")).toHaveCount(1);
+  const paused = await get();
+  expect(paused.active).toBeNull();
+  const ended = paused.state.segments.find(
+    (segment) => segment.id === first.id,
+  )!;
+  expect(ended.end).toBeGreaterThan(first.start);
+  expect(paused.state.meta.plan).toEqual(before.state.meta.plan);
+  await page.reload();
+  await expect(resume).toBeEnabled();
+  await page.screenshot({
+    path: testInfo.outputPath("open-work-paused-task.png"),
+  });
+  await resume.press("Enter");
+  await expect(live).toHaveCount(1);
+  await expect(closed).toHaveCount(1);
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  const resumed = await get();
+  expect(resumed.active?.id).not.toBe(first.id);
+  expect(resumed.active?.start).toBeGreaterThan(ended.end!);
+  expect(
+    resumed.state.segments.find((segment) => segment.id === first.id),
+  ).toEqual(ended);
+  expect(resumed.state.meta.plan).toEqual(before.state.meta.plan);
+  expect(
+    resumed.state.tasks.find((entry) => entry.id === task.id)?.deadline,
+  ).toBe(task.deadline);
+  await page.getByRole("button", { name: "Week", exact: true }).click();
+  await expect(
+    page
+      .locator(".week-grid")
+      .getByRole("button", { name: "Pause " + title, exact: true }),
+  ).toHaveCount(1);
+  await execute({ kind: "stop" });
+});

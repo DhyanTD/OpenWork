@@ -118,6 +118,12 @@ export function ActualBlock({
     : correction
       ? Math.max(compact ? 24 : 40, elapsed.height)
       : height;
+  const shortTimerRecord =
+    !live &&
+    !correction &&
+    segment.source === "timer" &&
+    segment.activity.category === "focus" &&
+    elapsed.height < shownHeight;
   const stopLabel =
     stop === null
       ? ""
@@ -131,7 +137,7 @@ export function ActualBlock({
       <div
         role="button"
         tabIndex={0}
-        className={`actual-block ${segment.activity.category} ${display.running ? "recording" : live ? "paused-record" : "editable-record"} ${shownHeight < 55 ? "short-record" : ""} ${ghost && !live ? "dragging" : ""} ${timed ? `scheduled-stop ${shownHeight < 40 ? "condensed-interval" : ""} ${shownHeight < 18 ? "interval-callout" : ""}` : ""}`}
+        className={`actual-block ${segment.activity.category} ${display.running ? "recording" : live ? "paused-record" : "editable-record"} ${shownHeight < 55 ? "short-record" : ""} ${ghost && !live ? "dragging" : ""} ${shortTimerRecord ? "short-timer-record" : ""} ${timed ? `scheduled-stop ${shownHeight < 40 ? "condensed-interval" : ""} ${shownHeight < 18 ? "interval-callout" : ""}` : ""}`}
         aria-label={`${segment.activity.title}, actual ${segment.activity.category}, ${clock(segment.start, segment.timezone)} to ${clock(display.end, segment.timezone)}, ${live ? display.label : segment.status}${stopLabel ? `, ${stopLabel}` : ""}`}
         title={`Actual: ${segment.activity.title} · ${segment.activity.category} · ${segment.status} · ${clock(shown.start, zone)}–${clock(shown.end, zone)}${display.gap ? ` · ${display.label}; time after this boundary is unconfirmed` : live ? " · handle adjusts planned end" : " · drag to correct; Shift and arrows resize"}`}
         style={{ top: shownTop, height: shownHeight, ...width }}
@@ -199,6 +205,13 @@ export function ActualBlock({
           );
         }}
       >
+        {shortTimerRecord && (
+          <span
+            className="actual-recorded-span"
+            style={{ height: elapsed.height }}
+            aria-hidden="true"
+          />
+        )}
         {timed && shownHeight > elapsed.height && (
           <span
             className="actual-remaining"

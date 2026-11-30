@@ -1028,6 +1028,19 @@ textarea {
   border-left-width: 4px;
   cursor: pointer;
 }
+.actual-block.short-timer-record {
+  background: transparent;
+  border-left: 0;
+  isolation: isolate;
+}
+.actual-recorded-span {
+  position: absolute;
+  inset: 0 0 auto 0;
+  z-index: -1;
+  background: var(--green-bg);
+  border-left: 4px solid var(--green);
+  pointer-events: none;
+}
 .actual-block.recording {
   box-shadow: inset 0 0 0 1px var(--green);
 }
@@ -2305,6 +2318,31 @@ kbd {
 .compact .plan-block.condensed-interval .resize-handle {
   width: 20px;
 }
+.plan-block.with-timer-toggle {
+  padding-inline-end: 34px;
+}
+.planned-timer-toggle {
+  position: absolute;
+  top: 3px;
+  right: 4px;
+  width: 25px;
+  min-height: 23px;
+  padding: 2px;
+  color: var(--accent);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  cursor: pointer;
+}
+.plan-block.condensed-interval.with-timer-toggle {
+  padding-inline-end: 56px;
+}
+.condensed-interval .planned-timer-toggle {
+  top: 0;
+  right: 33px;
+  width: 21px;
+  height: 18px;
+  min-height: 0;
+}
 .plan-block.interval-callout,
 .actual-block.interval-callout,
 .break-chip.interval-callout {
@@ -2362,6 +2400,9 @@ kbd {
   max-width: calc(100% - 10px);
   padding-inline: 1px;
   min-height: 18px;
+}
+.with-timer-toggle.interval-callout .interval-details {
+  max-width: calc(100% - 68px);
 }
 .interval-callout.selected .interval-details,
 .interval-callout:focus-visible .interval-details {
