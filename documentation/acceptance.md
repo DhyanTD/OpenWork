@@ -462,3 +462,9 @@ After pausing the current ticket, use Resume for other tickets with recorded wor
 Right-click or Shift+F10 opens the same task actions used by the sidebar's three-dot button. The browser workflow exercises right-click on the board, Tasks list and Day timeline, plus keyboard access in Week. It checks focus restoration, click-away dismissal, a priority change, the Tomorrow date in Reschedule, and the Delete confirmation. Settling and reopening use the existing task lifecycle, and dismissing Delete preserves actual records.
 
 `pnpm verify` and the Tauri release build passed. All 27 existing Chromium workflows passed in the full run. The corrected card-menu regression and five related workflows passed together in the focused run using private SQLite data.
+
+## Exact times in resize review
+
+Task resize review shows editable Planned start and end dates and times. Updating the preview validates the proposed interval and refreshes the timing and effort estimates. Apply saves the reviewed plan. A started block keeps its start locked, and a fresh preview resets selected deadline extensions.
+
+`pnpm verify`, all 28 Chromium workflows and the Tauri release build passed. Browser coverage checks a non-five-minute start and end on another day, invalid ranges, cancel, apply, and the start lock after resizing live Actual work. It also verifies that previewing preserves saved reservations and that applying preserves recorded work. The compact 1000 × 700 review was inspected in Chromium.

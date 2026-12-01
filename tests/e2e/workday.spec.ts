@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import type { Reply, Request, Preview, Task } from "../../src/contracts";
 import { clock, localDate, localInput } from "../../src/api";
 
-function taskDateTime(scope: Page | Locator, field: "Start" | "Due") {
+function taskDateTime(scope: Page | Locator, field: "Start" | "End" | "Due") {
   const date = scope.getByLabel(`${field} date`, { exact: true });
   const time = scope.getByLabel(`${field} time`, { exact: true });
   return {
@@ -2857,6 +2857,9 @@ test("a live task visibly grows from its planned finish through drag review appl
       }),
     ).toBeVisible();
     await expect(planned).toHaveClass(/proposal-block/);
+    const review = page.getByRole("dialog");
+    await expect(taskDateTime(review, "Start").time).toBeDisabled();
+    await expect(taskDateTime(review, "End").time).toBeEnabled();
     expect((await planned.boundingBox())!.height).toBeCloseTo(
       initialHeight + 35,
       0,
@@ -5188,6 +5191,18 @@ test("schedule review stays concise while keeping conflicts and deadline choices
   await expect(
     dialog.getByRole("table", { name: "Full schedule", exact: true }),
   ).toContainText("Review export");
+  await taskDateTime(dialog, "Start").expectValue(`${date}T11:00`);
+  await taskDateTime(dialog, "End").expectValue(`${date}T11:35`);
+  await taskDateTime(dialog, "End").time.fill("10:59");
+  await dialog
+    .getByRole("button", { name: "Update preview", exact: true })
+    .click();
+  await expect(
+    dialog.getByText("End must be after start.", { exact: true }),
+  ).toBeVisible();
+  await expect(
+    dialog.getByRole("button", { name: "Apply", exact: true }),
+  ).toHaveCount(0);
   await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
   expect((await get()).state.meta.plan).toEqual(before.state.meta.plan);
   expect((await get()).state.tasks).toEqual(before.state.tasks);
@@ -5226,13 +5241,33 @@ test("schedule review stays concise while keeping conflicts and deadline choices
   await page.screenshot({
     path: testInfo.outputPath("open-work-review-simple-compact.png"),
   });
+  const newDay = localDate(Date.parse(`${date}T12:00:00Z`) + 86_400_000, "UTC");
+  await taskDateTime(dialog, "Start").fill(`${newDay}T11:02`);
+  await taskDateTime(dialog, "End").fill(`${newDay}T11:37`);
+  await dialog
+    .getByRole("button", { name: "Update preview", exact: true })
+    .click();
+  await expect(
+    dialog.getByRole("button", { name: "Apply", exact: true }),
+  ).toBeEnabled();
+  await expect(
+    dialog.getByRole("table", { name: "Schedule changes", exact: true }),
+  ).toContainText("11:37");
+  expect((await get()).state.meta.plan).toEqual(before.state.meta.plan);
+  await expect(extend).not.toBeChecked();
+  await extend.check();
   await dialog.getByRole("button", { name: "Apply", exact: true }).click();
   await expect(dialog).toHaveCount(0);
   const after = await get();
   const changed = after.state.tasks.find((t) => t.id === task.id)!;
-  expect(changed.deadline).toBe(start + 35 * 60000);
+  expect(changed.deadline).toBe(Date.parse(`${newDay}T11:37:00Z`));
   expect(changed.original_deadline).toBe(task.original_deadline);
   expect(changed.estimate_seconds).toBe(35 * 60);
+  const booking = after.state.meta.plan.find(
+    (block) => block.task_id === task.id,
+  )!;
+  expect(booking.start).toBe(Date.parse(`${newDay}T11:02:00Z`));
+  expect(booking.end).toBe(Date.parse(`${newDay}T11:37:00Z`));
   expect(after.state.segments).toEqual(before.state.segments);
   expect(after.state.reports).toEqual(before.state.reports);
 });
