@@ -34,6 +34,20 @@ async function selectBreakPreset(page: Page, name: string) {
   await page.getByLabel("Break", { exact: true }).click();
   await page.getByRole("button", { name, exact: true }).click();
 }
+async function expectLatestRecordedSession(page: Page, title: string) {
+  const actual = page.locator(".time-lane.actual");
+  const card = actual.locator(".editable-record").filter({ hasText: title });
+  const group = actual.getByRole("button", { name: /^\d+ sessions/ }).last();
+  await expect(card.or(group).last()).toBeVisible();
+  if (await card.isVisible()) return;
+  await group.click();
+  await expect(
+    page
+      .getByRole("group", { name: /^Recorded sessions at/ })
+      .getByText(title, { exact: true }),
+  ).toBeVisible();
+  await page.keyboard.press("Escape");
+}
 async function openSidebarProject(
   page: Page,
   name: string,
@@ -2956,11 +2970,10 @@ test("a live task visibly grows from its planned finish through drag review appl
     stopped.state.segments.find((s) => s.id === timed.active!.id)!.end,
   ).toBeLessThan(applied.end);
   await page.reload();
-  const closed = page
-    .locator(".actual-block.editable-record")
-    .filter({ hasText: task.title });
-  await expect(closed).toBeVisible();
-  await expect(closed.locator(".actual-remaining")).toHaveCount(0);
+  await expectLatestRecordedSession(page, task.title);
+  await expect(page.locator(".time-lane.actual .actual-remaining")).toHaveCount(
+    0,
+  );
 });
 
 test("a missed deadline freezes gap displays and offers bounded review without inventing work", async ({
@@ -3822,11 +3835,7 @@ test("deleted tasks stay out of planned lanes after creation, readjustment and r
   await page.reload();
   await expect(replacement).toBeVisible();
   await expect(card).toHaveCount(0);
-  await expect(
-    page.locator(".time-lane.actual").getByRole("button", {
-      name: new RegExp(`^${title}, actual focus`),
-    }),
-  ).toHaveCount(1);
+  await expectLatestRecordedSession(page, title);
   await expect(
     planned.locator(`.baseline-block[title="Original plan: ${title}"]`),
   ).toHaveCount(0);
