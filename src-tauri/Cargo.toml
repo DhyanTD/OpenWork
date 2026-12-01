@@ -20,7 +20,7 @@ path = "src/stdio.rs"
 
 [features]
 default = ["desktop"]
-desktop = ["dep:tauri", "dep:tauri-plugin-single-instance"]
+desktop = ["dep:tauri", "dep:tauri-plugin-dialog", "dep:tauri-plugin-single-instance"]
 
 [dependencies]
 serde = { version = "1", features = ["derive", "rc"] }
@@ -33,13 +33,12 @@ uuid = { version = "1", features = ["v4", "serde"] }
 sha2 = "0.10"
 ts-rs = { version = "11", features = ["serde-compat", "no-serde-warnings"] }
 tauri = { version = "2", optional = true, features = [] }
+tauri-plugin-dialog = { version = "2", optional = true }
 tauri-plugin-single-instance = { version = "2", optional = true }
+tempfile = "3"
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
-
-[dev-dependencies]
-tempfile = "3"
 
 [profile.dev]
 debug = 0

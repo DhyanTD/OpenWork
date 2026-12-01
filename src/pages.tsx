@@ -16,6 +16,7 @@ import type {
   Action,
   Snapshot,
   Report,
+  ReportFile,
   Segment,
   Connection,
   Interruption,
@@ -49,18 +50,36 @@ export function ReportsPage({
   const source = editing?.source ?? report.data;
   const draft = editing?.draft ?? source?.text ?? "";
 
-  async function exportExcel() {
+  async function exportReport(file: ReportFile) {
     if (!source) return;
+    const label = file.format === "excel" ? "Excel" : "Markdown";
     setExporting(true);
     try {
-      const { artifact } = await call({
-        kind: "export_excel",
+      const { artifact, report_download: download } = await call({
+        kind: "export_report",
         date: source.date,
-        text: editing ? draft : null,
+        file,
       });
-      notify(`Excel saved: ${artifact}`);
+      if (artifact) {
+        notify(`${label} report saved`);
+      }
+      if (download) {
+        const url = URL.createObjectURL(
+          new Blob([Uint8Array.from(download.bytes)], {
+            type:
+              file.format === "excel"
+                ? "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                : "text/markdown;charset=utf-8",
+          }),
+        );
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = download.name;
+        link.click();
+        window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      }
     } catch (error) {
-      notify(error instanceof Error ? error.message : "Excel export failed");
+      notify(error instanceof Error ? error.message : `${label} export failed`);
     } finally {
       setExporting(false);
     }
@@ -101,10 +120,15 @@ export function ReportsPage({
           <button
             className="button primary"
             disabled={!source || exporting}
-            onClick={() => void exportExcel()}
+            onClick={() =>
+              void exportReport({
+                format: "excel",
+                text: editing ? draft : null,
+              })
+            }
           >
             <FileSpreadsheet size={15} />
-            {exporting ? "Exporting…" : "Export Excel"}
+            Export Excel
           </button>
           <button
             className="button"
@@ -136,17 +160,10 @@ export function ReportsPage({
           </button>
           <button
             className="button"
-            disabled={!source}
-            onClick={() => {
-              if (!source) return;
-              void call({
-                kind: "export_report",
-                date: source.date,
-                text: draft,
-              })
-                .then((r) => notify(`Saved report: ${r.artifact}`))
-                .catch((e: Error) => notify(e.message));
-            }}
+            disabled={!source || exporting}
+            onClick={() =>
+              void exportReport({ format: "markdown", text: draft })
+            }
           >
             <Download size={15} />
             Export Markdown

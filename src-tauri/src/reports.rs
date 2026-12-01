@@ -1,9 +1,108 @@
 use crate::{model::*, planner};
-use chrono::{TimeZone, Utc};
+use chrono::{NaiveDate, TimeZone, Utc};
 use std::collections::BTreeMap;
 
 mod excel;
-pub use excel::workbook;
+
+impl ReportFile {
+    pub fn extension(&self) -> &'static str {
+        match self {
+            Self::Excel { .. } => "xlsx",
+            Self::Markdown { .. } => "md",
+        }
+    }
+
+    pub fn filename(&self, date: &str) -> AppResult<String> {
+        let date = NaiveDate::parse_from_str(date, "%Y-%m-%d")
+            .map_err(|_| AppError::new("validation", "Invalid report date"))?;
+        let text = match self {
+            Self::Excel { text } => text.as_deref(),
+            Self::Markdown { text } => Some(text.as_str()),
+        };
+        if text.is_some_and(|text| text.len() > 1_000_000) {
+            return Err(AppError::new(
+                "validation",
+                "Report exceeds the export limit",
+            ));
+        }
+        Ok(format!("open-work-report-{date}.{}", self.extension()))
+    }
+}
+
+pub fn download(
+    state: &Workspace,
+    date: &str,
+    at: i64,
+    file: ReportFile,
+) -> AppResult<ReportDownload> {
+    let name = file.filename(date)?;
+    let bytes = match file {
+        ReportFile::Excel { text } => excel::workbook(state, date, at, text.as_deref())?,
+        ReportFile::Markdown { text } => text.into_bytes(),
+    };
+    Ok(ReportDownload { name, bytes })
+}
+
+#[cfg(any(feature = "desktop", test))]
+pub(crate) fn save_file(
+    mut path: std::path::PathBuf,
+    extension: &str,
+    bytes: &[u8],
+) -> AppResult<std::path::PathBuf> {
+    use std::io::Write;
+
+    let has_extension = path
+        .extension()
+        .and_then(|value| value.to_str())
+        .is_some_and(|value| value.eq_ignore_ascii_case(extension));
+    if !has_extension {
+        path.as_mut_os_string().push(format!(".{extension}"));
+    }
+    let directory = path
+        .parent()
+        .ok_or_else(|| AppError::new("filesystem", "Choose a folder for the report"))?;
+    let mut staged = tempfile::NamedTempFile::new_in(directory)?;
+    staged.write_all(bytes)?;
+    if has_extension {
+        staged.persist(&path).map_err(|err| err.error)?;
+    } else {
+        // The picker checked the typed name, so only that exact path may be replaced.
+        staged.persist_noclobber(&path).map_err(|err| {
+            if err.error.kind() == std::io::ErrorKind::AlreadyExists {
+                AppError::new(
+                    "filesystem",
+                    format!("A .{extension} file already has that name. Select it to confirm replacement or choose a new name."),
+                )
+            } else {
+                err.error.into()
+            }
+        })?;
+    }
+    Ok(path)
+}
+
+#[cfg(test)]
+mod save_tests {
+    use super::*;
+    use std::fs;
+
+    #[test]
+    fn saves_to_the_chosen_folder_and_preserves_unconfirmed_existing_files() {
+        let folder = tempfile::tempdir().unwrap();
+        let name = folder.path().join("Daily update");
+        let workbook = folder.path().join("Daily update.xlsx");
+        assert_eq!(save_file(name.clone(), "xlsx", b"first").unwrap(), workbook);
+        assert!(save_file(name, "xlsx", b"second").is_err());
+        assert_eq!(fs::read(&workbook).unwrap(), b"first");
+
+        assert_eq!(
+            save_file(workbook.clone(), "xlsx", b"replacement").unwrap(),
+            workbook
+        );
+        assert_eq!(fs::read(workbook).unwrap(), b"replacement");
+        assert_eq!(fs::read_dir(folder.path()).unwrap().count(), 1);
+    }
+}
 
 struct RecordedPortion<'a> {
     segment: &'a Segment,

@@ -591,6 +591,17 @@ pub struct TaskTiming {
     pub remaining_seconds: i64,
 }
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[serde(tag = "format", rename_all = "snake_case")]
+pub enum ReportFile {
+    Excel { text: Option<String> },
+    Markdown { text: String },
+}
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+pub struct ReportDownload {
+    pub name: String,
+    pub bytes: Vec<u8>,
+}
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Request {
     PreviewProject {
@@ -608,11 +619,7 @@ pub enum Request {
     },
     ExportReport {
         date: String,
-        text: String,
-    },
-    ExportExcel {
-        date: String,
-        text: Option<String>,
+        file: ReportFile,
     },
     ExportPreview {
         date: String,
@@ -666,6 +673,7 @@ pub struct Reply {
     pub snapshot: Option<Snapshot>,
     pub preview: Option<Preview>,
     pub report: Option<Report>,
+    pub report_download: Option<ReportDownload>,
     pub artifact: Option<String>,
     pub output: Option<String>,
     pub error: Option<AppError>,
@@ -726,6 +734,8 @@ mod bindings {
             Action::decl(),
             TaskTimingChange::decl(),
             TaskTiming::decl(),
+            ReportFile::decl(),
+            ReportDownload::decl(),
             Request::decl(),
             Reply::decl(),
         ];
