@@ -81,29 +81,6 @@ pub(crate) fn save_file(
     Ok(path)
 }
 
-#[cfg(test)]
-mod save_tests {
-    use super::*;
-    use std::fs;
-
-    #[test]
-    fn saves_to_the_chosen_folder_and_preserves_unconfirmed_existing_files() {
-        let folder = tempfile::tempdir().unwrap();
-        let name = folder.path().join("Daily update");
-        let workbook = folder.path().join("Daily update.xlsx");
-        assert_eq!(save_file(name.clone(), "xlsx", b"first").unwrap(), workbook);
-        assert!(save_file(name, "xlsx", b"second").is_err());
-        assert_eq!(fs::read(&workbook).unwrap(), b"first");
-
-        assert_eq!(
-            save_file(workbook.clone(), "xlsx", b"replacement").unwrap(),
-            workbook
-        );
-        assert_eq!(fs::read(workbook).unwrap(), b"replacement");
-        assert_eq!(fs::read_dir(folder.path()).unwrap().count(), 1);
-    }
-}
-
 struct RecordedPortion<'a> {
     segment: &'a Segment,
     start: i64,
@@ -276,4 +253,27 @@ pub fn csv(state: &Workspace, date: &str, at: i64) -> AppResult<String> {
         ));
     }
     Ok(out)
+}
+
+#[cfg(test)]
+mod save_tests {
+    use super::*;
+    use std::fs;
+
+    #[test]
+    fn saves_to_the_chosen_folder_and_preserves_unconfirmed_existing_files() {
+        let folder = tempfile::tempdir().unwrap();
+        let name = folder.path().join("Daily update");
+        let workbook = folder.path().join("Daily update.xlsx");
+        assert_eq!(save_file(name.clone(), "xlsx", b"first").unwrap(), workbook);
+        assert!(save_file(name, "xlsx", b"second").is_err());
+        assert_eq!(fs::read(&workbook).unwrap(), b"first");
+
+        assert_eq!(
+            save_file(workbook.clone(), "xlsx", b"replacement").unwrap(),
+            workbook
+        );
+        assert_eq!(fs::read(workbook).unwrap(), b"replacement");
+        assert_eq!(fs::read_dir(folder.path()).unwrap().count(), 1);
+    }
 }
