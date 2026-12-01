@@ -109,6 +109,11 @@ pub enum TimelineEdit {
         task_id: String,
         start: Option<i64>,
     },
+    MoveRemaining {
+        reservation_id: String,
+        start: i64,
+        remainder_id: String,
+    },
     TaskTime {
         original: Block,
         block: Block,

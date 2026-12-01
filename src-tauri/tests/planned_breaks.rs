@@ -100,6 +100,127 @@ fn pause(mode: &str, minutes: i64) -> TimelineEdit {
 }
 
 #[test]
+fn moving_lunch_reuses_its_remaining_minutes_after_the_intervening_task() {
+    let (directory, mut store, task_block) = setup(false);
+    let lunch_id = format!("break-{}", id());
+    apply(
+        &mut store,
+        Action::ApplyTimeline {
+            edit: TimelineEdit::Break {
+                entry: PlannedBreak {
+                    id: lunch_id.clone(),
+                    title: "Lunch".into(),
+                    break_type: "lunch".into(),
+                    preferred_start: at(10, 0),
+                    start: at(10, 0),
+                    end: at(11, 0),
+                    mode: "after_task".into(),
+                    archived: false,
+                },
+            },
+            anchor: at(10, 0),
+            extend_deadlines: vec![],
+            reason: "Reserve lunch".into(),
+        },
+        at(10, 0),
+    );
+    let task = store.state.tasks[0].clone();
+    apply(
+        &mut store,
+        Action::Start {
+            activity: Activity {
+                task_id: Some(task.id),
+                project_id: Some(task.project_id),
+                title: task.title,
+                category: "focus".into(),
+                notes: String::new(),
+            },
+        },
+        at(10, 32),
+    );
+    let before = store.state.clone();
+    let edit = TimelineEdit::MoveRemaining {
+        reservation_id: lunch_id,
+        start: at(11, 10),
+        remainder_id: id(),
+    };
+    let anchor = at(10, 35);
+    let preview = timeline::preview(&store.state, anchor, &edit).unwrap();
+    assert_eq!(store.state, before);
+    assert_eq!(preview.blocks, vec![task_block]);
+    assert_eq!(preview.breaks[0].end, at(10, 32));
+    assert_eq!(preview.breaks[1].start, at(12, 0));
+    assert_eq!(preview.breaks[1].end, at(12, 28));
+    assert_eq!(preview.breaks[1].title, "Lunch");
+    assert_eq!(preview.breaks[1].mode, "after_task");
+    assert!(timeline::preview(&store.state, at(11, 11), &edit).is_err());
+    let action = Action::ApplyTimeline {
+        edit,
+        anchor,
+        extend_deadlines: vec![],
+        reason: "Move remaining lunch".into(),
+    };
+    assert!(store
+        .execute_at(&id(), store.state.meta.version, action.clone(), at(12, 1))
+        .is_err());
+    assert_eq!(store.state, before);
+    apply(&mut store, action, at(11, 11));
+    assert_eq!(store.state.segments, before.segments);
+    assert_eq!(store.state.tasks, before.tasks);
+    assert_eq!(store.state.breaks, preview.breaks);
+    assert_eq!(
+        Store::open(directory.path()).unwrap().state.breaks,
+        preview.breaks
+    );
+    let audit_id = store.state.audit.last().unwrap().id.clone();
+    apply(&mut store, Action::UndoPlan { audit_id }, at(11, 11));
+    assert_eq!(store.state.breaks, before.breaks);
+    assert_eq!(store.state.segments, before.segments);
+}
+
+#[test]
+fn moving_a_paused_task_preserves_its_effort_actual_time_and_pause() {
+    let (_directory, mut store, block) = setup(true);
+    let edit = TimelineEdit::MoveRemaining {
+        reservation_id: block.id.clone(),
+        start: at(12, 30),
+        remainder_id: id(),
+    };
+    let anchor = at(11, 25);
+    assert!(timeline::preview(&store.state, anchor, &edit).is_err());
+    let segment_id = actions::active(&store.state).unwrap().id.clone();
+    apply(&mut store, Action::PauseTask { segment_id }, at(11, 20));
+    let before = store.state.clone();
+    let preview = timeline::preview(&store.state, anchor, &edit).unwrap();
+    assert_eq!(preview.blocks[0].start, block.start);
+    assert_eq!(preview.blocks[0].end, at(11, 20));
+    assert_eq!(preview.blocks[1].start, at(12, 30));
+    assert_eq!(preview.blocks[1].end, at(13, 10));
+    apply(
+        &mut store,
+        Action::ApplyTimeline {
+            edit,
+            anchor,
+            extend_deadlines: vec![],
+            reason: "Move remaining focus time".into(),
+        },
+        anchor,
+    );
+    assert_eq!(store.state.segments, before.segments);
+    assert_eq!(
+        store.state.meta.paused_task_ids,
+        before.meta.paused_task_ids
+    );
+    assert_eq!(store.state.tasks[0].planned_start, Some(at(12, 30)));
+    assert_eq!(
+        store.state.tasks[0].estimate_seconds,
+        before.tasks[0].estimate_seconds
+    );
+    assert_eq!(store.state.tasks[0].deadline, before.tasks[0].deadline);
+    assert_eq!(store.state.meta.plan, preview.blocks);
+}
+
+#[test]
 fn break_edits_do_not_reserve_backlog_or_carry_expired_work_forward() {
     for mode in ["after_task", "at_time", "remove"] {
         let (directory, mut store, _) = setup(false);

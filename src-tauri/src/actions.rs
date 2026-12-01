@@ -1156,6 +1156,27 @@ pub fn apply(state: &mut Workspace, action: Action, at: i64) -> AppResult<Option
             text(&reason, "Schedule reason")?;
             timeline::validate_time(state, at, &edit)?;
             let proposed = timeline::preview(state, anchor, &edit)?;
+            if let TimelineEdit::MoveRemaining { remainder_id, .. } = &edit {
+                let break_id = format!("break-{remainder_id}");
+                let slot = proposed
+                    .blocks
+                    .iter()
+                    .find(|b| &b.id == remainder_id)
+                    .map(|b| b.start)
+                    .or_else(|| {
+                        proposed
+                            .breaks
+                            .iter()
+                            .find(|b| b.id == break_id)
+                            .map(|b| b.start)
+                    });
+                if slot.is_none_or(|start| start < at) {
+                    return Err(AppError::new(
+                        "validation",
+                        "The reviewed slot has passed. Choose a future time.",
+                    ));
+                }
+            }
             if !proposed.conflicts.is_empty() {
                 return Err(AppError::new(
                     "schedule_conflict",

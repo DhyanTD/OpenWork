@@ -1,4 +1,4 @@
-use crate::{actions, model::*, planner, projects, task_planning};
+use crate::{actions, model::*, planner, projects, task_planning, task_timing};
 use chrono::Duration;
 use std::collections::HashMap;
 
@@ -253,6 +253,124 @@ fn preview_task_schedule(
     Ok(result)
 }
 
+fn preview_move_remaining(
+    state: &Workspace,
+    at: i64,
+    edit: &TimelineEdit,
+    reservation_id: &str,
+    requested: i64,
+    remainder_id: &str,
+) -> AppResult<Preview> {
+    if requested < at {
+        return Err(AppError::new("validation", "Choose a future time"));
+    }
+    let task_block = state.meta.plan.iter().find(|b| {
+        b.id == reservation_id
+            && !b.pinned
+            && state.tasks.iter().any(|t| {
+                t.id == b.task_id && t.plannable() && projects::available(state, &t.project_id)
+            })
+    });
+    let break_block = state
+        .breaks
+        .iter()
+        .find(|b| b.id == reservation_id && !b.archived);
+    let (start, end) = task_block
+        .map(|b| (b.start, b.end))
+        .or_else(|| break_block.map(|b| (b.start, b.end)))
+        .filter(|(start, end)| *start < at && at < *end)
+        .ok_or_else(|| AppError::new("validation", "Choose a started block with time left"))?;
+    let break_note = break_block.map(|b| format!("Planned break {}", b.id));
+    let matches_activity = |activity: &Activity| {
+        if let Some(block) = task_block {
+            activity.task_id.as_ref() == Some(&block.task_id)
+        } else {
+            activity.category == "break" && break_note.as_ref() == Some(&activity.notes)
+        }
+    };
+    let active = actions::active(state);
+    if active.is_some_and(|s| matches_activity(&s.activity)) {
+        return Err(AppError::new(
+            "validation",
+            "Pause or stop this activity before moving its remaining time",
+        ));
+    }
+    let new_break_id = format!("break-{remainder_id}");
+    if uuid::Uuid::parse_str(remainder_id).is_err()
+        || state.meta.plan.iter().any(|b| b.id == remainder_id)
+        || state.breaks.iter().any(|b| b.id == new_break_id)
+    {
+        return Err(AppError::new(
+            "validation",
+            "The new block already exists or has an invalid ID",
+        ));
+    }
+    // Prefer the recorded stop. For an untracked break, switching to work
+    // during the break gives us a boundary without creating a time record.
+    let cut = state
+        .segments
+        .iter()
+        .filter(|s| !s.superseded && matches_activity(&s.activity))
+        .filter_map(|s| s.end)
+        .filter(|end| start < *end && *end <= at)
+        .max()
+        .or_else(|| {
+            active
+                .map(|s| s.start)
+                .filter(|time| start < *time && *time <= at)
+        })
+        .unwrap_or(at);
+    let duration = end - cut;
+    let zone = planner::zone(&state.meta.calendar)?;
+    let horizon = planner::local_instant(planner::date_at(at, zone) + Duration::days(90), 0, zone)?;
+    let occupied = task_timing::occupied_times(state, at, Some(reservation_id));
+    let destination = planner::subtract(vec![(requested, horizon)], &occupied)
+        .into_iter()
+        .find(|(start, end)| end - start >= duration)
+        .map(|(start, _)| start)
+        .ok_or_else(|| {
+            AppError::new(
+                "schedule_conflict",
+                "No room for the remaining time within 90 days",
+            )
+        })?;
+
+    let mut next = state.clone();
+    if let Some(original) = task_block {
+        if let Some(block) = next.meta.plan.iter_mut().find(|b| b.id == reservation_id) {
+            block.end = cut;
+        }
+        next.meta.plan.push(Block {
+            id: remainder_id.into(),
+            start: destination,
+            end: destination + duration,
+            manual: true,
+            ..original.clone()
+        });
+        next.meta.plan.sort_by_key(|b| b.start);
+    } else if let Some(original) = break_block {
+        if let Some(block) = next.breaks.iter_mut().find(|b| b.id == reservation_id) {
+            block.end = cut;
+        }
+        next.breaks.push(PlannedBreak {
+            id: new_break_id,
+            preferred_start: destination,
+            start: destination,
+            end: destination + duration,
+            ..original.clone()
+        });
+    }
+    let mut result = planner::current(&next, at, "Moved remaining planned time")?;
+    result.blocks = next.meta.plan;
+    result.breaks = next.breaks;
+    result.conflicts.clear();
+    result.warnings.clear();
+    result.forecast_changes = Some(vec![]);
+    result.deadline_options.clear();
+    result.edit = Some(edit.clone());
+    Ok(result)
+}
+
 pub fn preview(state: &Workspace, at: i64, edit: &TimelineEdit) -> AppResult<Preview> {
     if state.meta.recovery_required {
         return Err(AppError::new(
@@ -263,6 +381,14 @@ pub fn preview(state: &Workspace, at: i64, edit: &TimelineEdit) -> AppResult<Pre
     validate_time(state, at, edit)?;
     if let TimelineEdit::TaskSchedule { task_id, start } = edit {
         return preview_task_schedule(state, at, edit, task_id, *start);
+    }
+    if let TimelineEdit::MoveRemaining {
+        reservation_id,
+        start,
+        remainder_id,
+    } = edit
+    {
+        return preview_move_remaining(state, at, edit, reservation_id, *start, remainder_id);
     }
     // A timeline edit revises accepted reservations, not the whole backlog.
     // Expired reservations do not opt earlier unfinished work into a new day.
@@ -300,7 +426,7 @@ pub fn preview(state: &Workspace, at: i64, edit: &TimelineEdit) -> AppResult<Pre
     let mut offer_hours_extension = false;
     let mut reflow_conflicts = vec![];
     match edit {
-        TimelineEdit::TaskSchedule { .. } => unreachable!(),
+        TimelineEdit::TaskSchedule { .. } | TimelineEdit::MoveRemaining { .. } => unreachable!(),
         TimelineEdit::Break { entry } => {
             text(&entry.title, "Break label")?;
             if !entry.id.starts_with("break-")

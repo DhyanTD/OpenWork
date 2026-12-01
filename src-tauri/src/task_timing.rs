@@ -23,46 +23,7 @@ pub fn suggest_start(
     if first >= horizon {
         return Ok(None);
     }
-    let mut occupied: Vec<_> = state
-        .meta
-        .plan
-        .iter()
-        .map(|b| (b.start, b.end))
-        .chain(
-            state
-                .breaks
-                .iter()
-                .filter(|b| !b.archived)
-                .map(|b| (b.start, b.end)),
-        )
-        .chain(
-            state
-                .events
-                .iter()
-                .filter(|e| !e.archived)
-                .map(|e| (e.start, e.end)),
-        )
-        .filter(|(_, end)| *end > first)
-        .collect();
-    if let Some(active) = actions::active(state) {
-        let end = actions::activity_timer_limit(state, &active.activity).or_else(|| {
-            state
-                .tasks
-                .iter()
-                .find(|t| active.activity.task_id.as_ref() == Some(&t.id))
-                .map(|task| at + planner::remaining_millis(task, &state.segments, at))
-                .or_else(|| {
-                    state
-                        .interruptions
-                        .iter()
-                        .find(|i| active.interruption_id.as_ref() == Some(&i.id))
-                        .map(|i| i.start + i.estimated_seconds * 1000)
-                })
-        });
-        if let Some(end) = end.filter(|end| *end > first) {
-            occupied.push((at, end));
-        }
-    }
+    let occupied = occupied_times(state, at, None);
     let days = 90 - (planner::date_at(first, zone) - today).num_days();
     for (start, end) in planner::subtract(planner::windows(&calendar, first, days)?, &occupied) {
         let mut candidate = whole_minute(start);
@@ -81,6 +42,51 @@ pub fn suggest_start(
         }
     }
     Ok(None)
+}
+
+pub(crate) fn occupied_times(state: &Workspace, at: i64, exclude: Option<&str>) -> Vec<(i64, i64)> {
+    let mut occupied: Vec<_> = state
+        .meta
+        .plan
+        .iter()
+        .filter(|b| Some(b.id.as_str()) != exclude)
+        .map(|b| (b.start, b.end))
+        .chain(
+            state
+                .breaks
+                .iter()
+                .filter(|b| !b.archived && Some(b.id.as_str()) != exclude)
+                .map(|b| (b.start, b.end)),
+        )
+        .chain(
+            state
+                .events
+                .iter()
+                .filter(|e| !e.archived)
+                .map(|e| (e.start, e.end)),
+        )
+        .filter(|(_, end)| *end > at)
+        .collect();
+    if let Some(active) = actions::active(state) {
+        let end = actions::activity_timer_limit(state, &active.activity).or_else(|| {
+            state
+                .tasks
+                .iter()
+                .find(|t| active.activity.task_id.as_ref() == Some(&t.id))
+                .map(|task| at + planner::remaining_millis(task, &state.segments, at))
+                .or_else(|| {
+                    state
+                        .interruptions
+                        .iter()
+                        .find(|i| active.interruption_id.as_ref() == Some(&i.id))
+                        .map(|i| i.start + i.estimated_seconds * 1000)
+                })
+        });
+        if let Some(end) = end.filter(|end| *end > at) {
+            occupied.push((at, end));
+        }
+    }
+    occupied
 }
 
 /// Draft form arithmetic, not a scheduling preview or a saved commitment.
