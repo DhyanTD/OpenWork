@@ -697,6 +697,68 @@ fn daily_report_counts_exclusive_time() {
 }
 
 #[test]
+fn project_report_counts_only_activity_recorded_for_that_project() {
+    let (_directory, mut store, task) = setup();
+    let platform = store.state.projects[0].id.clone();
+    apply(
+        &mut store,
+        Action::CreateProject {
+            name: "Client / services".into(),
+            color: "#3e8069".into(),
+        },
+        time(9, 0),
+    );
+    let client = store.state.projects[1].id.clone();
+    for (start, title, project_id, task_id) in [
+        (0, "Platform focus", None, Some(task)),
+        (10, "Client call", Some(client.clone()), None),
+        (20, "Unassigned work", None, None),
+    ] {
+        apply(
+            &mut store,
+            Action::Manual {
+                activity: Activity {
+                    title: title.into(),
+                    category: "focus".into(),
+                    project_id,
+                    task_id,
+                    notes: "Private note".into(),
+                },
+                start: time(9, start),
+                end: time(9, start + 10),
+                approximate: false,
+                replace_overlaps: false,
+                reason: "Test fixture".into(),
+            },
+            time(10, 0),
+        );
+    }
+    let date = "2026-10-30";
+    let at = time(10, 0);
+    let state = &store.state;
+    let unfiltered = reports::report(state, date, at).unwrap();
+    let project = reports::resolve_project(state, Some(&platform)).unwrap();
+    let scoped = reports::scoped_report(state, date, at, project).unwrap();
+    assert_eq!(unfiltered.totals[0].seconds, 1800);
+    assert_eq!(scoped.totals[0].seconds, 600);
+    assert_eq!(scoped.project_id, Some(platform));
+    assert!(scoped.text.contains("Platform focus"));
+    assert!(scoped.text.contains("Task A"));
+    for excluded in ["Client call", "Unassigned work", "Private note"] {
+        assert!(!scoped.text.contains(excluded));
+    }
+    let client = reports::resolve_project(state, Some(&client)).unwrap();
+    let download =
+        reports::download(state, date, at, ReportFile::Excel { text: None }, client).unwrap();
+    assert_eq!(
+        download.name,
+        "open-work-report-2026-10-30-client-services.xlsx"
+    );
+    assert!(download.bytes.starts_with(b"PK"));
+    assert!(reports::resolve_project(state, Some("unknown")).is_err());
+}
+
+#[test]
 fn fixed_meeting_and_commitment_revisions_preserve_baseline() {
     let (_d, mut s, t) = setup();
     apply(

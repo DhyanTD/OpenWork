@@ -48,6 +48,8 @@ During review, the Actual card and bottom timer freeze at the last confirmed hea
 
 Reports show recorded time, interruption titles and the current task outlook. Review and edit the text before copying or exporting. Save a snapshot to retain exactly what you shared. The app never sends a manager report automatically. Current forecasts are identified as current; saved report snapshots retain their original wording/cutoff.
 
+Use the **Project** filter in Reports to view and export one project for the selected date. **All projects** includes unassigned work. Saved reports are listed under the project selection they were created with.
+
 **Export Excel** opens Save As. Choose the folder and filename for the workbook. It includes a daily summary, recorded activity and current task outlook, with filters on the detail tabs. If you edit the text or open a saved report, the workbook contains the text shown in the editor. **Export Markdown** also opens Save As.
 
 CSV exports closed effective records; JSON exports complete history and may contain private notes. An unfinished timer is not a timesheet entry. OZT preparation uses reviewed closed portions and a separate explicit submission step; see the integration guide.

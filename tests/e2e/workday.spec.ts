@@ -431,16 +431,17 @@ test("a workday keeps plans, interruptions, actual records and reports separate"
     const report = page.getByRole("textbox", { name: "Manager report" });
     await expect(report).toHaveValue(/Investigate a client incident/);
     const exportExcel = page.getByRole("button", { name: "Export Excel" });
-    async function checkExcelExport() {
+    async function checkExcelExport(
+      name = /^open-work-report-\d{4}-\d{2}-\d{2}\.xlsx$/,
+    ) {
       const pending = page.waitForEvent("download");
       await exportExcel.click();
       const file = await pending;
-      expect(file.suggestedFilename()).toMatch(
-        /^open-work-report-\d{4}-\d{2}-\d{2}\.xlsx$/,
-      );
+      expect(file.suggestedFilename()).toMatch(name);
       expect((await readFile(await file.path())).subarray(0, 4)).toEqual(
         Buffer.from([0x50, 0x4b, 0x03, 0x04]),
       );
+      return file;
     }
     await checkExcelExport();
     await report.fill("Manager note: priorities reviewed.");
@@ -469,6 +470,46 @@ test("a workday keeps plans, interruptions, actual records and reports separate"
     await page
       .getByRole("button", { name: "Current report", exact: true })
       .click();
+    await expect(report).toHaveValue(/Investigate a client incident/);
+    const project = page.getByRole("combobox", {
+      name: "Project",
+      exact: true,
+    });
+    await project.selectOption({ label: "Platform" });
+    await expect(report).toHaveValue(/Work report.*Platform/);
+    await expect(report).toHaveValue(/Build the authentication flow/);
+    await expect(report).not.toHaveValue(/Investigate a client incident/);
+    const scoped = await checkExcelExport(
+      /^open-work-report-\d{4}-\d{2}-\d{2}-platform\.xlsx$/,
+    );
+    await scoped.saveAs(testInfo.outputPath("platform-report.xlsx"));
+    await report.fill("Platform-only update.");
+    await page
+      .getByRole("button", { name: "Save snapshot", exact: true })
+      .click();
+    await expect(page.getByRole("status")).toContainText(
+      "Report snapshot saved",
+    );
+    await project.selectOption({ label: "Client services" });
+    await expect(report).toHaveValue(/Work report.*Client services/);
+    await expect(report).not.toHaveValue(
+      /Build the authentication flow|Platform-only update/,
+    );
+    await expect(
+      page.getByRole("button", { name: /Workspace revision/ }),
+    ).toHaveCount(0);
+    await project.selectOption({ label: "Platform" });
+    await page.getByRole("button", { name: /Workspace revision/ }).click();
+    const projectMarkdown = page.waitForEvent("download");
+    await page.getByRole("button", { name: "Export Markdown" }).click();
+    const savedProjectFile = await projectMarkdown;
+    expect(savedProjectFile.suggestedFilename()).toMatch(
+      /^open-work-report-\d{4}-\d{2}-\d{2}-platform\.md$/,
+    );
+    expect(await readFile(await savedProjectFile.path(), "utf8")).toBe(
+      "Platform-only update.",
+    );
+    await project.selectOption({ label: "All projects" });
     await expect(report).toHaveValue(/Investigate a client incident/);
   });
   await test.step("review history, keep integration optional, and back up locally", async () => {
