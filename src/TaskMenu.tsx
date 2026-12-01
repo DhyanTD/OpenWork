@@ -9,6 +9,7 @@ export type TaskMenuAnchor = {
   left: number;
   top: number;
   date?: string;
+  trigger?: boolean;
 };
 
 export function TaskMenuButton({
@@ -24,7 +25,13 @@ export function TaskMenuButton({
 }) {
   const openAtButton = (button: HTMLButtonElement) => {
     const rect = button.getBoundingClientRect();
-    show({ taskId: task.id, source: button, left: rect.right, top: rect.top });
+    show({
+      taskId: task.id,
+      source: button,
+      left: rect.right,
+      top: rect.top,
+      trigger: true,
+    });
   };
   return (
     <button
@@ -94,21 +101,15 @@ export function TaskMenu({
       if (
         event.target instanceof Node &&
         !menu.current?.contains(event.target) &&
-        !anchor.source.contains(event.target)
+        (!anchor.trigger || !anchor.source.contains(event.target))
       )
         dismiss();
     };
-    const scroll = (event: Event) => {
-      if (event.target instanceof Node && !menu.current?.contains(event.target))
-        dismiss();
-    };
-    document.addEventListener("pointerdown", outside);
+    document.addEventListener("pointerdown", outside, true);
     window.addEventListener("resize", dismiss);
-    window.addEventListener("scroll", scroll, true);
     return () => {
-      document.removeEventListener("pointerdown", outside);
+      document.removeEventListener("pointerdown", outside, true);
       window.removeEventListener("resize", dismiss);
-      window.removeEventListener("scroll", scroll, true);
     };
   }, [anchor, dismiss]);
   const change = (

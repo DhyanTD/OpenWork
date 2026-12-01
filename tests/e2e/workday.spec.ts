@@ -6034,3 +6034,210 @@ test("planned task controls switch between tickets without filling the gaps", as
   ).toHaveCount(1);
   await execute({ kind: "stop" });
 });
+
+test("right-click opens the same task actions on cards and rows", async ({
+  page,
+}, testInfo) => {
+  const date = localDate(Date.now(), "UTC");
+  const tomorrowDate = localDate(Date.now() + 86_400_000, "UTC");
+  const request = async (body: Request): Promise<Reply> => {
+    const response = await page.request.post("/__openwork", { data: body });
+    const reply: Reply = await response.json();
+    expect(reply.error).toBeNull();
+    return reply;
+  };
+  const get = async () => (await request({ kind: "snapshot", date })).snapshot!;
+  const execute = async (
+    action: Extract<Request, { kind: "execute" }>["action"],
+  ) =>
+    request({
+      kind: "execute",
+      operation: randomUUID(),
+      expected: (await get()).state.meta.version,
+      action,
+    });
+  await execute({ kind: "stop" });
+  await execute({
+    kind: "save_calendar",
+    calendar: {
+      ...(await get()).state.meta.calendar,
+      timezone: "UTC",
+      accepted: true,
+      workdays: [1, 2, 3, 4, 5, 6, 7],
+      start_minute: 0,
+      end_minute: 1440,
+      break_start: 0,
+      break_end: 0,
+      holidays: [],
+    },
+  });
+  await execute({
+    kind: "create_project",
+    name: "Card menu fixture",
+    color: "#527ec0",
+  });
+  const project = (await get()).state.projects.find(
+    (item) => item.name === "Card menu fixture",
+  )!;
+  const draft = {
+    kind: "create_task",
+    project_id: project.id,
+    priority: "normal",
+    estimate_seconds: 600,
+    timer_mode: "manual",
+    deadline: null,
+    auto_start: false,
+  } as const;
+  const backlog = "Context menu backlog";
+  const planned = "Context menu planned";
+  const tomorrow = "Context menu tomorrow";
+  await execute({ ...draft, title: backlog });
+  await execute({
+    ...draft,
+    title: planned,
+    planned_start: Date.now() + 5 * 60_000,
+  });
+  await execute({
+    ...draft,
+    title: tomorrow,
+    planned_start: Date.parse(`${tomorrowDate}T06:00:00Z`),
+  });
+  const task = (await get()).state.tasks.find(
+    (item) => item.title === planned,
+  )!;
+  await execute({
+    kind: "manual",
+    activity: {
+      task_id: task.id,
+      project_id: project.id,
+      title: planned,
+      category: "focus",
+      notes: "",
+    },
+    start: Date.parse(`${date}T00:10:00Z`),
+    end: Date.parse(`${date}T00:40:00Z`),
+    approximate: false,
+    replace_overlaps: false,
+    reason: "Recorded time for the card menu fixture",
+  });
+  const before = await get();
+  await page.goto("/");
+
+  const board = page.getByRole("region", { name: "Tasks by day" });
+  const backlogCard = board.getByRole("button", {
+    name: `Open ${backlog} details`,
+  });
+  const menuFor = (title: string) =>
+    page.getByRole("menu", { name: `Actions for ${title}`, exact: true });
+  const dialog = page.getByRole("dialog");
+  const closeDialog = () =>
+    dialog.getByRole("button", { name: "Close dialog" }).click();
+  await backlogCard.click({ button: "right" });
+  const menu = menuFor(backlog);
+  for (const name of [
+    "Edit task…",
+    "Reschedule…",
+    "Settle task",
+    "Delete task…",
+  ]) {
+    await expect(
+      menu.getByRole("menuitem", { name, exact: true }),
+    ).toBeVisible();
+  }
+  for (const name of [
+    "Open",
+    "In progress",
+    "Blocked",
+    "Completed",
+    "High",
+    "Normal",
+    "Low",
+  ]) {
+    await expect(
+      menu.getByRole("menuitemradio", { name, exact: true }),
+    ).toBeVisible();
+  }
+  await menu.press("Escape");
+  await expect(backlogCard).toBeFocused();
+  await backlogCard.press("Shift+F10");
+  await menu.getByRole("menuitemradio", { name: "High", exact: true }).click();
+  await expect
+    .poll(
+      async () =>
+        (await get()).state.tasks.find((item) => item.title === backlog)
+          ?.priority,
+    )
+    .toBe("high");
+
+  await board
+    .getByRole("button", { name: `Open ${tomorrow} details` })
+    .click({ button: "right" });
+  await menuFor(tomorrow)
+    .getByRole("menuitem", { name: "Reschedule…" })
+    .click();
+  await expect(dialog.getByLabel(/^Scheduled start ·/)).toHaveValue(
+    new RegExp(`^${tomorrowDate}T`),
+  );
+  await closeDialog();
+
+  const plannedCard = page
+    .locator(".time-lane.planned")
+    .getByRole("button", { name: new RegExp(`^${planned}, planned`) })
+    .first();
+  const actualCard = page.locator(".time-lane.actual").getByRole("button", {
+    name: new RegExp(`^${planned}, actual .*confirmed$`),
+  });
+  await plannedCard.click({ button: "right" });
+  await expect(dialog).toHaveCount(0);
+  await menuFor(planned).getByRole("menuitem", { name: "Edit task…" }).click();
+  await expect(dialog.getByLabel("Task name")).toHaveValue(planned);
+  await closeDialog();
+
+  await actualCard.click({ button: "right" });
+  await expect(menuFor(planned)).toBeVisible();
+  await actualCard.click({ position: { x: 4, y: 4 } });
+  await expect(menuFor(planned)).toHaveCount(0);
+  await actualCard.click({ button: "right" });
+  await menuFor(planned)
+    .getByRole("menuitem", { name: "Delete task…" })
+    .click();
+  await expect(dialog.getByRole("heading", { name: planned })).toBeVisible();
+  await closeDialog();
+  expect((await get()).state.segments).toEqual(before.state.segments);
+  expect((await get()).active).toBeNull();
+
+  await page.getByRole("button", { name: "Week", exact: true }).click();
+  await plannedCard.press("Shift+F10");
+  await expect(menuFor(planned)).toBeVisible();
+  await menuFor(planned).press("Escape");
+
+  await page
+    .getByRole("button", { name: /^Tasks(?: \d+)?$/, exact: true })
+    .click();
+  const row = page
+    .getByRole("region", { name: "Task list" })
+    .getByRole("row", { name: new RegExp(backlog) });
+  await row
+    .getByRole("button", { name: backlog, exact: true })
+    .click({ button: "right" });
+  await page.screenshot({ path: testInfo.outputPath("task-card-menu.png") });
+  await menu.getByRole("menuitem", { name: "Settle task" }).click();
+  await expect
+    .poll(
+      async () =>
+        (await get()).state.tasks.find((item) => item.title === backlog)
+          ?.status,
+    )
+    .toBe("done");
+  await row
+    .getByRole("button", { name: backlog, exact: true })
+    .click({ button: "right" });
+  await menu.getByRole("menuitem", { name: "Reopen task" }).click();
+  await expect
+    .poll(
+      async () =>
+        (await get()).state.tasks.find((item) => item.title === backlog)
+          ?.status,
+    )
+    .toBe("open");
+});

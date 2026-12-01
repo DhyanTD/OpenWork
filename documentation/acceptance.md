@@ -456,3 +456,9 @@ Dragging from the shared Unscheduled list onto either day previews its next avai
 After pausing the current ticket, use Resume for other tickets with recorded work or Start for untouched tickets in today's plan. The paused ticket remains resumable when the timer is free. Each start creates a separate Actual session, and the timer still follows its existing cutoff.
 
 `pnpm verify`, all 27 Chromium workflows and the Tauri release build passed. The browser workflow pauses one ticket, resumes earlier work, starts an untouched ticket, reloads, and returns to the first ticket by keyboard. It checks that only one session runs at a time and that the saved plan and earlier Actual boundaries are preserved.
+
+## Task menus on cards and rows
+
+Right-click or Shift+F10 opens the same task actions used by the sidebar's three-dot button. The browser workflow exercises right-click on the board, Tasks list and Day timeline, plus keyboard access in Week. It checks focus restoration, click-away dismissal, a priority change, the Tomorrow date in Reschedule, and the Delete confirmation. Settling and reopening use the existing task lifecycle, and dismissing Delete preserves actual records.
+
+`pnpm verify` and the Tauri release build passed. All 27 existing Chromium workflows passed in the full run. The corrected card-menu regression and five related workflows passed together in the focused run using private SQLite data.
