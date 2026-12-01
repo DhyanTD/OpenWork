@@ -6,7 +6,7 @@ import {
   PauseCircle,
 } from "lucide-react";
 import type { Block, Segment, Snapshot } from "./contracts";
-import { clock, duration } from "./api";
+import { clock, sessionDuration } from "./api";
 import { recordedRange, resizeEnd, type TimeRange } from "./timeline-gestures";
 import { timerDisplay } from "./timer-display";
 import { intervalGeometry } from "./timeline-layout";
@@ -255,7 +255,7 @@ export function ActualBlock({
           {!compact && (
             <span className="block-time">
               {clock(shown.start, zone)}–{clock(shown.end, zone)} ·{" "}
-              {duration((shown.end - shown.start) / 1000)}
+              {sessionDuration(shown.end - shown.start)}
             </span>
           )}
         </div>

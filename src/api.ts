@@ -59,11 +59,18 @@ export function duration(seconds: number): string {
     ? `${Math.floor(minutes / 60)}h ${String(minutes % 60).padStart(2, "0")}m`
     : `${minutes}m`;
 }
-export function clock(at: number, timezone: string): string {
+export function sessionDuration(milliseconds: number): string {
+  if (milliseconds > 0 && milliseconds < 1000) return "<1s";
+  if (milliseconds < 60_000)
+    return `${Math.floor(Math.max(0, milliseconds) / 1000)}s`;
+  return duration(milliseconds / 1000);
+}
+export function clock(at: number, timezone: string, seconds = false): string {
   return new Intl.DateTimeFormat("en", {
     timeZone: timezone,
     hour: "2-digit",
     minute: "2-digit",
+    second: seconds ? "2-digit" : undefined,
     hourCycle: "h23",
   }).format(at);
 }
