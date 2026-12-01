@@ -2,35 +2,59 @@ use crate::{model::*, planner};
 use chrono::{TimeZone, Utc};
 use std::collections::BTreeMap;
 
+mod excel;
+pub use excel::workbook;
+
+struct RecordedPortion<'a> {
+    segment: &'a Segment,
+    start: i64,
+    end: i64,
+}
+
+impl<'a> RecordedPortion<'a> {
+    fn category(&self) -> &'a str {
+        if self.segment.end.is_none() {
+            "running (provisional)"
+        } else {
+            &self.segment.activity.category
+        }
+    }
+}
+
+fn recorded_portions(
+    state: &Workspace,
+    start: i64,
+    cutoff: i64,
+) -> impl Iterator<Item = RecordedPortion<'_>> {
+    let open_end = if state.meta.recovery_required {
+        state.meta.heartbeat.min(cutoff)
+    } else {
+        cutoff
+    };
+    state.segments.iter().filter_map(move |s| {
+        let from = s.start.max(start);
+        let end = s.end.unwrap_or(open_end).min(cutoff);
+        (!s.superseded && from < end).then_some(RecordedPortion {
+            segment: s,
+            start: from,
+            end,
+        })
+    })
+}
+
 pub fn report(state: &Workspace, date: &str, at: i64) -> AppResult<Report> {
     let (start, end) = planner::day_bounds(date, &state.meta.calendar)?;
     let cutoff = at.min(end);
     let tz = planner::zone(&state.meta.calendar)?;
-    let mut totals: BTreeMap<String, i64> = BTreeMap::new();
+    let mut totals: BTreeMap<&str, i64> = BTreeMap::new();
     let mut entries = vec![];
-    for s in state
-        .segments
-        .iter()
-        .filter(|s| !s.superseded && s.start < cutoff && s.end.unwrap_or(cutoff) > start)
-    {
-        let finish = s
-            .end
-            .unwrap_or(if state.meta.recovery_required {
-                state.meta.heartbeat
-            } else {
-                cutoff
-            })
-            .min(cutoff);
-        let millis = (finish - s.start.max(start)).max(0);
+    for portion in recorded_portions(state, start, cutoff) {
+        let s = portion.segment;
+        let millis = portion.end - portion.start;
         let seconds = millis / 1000;
-        let category = if s.end.is_none() {
-            "running (provisional)".into()
-        } else {
-            s.activity.category.clone()
-        };
-        *totals.entry(category).or_default() += millis;
+        *totals.entry(portion.category()).or_default() += millis;
         let time = Utc
-            .timestamp_millis_opt(s.start.max(start))
+            .timestamp_millis_opt(portion.start)
             .single()
             .unwrap_or_default()
             .with_timezone(&tz)
@@ -55,7 +79,7 @@ pub fn report(state: &Workspace, date: &str, at: i64) -> AppResult<Report> {
     let totals: Vec<Total> = totals
         .into_iter()
         .map(|(category, millis)| Total {
-            category,
+            category: category.into(),
             seconds: millis / 1000,
         })
         .collect();

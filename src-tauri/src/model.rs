@@ -610,6 +610,10 @@ pub enum Request {
         date: String,
         text: String,
     },
+    ExportExcel {
+        date: String,
+        text: Option<String>,
+    },
     ExportPreview {
         date: String,
         segment_ids: Vec<String>,

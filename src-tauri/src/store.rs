@@ -781,6 +781,20 @@ impl Store {
                 std::fs::write(&path, text)?;
                 reply.artifact = Some(path.to_string_lossy().into());
             }
+            Request::ExportExcel { date, text } => {
+                if text.as_ref().is_some_and(|text| text.len() > 1_000_000) {
+                    return Err(AppError::new(
+                        "validation",
+                        "Report exceeds the export limit",
+                    ));
+                }
+                let content = reports::workbook(&self.state, &date, at, text.as_deref())?;
+                let directory = self.directory.join("exports");
+                private_directory(&directory)?;
+                let path = directory.join(format!("open-work-report-{date}-{}.xlsx", id()));
+                std::fs::write(&path, content)?;
+                reply.artifact = Some(path.to_string_lossy().into());
+            }
             Request::ExportPreview { date, segment_ids } => {
                 reply.allocation_preview =
                     Some(actions::export_preview(&self.state, &segment_ids, &date)?)
