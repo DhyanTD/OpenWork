@@ -44,7 +44,7 @@ import type {
 import { clock, duration, localDate } from "./api";
 import { Empty } from "./components";
 import { SidebarDisclosure } from "./SidebarDisclosure";
-import { TaskMenu } from "./TaskMenu";
+import { TaskMenuButton, type TaskMenuAnchor } from "./TaskMenu";
 import { timerDisplay } from "./timer-display";
 import { elapsedTime, taskStartLabel, taskTime } from "./task-time";
 import { ProjectMenu, type ProjectMode } from "./Projects";
@@ -301,10 +301,8 @@ function SidebarTask({
   start,
   stop,
   busy,
-  edit,
-  schedule,
-  update,
-  remove,
+  menuTaskId,
+  showTaskMenu,
 }: {
   snapshot: Snapshot;
   now: number;
@@ -314,15 +312,16 @@ function SidebarTask({
   start: (task: Task) => void;
   stop: () => void;
   busy: boolean;
-  edit: (task: Task) => void;
-  schedule: (task: Task) => void;
-  update: (action: Action) => void;
-  remove: (task: Task) => void;
+  menuTaskId?: string;
+  showTaskMenu: (anchor: TaskMenuAnchor | null) => void;
 }) {
   const active = snapshot.active;
   const time = taskTime(task, snapshot, now);
   return (
-    <div className={`tree-task ${selected === task.id ? "selected" : ""}`}>
+    <div
+      className={`tree-task ${selected === task.id ? "selected" : ""}`}
+      data-task-id={task.id}
+    >
       <div className="tree-task-copy">
         <button
           className="tree-task-title"
@@ -361,13 +360,11 @@ function SidebarTask({
           className="tree-task-start"
         />
       )}
-      <TaskMenu
+      <TaskMenuButton
         task={task}
         busy={busy || snapshot.state.meta.recovery_required}
-        edit={() => edit(task)}
-        schedule={() => schedule(task)}
-        update={update}
-        remove={() => remove(task)}
+        open={menuTaskId === task.id}
+        show={showTaskMenu}
       />
     </div>
   );
@@ -595,6 +592,8 @@ export function DayBoard({
             <div
               key={task.id}
               className={`board-task ${running ? "tracking" : ""} ${done ? "done" : ""}`}
+              data-task-id={task.id}
+              data-task-date={day}
               draggable={canDrag}
               onDragStart={(event) => {
                 event.dataTransfer.setData(
@@ -724,10 +723,8 @@ export function Sidebar({
   busy,
   demo,
   date,
-  edit,
-  schedule,
-  update,
-  remove,
+  menuTaskId,
+  showTaskMenu,
 }: {
   snapshot: Snapshot;
   now: number;
@@ -747,10 +744,8 @@ export function Sidebar({
   busy: boolean;
   demo: () => void;
   date: string;
-  edit: (task: Task) => void;
-  schedule: (task: Task) => void;
-  update: (action: Action) => void;
-  remove: (task: Task) => void;
+  menuTaskId?: string;
+  showTaskMenu: (anchor: TaskMenuAnchor | null) => void;
 }) {
   const { state } = snapshot;
   const matching = state.tasks
@@ -827,10 +822,8 @@ export function Sidebar({
       start={start}
       stop={stop}
       busy={busy}
-      edit={edit}
-      schedule={schedule}
-      update={update}
-      remove={remove}
+      menuTaskId={menuTaskId}
+      showTaskMenu={showTaskMenu}
     />
   );
   const projectSection = (
@@ -1661,7 +1654,11 @@ export function TaskTable({
                 (f) => f.task_id === t.id,
               );
               return (
-                <tr key={t.id} className={selected === t.id ? "selected" : ""}>
+                <tr
+                  key={t.id}
+                  className={selected === t.id ? "selected" : ""}
+                  data-task-id={t.id}
+                >
                   <td>
                     <button
                       className="task-row-title"

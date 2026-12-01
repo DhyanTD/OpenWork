@@ -76,6 +76,7 @@ export function ActualBlock({
       ? { start: plan.start, end: resizeEnd(plan.start, baseEnd, delta, now()) }
       : recordedRange(original, delta, mode, now());
   const begin = (event: PointerEvent<HTMLElement>, mode: "move" | "resize") => {
+    if (event.button !== 0) return;
     event.stopPropagation();
     if (
       snapshot.state.meta.recovery_required ||
@@ -136,6 +137,7 @@ export function ActualBlock({
     <>
       <div
         role="button"
+        data-task-id={segment.activity.task_id ?? undefined}
         tabIndex={0}
         className={`actual-block ${segment.activity.category} ${display.running ? "recording" : live ? "paused-record" : "editable-record"} ${shownHeight < 55 ? "short-record" : ""} ${ghost && !live ? "dragging" : ""} ${shortTimerRecord ? "short-timer-record" : ""} ${timed ? `scheduled-stop ${shownHeight < 40 ? "condensed-interval" : ""} ${shownHeight < 18 ? "interval-callout" : ""}` : ""}`}
         aria-label={`${segment.activity.title}, actual ${segment.activity.category}, ${clock(segment.start, segment.timezone)} to ${clock(display.end, segment.timezone)}, ${live ? display.label : segment.status}${stopLabel ? `, ${stopLabel}` : ""}`}

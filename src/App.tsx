@@ -6,6 +6,8 @@ import {
   useRef,
   useState,
   type CSSProperties,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type MouseEvent as ReactMouseEvent,
 } from "react";
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { isTauri } from "@tauri-apps/api/core";
@@ -55,6 +57,7 @@ import Timeline, { ScheduleReview, ScheduleTaskForm } from "./Timeline";
 import type { CorrectTime } from "./ActualBlock";
 import type { TimeRange } from "./timeline-gestures";
 import { ActivityPage, IntegrationsPage, ReportsPage } from "./pages";
+import { TaskMenu, type TaskMenuAnchor } from "./TaskMenu";
 import {
   DayBoard,
   PaneDivider,
@@ -80,7 +83,7 @@ type Modal =
   | { kind: "welcome" }
   | { kind: "break"; preset: string }
   | { kind: "event"; event?: CalendarEvent }
-  | { kind: "schedule"; task: Task };
+  | { kind: "schedule"; task: Task; date?: string };
 function addDays(date: string, days: number): string {
   const day = new Date(`${date}T12:00:00Z`);
   day.setUTCDate(day.getUTCDate() + days);
@@ -121,6 +124,8 @@ export default function App() {
   const [focusNow, setFocusNow] = useState(0);
   const previousToday = useRef<string | null>(null);
   const [modal, setModal] = useState<Modal | null>(null);
+  const [taskMenu, setTaskMenu] = useState<TaskMenuAnchor | null>(null);
+  const dismissTaskMenu = useCallback(() => setTaskMenu(null), []);
   const [proposal, setProposal] = useState<Preview | null>(null);
   const [proposalDate, setProposalDate] = useState<string | null>(null);
   const propose = useCallback(
@@ -390,6 +395,38 @@ export default function App() {
 
   const { state } = snapshot;
   const timezone = state.meta.calendar.timezone;
+  const menuTask =
+    taskMenu &&
+    state.tasks.find(
+      (task) => task.id === taskMenu.taskId && task.deleted_at === null,
+    );
+  const menuBusy =
+    pending > 0 || state.meta.recovery_required || !!modal || !!proposal;
+  function openTaskCardMenu(
+    event: ReactMouseEvent | ReactKeyboardEvent,
+    point?: { left: number; top: number },
+  ) {
+    if (!(event.target instanceof Element)) return;
+    const card = event.target.closest<HTMLElement>("[data-task-id]");
+    const taskId = card?.dataset.taskId;
+    if (!card || !taskId) return;
+    event.preventDefault();
+    if (menuBusy) return;
+    const source =
+      event.target.closest<HTMLElement>(
+        "button:not(:disabled), [tabindex='0']",
+      ) ??
+      card.querySelector<HTMLElement>("button:not(:disabled)") ??
+      card;
+    const rect = source.getBoundingClientRect();
+    setTaskMenu({
+      taskId,
+      source,
+      left: point?.left ?? rect.left,
+      top: point?.top ?? rect.bottom,
+      date: card.closest<HTMLElement>("[data-task-date]")?.dataset.taskDate,
+    });
+  }
   const tasks = state.tasks
     .filter(
       (t) =>
@@ -733,6 +770,22 @@ export default function App() {
     <div
       className={`app-shell ${sidebarOpen ? "sidebar-open" : ""} ${showInspector ? "inspector-open" : ""}`}
       style={layout}
+      onContextMenu={(event) =>
+        openTaskCardMenu(
+          event,
+          event.clientX || event.clientY
+            ? { left: event.clientX, top: event.clientY }
+            : undefined,
+        )
+      }
+      onKeyDownCapture={(event) => {
+        if (
+          event.key === "ContextMenu" ||
+          (event.shiftKey && event.key === "F10")
+        ) {
+          openTaskCardMenu(event);
+        }
+      }}
     >
       <WindowChrome
         sidebarOpen={sidebarOpen}
@@ -767,10 +820,8 @@ export default function App() {
             busy={pending > 0}
             demo={() => run({ kind: "demo" })}
             date={date}
-            edit={(task) => setModal({ kind: "task", task })}
-            schedule={(task) => setModal({ kind: "schedule", task })}
-            update={run}
-            remove={(task) => setModal({ kind: "delete-task", task })}
+            menuTaskId={menuTask?.id}
+            showTaskMenu={setTaskMenu}
           />
         )}
         {sidebarOpen && (
@@ -1036,11 +1087,24 @@ export default function App() {
         )}
         <span className="statusbar-zone">{timezone}</span>
       </footer>
+      {taskMenu && menuTask && !menuBusy && (
+        <TaskMenu
+          anchor={taskMenu}
+          task={menuTask}
+          dismiss={dismissTaskMenu}
+          edit={() => setModal({ kind: "task", task: menuTask })}
+          schedule={() =>
+            setModal({ kind: "schedule", task: menuTask, date: taskMenu.date })
+          }
+          update={run}
+          remove={() => setModal({ kind: "delete-task", task: menuTask })}
+        />
+      )}
       {modal?.kind === "schedule" && (
         <ScheduleTaskForm
           snapshot={snapshot}
           task={modal.task}
-          date={date}
+          date={modal.date ?? date}
           close={() => setModal(null)}
           propose={(preview, revealDate) => {
             setModal(null);

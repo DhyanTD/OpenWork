@@ -27,7 +27,7 @@ import type {
   PlannedBreak,
   TimelineEdit,
 } from "./contracts";
-import { call, clock, duration, instant, localInput } from "./api";
+import { call, clock, duration, instant, localDate, localInput } from "./api";
 import { Dialog, Form } from "./components";
 import {
   arrangeSegments,
@@ -186,6 +186,7 @@ export default function Timeline({
     mode: string,
   ) {
     if (
+      e.button !== 0 ||
       block.pinned ||
       (block.start <= Math.max(snapshot.now, Date.now()) && mode !== "resize")
     )
@@ -309,7 +310,10 @@ export default function Timeline({
   );
   return (
     <>
-      <div className={`timeline ${compact ? "compact" : ""}`}>
+      <div
+        className={`timeline ${compact ? "compact" : ""}`}
+        data-task-date={localDate(from, state.meta.calendar.timezone)}
+      >
         <div className="timeline-labels">
           <span aria-hidden="true" />
           <span className="planned-heading">
@@ -450,6 +454,7 @@ export default function Timeline({
               return (
                 <div
                   key={block.id}
+                  data-task-id={item?.id}
                   role="button"
                   tabIndex={0}
                   aria-label={`${item?.title}, planned ${clock(block.start, state.meta.calendar.timezone)}${part ? `, ${part}` : ""}. Enter to edit; arrow keys move five minutes; Shift and arrow keys resize.${proposal ? " Schedule preview; apply or cancel." : ""}`}
