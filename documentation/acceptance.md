@@ -468,3 +468,9 @@ Right-click or Shift+F10 opens the same task actions used by the sidebar's three
 Task resize review shows editable Planned start and end dates and times. Updating the preview validates the proposed interval and refreshes the timing and effort estimates. Apply saves the reviewed plan. A started block keeps its start locked, and a fresh preview resets selected deadline extensions.
 
 `pnpm verify`, all 28 Chromium workflows and the Tauri release build passed. Browser coverage checks a non-five-minute start and end on another day, invalid ranges, cancel, apply, and the start lock after resizing live Actual work. It also verifies that previewing preserves saved reservations and that applying preserves recorded work. The compact 1000 × 700 review was inspected in Chromium.
+
+## Keep older unfinished work in Unsettled
+
+The day board now uses the same work-date rule as the sidebar when listing unbooked tasks. Earlier unfinished entries remain available under Unsettled. A task released to backlog on its current work date can still be dragged back onto either day, and recorded history remains separate from current bookings.
+
+Before the fix, the browser regression found the previous day's unbooked task on the newer board. It now verifies that the task appears under Unsettled, returns when reviewing its own date and keeps the saved plan intact. `pnpm verify`, the Tauri release build, and six Chromium workflows passed. The browser checks included timer switching, both board drag directions, and task menus against private fixture data.

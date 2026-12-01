@@ -5898,6 +5898,25 @@ test("the day board moves tasks between Scheduled and Unscheduled", async ({
     planned_start: null,
     auto_start_at: null,
   });
+  await page.getByRole("button", { name: "Next day", exact: true }).click();
+  await expect(page.getByLabel("Timeline date", { exact: true })).toHaveValue(
+    next,
+  );
+  await expect(board.getByRole("button", row)).toHaveCount(0);
+  await openSidebarProject(page, project.name, "unsettled");
+  const unsettled = page.getByRole("region", {
+    name: `Unsettled ${project.name} project`,
+    exact: true,
+  });
+  await unsettled
+    .getByRole("button", { name: "Unscheduled", exact: true })
+    .click();
+  await expect(
+    unsettled.getByRole("button", { name: title, exact: true }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Previous day", exact: true }).click();
+  await expect(backlog.getByRole("button", row)).toBeVisible();
+  expect((await get()).state.meta.plan).toEqual(after.state.meta.plan);
 });
 
 test("planned task controls switch between tickets without filling the gaps", async ({

@@ -58,7 +58,7 @@ For an optional Hyprland binding, configure your own executable path in the sugg
 
 Select a task on the board, in the sidebar or on the timeline to open its details. Expand **Details** for the original commitment and project hours, or **Why it moved** for schedule history. The play button starts actual tracking. The timer stays at the bottom when changing views.
 
-Drag an **Unscheduled** task onto either day to review its next available start. Drag a scheduled task back into **Unscheduled** to release its remaining booked time. Choose **Apply** to save either move. Recorded time stays in Actual. You can also edit the task's schedule in its details.
+Drag an **Unscheduled** task onto either day to review its next available start. Drag a scheduled task back into **Unscheduled** to release its remaining booked time. Choose **Apply** to save either move. Earlier unfinished tasks appear under **Unsettled** in the sidebar. Recorded time stays in Actual. You can also edit the task's schedule in its details.
 
 ### Read the sidebar by scheduled date
 
