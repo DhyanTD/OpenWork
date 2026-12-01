@@ -1,5 +1,6 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { randomUUID } from "node:crypto";
+import { readFile } from "node:fs/promises";
 import type { Reply, Request, Preview, Task } from "../../src/contracts";
 import { clock, localDate, localInput } from "../../src/api";
 
@@ -429,9 +430,36 @@ test("a workday keeps plans, interruptions, actual records and reports separate"
     await page.getByRole("button", { name: "Reports", exact: true }).click();
     const report = page.getByRole("textbox", { name: "Manager report" });
     await expect(report).toHaveValue(/Investigate a client incident/);
-    await report.fill(
-      (await report.inputValue()) + "\nManager note: priorities reviewed.",
-    );
+    const exportExcel = page.getByRole("button", { name: "Export Excel" });
+    const excelPaths: string[] = [];
+    async function checkExcelExport() {
+      const response = page.waitForResponse(
+        (r) =>
+          r.url().endsWith("/__openwork") &&
+          r.request().postDataJSON()?.kind === "export_excel",
+      );
+      await exportExcel.click();
+      const reply: Reply = await (await response).json();
+      expect(reply.error).toBeNull();
+      expect(reply.artifact).toMatch(
+        /open-work-report-\d{4}-\d{2}-\d{2}-.+\.xlsx$/,
+      );
+      const path = reply.artifact!;
+      expect((await readFile(path)).subarray(0, 4)).toEqual(
+        Buffer.from([0x50, 0x4b, 0x03, 0x04]),
+      );
+      await expect(page.getByRole("status")).toContainText(
+        `Excel saved: ${path}`,
+      );
+      expect(excelPaths).not.toContain(path);
+      excelPaths.push(path);
+    }
+    await checkExcelExport();
+    await report.fill("Manager note: priorities reviewed.");
+    await expect(
+      page.getByText("Excel exports the text shown here."),
+    ).toBeVisible();
+    await checkExcelExport();
     await page
       .getByRole("button", { name: "Save snapshot", exact: true })
       .click();
@@ -440,6 +468,11 @@ test("a workday keeps plans, interruptions, actual records and reports separate"
     );
     await page.getByRole("button", { name: /Workspace revision/ }).click();
     await expect(report).toHaveValue(/Manager note: priorities reviewed/);
+    await checkExcelExport();
+    await page
+      .getByRole("button", { name: "Current report", exact: true })
+      .click();
+    await expect(report).toHaveValue(/Investigate a client incident/);
   });
   await test.step("review history, keep integration optional, and back up locally", async () => {
     await page.getByRole("button", { name: "Activity", exact: true }).click();

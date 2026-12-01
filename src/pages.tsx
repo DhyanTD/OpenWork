@@ -1,9 +1,10 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
   Copy,
   Download,
   FileText,
+  FileSpreadsheet,
   Plug,
   Plus,
   ShieldCheck,
@@ -37,21 +38,44 @@ export function ReportsPage({
     queryKey: ["report", date, snapshot.state.meta.version],
     queryFn: async () => (await call({ kind: "report", date })).report,
   });
-  const [draft, setDraft] = useState("");
-  const [selected, setSelected] = useState<Report | null>(null);
-  useEffect(() => {
-    if (report.data) {
-      setDraft(report.data.text);
-      setSelected(null);
+  const [editor, setEditor] = useState<{
+    date: string;
+    source: Report;
+    draft: string;
+    saved: boolean;
+  } | null>(null);
+  const [exporting, setExporting] = useState(false);
+  const editing = editor?.date === date ? editor : null;
+  const source = editing?.source ?? report.data;
+  const draft = editing?.draft ?? source?.text ?? "";
+
+  async function exportExcel() {
+    if (!source) return;
+    setExporting(true);
+    try {
+      const { artifact } = await call({
+        kind: "export_excel",
+        date: source.date,
+        text: editing ? draft : null,
+      });
+      notify(`Excel saved: ${artifact}`);
+    } catch (error) {
+      notify(error instanceof Error ? error.message : "Excel export failed");
+    } finally {
+      setExporting(false);
     }
-  }, [report.data]);
+  }
   return (
     <div className="report-grid">
       <section className="panel padded report-editor">
         <div className="section-heading">
           <div>
             <span className="eyebrow">READY WHEN YOU ARE</span>
-            <h2>Your daily update</h2>
+            <h2>
+              {editing?.saved
+                ? `Saved report · ${source?.date}`
+                : "Your daily update"}
+            </h2>
           </div>
           <FileText size={24} />
         </div>
@@ -62,12 +86,29 @@ export function ReportsPage({
         <textarea
           aria-label="Manager report"
           value={draft}
-          onChange={(e) => setDraft(e.target.value)}
+          onChange={(e) => {
+            if (source)
+              setEditor({
+                date,
+                source,
+                draft: e.target.value,
+                saved: editing?.saved ?? false,
+              });
+          }}
           rows={27}
         />
         <div className="actions">
           <button
             className="button primary"
+            disabled={!source || exporting}
+            onClick={() => void exportExcel()}
+          >
+            <FileSpreadsheet size={15} />
+            {exporting ? "Exporting…" : "Export Excel"}
+          </button>
+          <button
+            className="button"
+            disabled={!source}
             onClick={() => {
               void navigator.clipboard
                 .writeText(draft)
@@ -82,8 +123,8 @@ export function ReportsPage({
           </button>
           <button
             className="button"
+            disabled={!source}
             onClick={() => {
-              const source = selected ?? report.data;
               if (source)
                 void act({
                   kind: "save_report",
@@ -95,16 +136,28 @@ export function ReportsPage({
           </button>
           <button
             className="button"
+            disabled={!source}
             onClick={() => {
-              void call({ kind: "export_report", date, text: draft })
+              if (!source) return;
+              void call({
+                kind: "export_report",
+                date: source.date,
+                text: draft,
+              })
                 .then((r) => notify(`Saved report: ${r.artifact}`))
                 .catch((e: Error) => notify(e.message));
             }}
           >
             <Download size={15} />
-            Export report
+            Export Markdown
           </button>
+          {editing && (
+            <button className="button" onClick={() => setEditor(null)}>
+              {editing.saved ? "Current report" : "Discard edits"}
+            </button>
+          )}
         </div>
+        {editing && <p className="hint">Excel exports the text shown here.</p>}
       </section>
       <aside>
         <section className="panel padded">
@@ -128,8 +181,7 @@ export function ReportsPage({
                 className="history-link"
                 key={r.id}
                 onClick={() => {
-                  setSelected(r);
-                  setDraft(r.text);
+                  setEditor({ date, source: r, draft: r.text, saved: true });
                 }}
               >
                 <FileText size={16} />

@@ -486,3 +486,7 @@ Core coverage checks the 28-minute lunch remainder, a paused task, occupied slot
 Nearby short focus timer sessions use one Actual marker when their labels would collide. Its disclosure shows each original recording with second-precision times and access to inspection and correction. Other activity and the live timer remain separate. **Earlier plan** reveals elapsed reservations at their original positions in Day and Week.
 
 The layout test covers nearby and isolated sessions, interruptions, superseded records and live work. The Chromium pause workflow opens the group by keyboard, inspects and opens correction for an individual recording, switches tickets, and expands earlier Planned blocks against private fixture data.
+
+## Excel report export
+
+Reports can save a local workbook with Summary, Activity and Task outlook tabs. Edited drafts and saved reports export the visible text. The Chromium workday workflow exports all three cases from the Reports screen. A separate workbook readback verifies numeric durations, local times, midnight clipping, empty days, filters, and that private notes and redacted entries stay out of the export. Formula-like titles remain text cells.
