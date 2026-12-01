@@ -28,7 +28,7 @@ import type {
   TimelineEdit,
 } from "./contracts";
 import { call, clock, duration, instant, localDate, localInput } from "./api";
-import { Dialog, Form } from "./components";
+import { Dialog, Form, TaskDateTime } from "./components";
 import {
   arrangeSegments,
   arrangeIntervals,
@@ -893,6 +893,9 @@ export function ScheduleReview({
   const [extend, setExtend] = useState<string[]>([]);
   const [keepBlockedDeadlines, setKeepBlockedDeadlines] = useState(false);
   const [updating, setUpdating] = useState(false);
+  const [timeDraft, setTimeDraft] = useState<{ start?: string; end?: string }>(
+    {},
+  );
   const blocked = preview.deadline_options.filter(
     (option) => option.blocks_auto_start && !extend.includes(option.task_id),
   );
@@ -949,6 +952,21 @@ export function ScheduleReview({
       )
     : [];
   const zone = snapshot.state.meta.calendar.timezone;
+  const started =
+    editedTask !== null &&
+    editedTask.original.start <= Math.max(snapshot.now, Date.now());
+  const previewStart = editedTask
+    ? localInput(editedTask.block.start, zone)
+    : "";
+  const previewEnd = editedTask ? localInput(editedTask.block.end, zone) : "";
+  const startInput = started
+    ? localInput(editedTask.original.start, zone)
+    : (timeDraft.start ?? previewStart);
+  const endInput = timeDraft.end ?? previewEnd;
+  const timeChanged =
+    startInput !== previewStart ||
+    endInput !== previewEnd ||
+    (started && editedTask.original.start !== editedTask.block.start);
   const format = new Intl.DateTimeFormat("en", {
     timeZone: zone,
     month: "short",
@@ -980,30 +998,33 @@ export function ScheduleReview({
       preview.conflicts.map((message) => conflictText[message] ?? message),
     ),
   ];
-  const recheck = async (edit: TimelineEdit) => {
+  const recheck = async (edit: () => TimelineEdit | Promise<TimelineEdit>) => {
     setUpdating(true);
     try {
-      await repreview(edit);
+      await repreview(await edit());
       setExtend([]);
       setKeepBlockedDeadlines(false);
-    } catch (error) {
-      notify(
-        error instanceof Error ? error.message : "Could not preview the change",
-      );
     } finally {
       setUpdating(false);
     }
   };
+  function recheckOption(edit: TimelineEdit) {
+    void recheck(() => edit).catch((error) => {
+      notify(
+        error instanceof Error ? error.message : "Could not preview the change",
+      );
+    });
+  }
   const effortChoice = editedTask && (
     <div className="review-effort">
       <label className="checkbox">
         <input
           type="checkbox"
           aria-label="Update remaining effort to match planned work"
-          disabled={updating}
+          disabled={updating || timeChanged}
           checked={editedTask.revise_estimate}
           onChange={(event) =>
-            void recheck({
+            recheckOption({
               ...editedTask,
               revise_estimate: event.target.checked,
             })
@@ -1019,11 +1040,12 @@ export function ScheduleReview({
     <Dialog title="Review changes" close={close} wide>
       <Form
         className="schedule-review"
-        label="Apply"
+        label={timeChanged ? "Update preview" : "Apply"}
         disabled={
           updating ||
-          conflicts.length > 0 ||
-          (blocked.length > 0 && !keepBlockedDeadlines)
+          (!timeChanged &&
+            (conflicts.length > 0 ||
+              (blocked.length > 0 && !keepBlockedDeadlines)))
         }
         footer={
           <button type="button" className="button" onClick={close}>
@@ -1031,13 +1053,60 @@ export function ScheduleReview({
           </button>
         }
         submit={async () => {
-          if (conflicts.length > 0) return;
           if (updating) throw new Error("Wait for the preview.");
+          if (editedTask && timeChanged) {
+            await recheck(async () => {
+              const [start, end] = await Promise.all([
+                started
+                  ? editedTask.original.start
+                  : startInput === previewStart
+                    ? editedTask.block.start
+                    : instant(startInput),
+                endInput === previewEnd
+                  ? editedTask.block.end
+                  : instant(endInput),
+              ]);
+              if (end <= start) throw new Error("End must be after start.");
+              return {
+                ...editedTask,
+                block: { ...editedTask.block, start, end },
+              };
+            });
+            setTimeDraft({});
+            return;
+          }
+          if (conflicts.length > 0) return;
           if (blocked.length > 0 && !keepBlockedDeadlines)
             throw new Error("Extend due dates or skip auto-start.");
           await apply(extend);
         }}
       >
+        {editedTask && (
+          <div
+            className="review-timing"
+            role="group"
+            aria-label={`Planned time in ${zone}`}
+          >
+            <TaskDateTime
+              title={started ? "Planned start (locked)" : "Planned start"}
+              name="Start"
+              value={startInput}
+              required
+              disabled={started || updating || editedTask.block.pinned}
+              onChange={(start) =>
+                setTimeDraft((draft) => ({ ...draft, start }))
+              }
+            />
+            <TaskDateTime
+              title="Planned end"
+              name="End"
+              value={endInput}
+              required
+              disabled={updating || editedTask.block.pinned}
+              onChange={(end) => setTimeDraft((draft) => ({ ...draft, end }))}
+            />
+          </div>
+        )}
         {taskSchedule && (
           <p>
             {taskSchedule.planned_start === null
@@ -1059,10 +1128,10 @@ export function ScheduleReview({
           <label className="checkbox review-skip">
             <input
               type="checkbox"
-              disabled={updating}
+              disabled={updating || timeChanged}
               checked={editedTask.extend_hours ?? false}
               onChange={(event) =>
-                void recheck({
+                recheckOption({
                   ...editedTask,
                   extend_hours: event.target.checked,
                 })
@@ -1107,7 +1176,7 @@ export function ScheduleReview({
                     value={preview.edit.entry.mode}
                     onChange={(event) => {
                       if (preview.edit?.kind === "break")
-                        void recheck({
+                        recheckOption({
                           ...preview.edit,
                           entry: {
                             ...preview.edit.entry,
@@ -1182,7 +1251,7 @@ export function ScheduleReview({
                         <label className="checkbox review-extend">
                           <input
                             type="checkbox"
-                            disabled={updating}
+                            disabled={updating || timeChanged}
                             checked={extending}
                             aria-label={`Extend ${task?.title ?? "task"} to ${format.format(option.after)}`}
                             onChange={(event) =>
@@ -1217,6 +1286,7 @@ export function ScheduleReview({
             <input
               type="checkbox"
               checked={keepBlockedDeadlines}
+              disabled={updating || timeChanged}
               aria-label="Keep current deadlines; skip these auto-starts"
               onChange={(event) =>
                 setKeepBlockedDeadlines(event.target.checked)

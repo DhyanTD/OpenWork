@@ -1194,7 +1194,11 @@ export default function App() {
           notify={notify}
           repreview={async (edit) => {
             const reply = await call({ kind: "preview_timeline", edit });
-            if (reply.preview) setProposal(reply.preview);
+            const refreshed = reply.preview;
+            if (refreshed)
+              setProposal((current) =>
+                current === proposal ? refreshed : current,
+              );
           }}
           apply={async (extendDeadlines) => {
             await act(

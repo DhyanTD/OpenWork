@@ -124,7 +124,7 @@ function completeDateTime(value: string) {
   return Boolean(date && time);
 }
 
-function TaskDateTime({
+export function TaskDateTime({
   title,
   name,
   value,
@@ -133,7 +133,7 @@ function TaskDateTime({
   onChange,
 }: {
   title: string;
-  name: "Start" | "Due";
+  name: "Start" | "End" | "Due";
   value: string;
   required: boolean;
   disabled?: boolean;

@@ -2557,6 +2557,15 @@ kbd {
 .modal.wide:has(> .schedule-review) {
   width: 640px;
 }
+.review-timing {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(230px, 100%), 1fr));
+  gap: 10px;
+  margin-bottom: 12px;
+}
+.review-timing .task-date-time {
+  margin: 0;
+}
 .review-effort {
   display: flex;
   align-items: center;
