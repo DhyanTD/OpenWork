@@ -492,3 +492,5 @@ The layout test covers nearby and isolated sessions, interruptions, superseded r
 Reports can save a local workbook with Summary, Activity and Task outlook tabs. Edited drafts and saved reports export the visible text. The Chromium workday workflow exports all three cases from the Reports screen. A separate workbook readback verifies numeric durations, local times, midnight clipping, empty days, filters, and that private notes and redacted entries stay out of the export. Formula-like titles remain text cells.
 
 The desktop asks for a destination for Excel and Markdown before writing. The browser workflow checks actual downloads and date-based filenames. The core save check verifies suffix handling and preserves an existing workbook when the name entered would resolve to that file after adding the suffix.
+
+The built desktop app was also exercised on a private X11 display. Excel Save As opened the file picker, accepted a custom folder and basename, and produced a readable workbook. Cancelling Excel and Markdown created no report copies.
