@@ -494,3 +494,7 @@ Reports can save a local workbook with Summary, Activity and Task outlook tabs. 
 The desktop asks for a destination for Excel and Markdown before writing. The browser workflow checks actual downloads and date-based filenames. The core save check verifies suffix handling and preserves an existing workbook when the name entered would resolve to that file after adding the suffix.
 
 The built desktop app was also exercised on a private X11 display. Excel Save As opened the file picker, accepted a custom folder and basename, and produced a readable workbook. Cancelling Excel and Markdown created no report copies.
+
+## Project reports
+
+The Project filter scopes the daily preview, Excel workbook, Markdown and saved reports. Recorded activity follows its saved project assignment. The browser workflow switches projects, downloads an Excel workbook, reopens a project snapshot and verifies its Markdown export. Workbook readback verified two project totals, the combined total including unassigned work and the task outlook rows.
