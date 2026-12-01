@@ -6021,14 +6021,14 @@ test("planned task controls switch between tickets without filling the gaps", as
     exact: true,
   });
   const live = actual.locator(".recording").filter({ hasText: title });
-  const closed = actual.locator(".editable-record").filter({ hasText: title });
+  const sessionGroup = actual
+    .getByRole("button", { name: /^\d+ sessions/ })
+    .last();
+  const records = page.getByRole("group", { name: /^Recorded sessions at/ });
   await expect(live).toHaveCount(1);
   await pause.click();
   await expect(resume).toBeEnabled();
   await expect(live).toHaveCount(0);
-  await expect(closed).toHaveCount(1);
-  await expect(closed.locator(".actual-remaining")).toHaveCount(0);
-  await expect(closed.locator(".actual-recorded-span")).toHaveCount(1);
   const paused = await get();
   expect(paused.active).toBeNull();
   const ended = paused.state.segments.find(
@@ -6036,6 +6036,33 @@ test("planned task controls switch between tickets without filling the gaps", as
   )!;
   expect(ended.end).toBeGreaterThan(first.start);
   expect(paused.state.meta.plan).toEqual(before.state.meta.plan);
+  await sessionGroup.scrollIntoViewIfNeeded();
+  await sessionGroup.press("Enter");
+  await expect(records).toContainText(earlier);
+  await expect(records).toContainText(title);
+  await expect(records).toContainText(clock(ended.start, "UTC", true));
+  await expect(records).toContainText(clock(ended.end!, "UTC", true));
+  await expect(records).toContainText(/\d+s/);
+  await page.screenshot({
+    path: testInfo.outputPath("open-work-grouped-sessions.png"),
+  });
+  await records
+    .getByRole("button", {
+      name: new RegExp(`^Edit recorded time for ${title}`),
+    })
+    .click();
+  await expect(
+    page.getByRole("heading", { name: "Correct recorded work", exact: true }),
+  ).toBeVisible();
+  await page.keyboard.press("Escape");
+  await sessionGroup.click();
+  await records.getByRole("button", { name: new RegExp(`^${title} `) }).click();
+  await expect(
+    page.getByRole("complementary", { name: "Activity inspector" }),
+  ).toContainText(title);
+  await page
+    .getByRole("button", { name: "Close inspector", exact: true })
+    .click();
   const resumeEarlier = plan.getByRole("button", {
     name: `Resume ${earlier}`,
     exact: true,
@@ -6068,7 +6095,7 @@ test("planned task controls switch between tickets without filling the gaps", as
   });
   await resume.press("Enter");
   await expect(live).toHaveCount(1);
-  await expect(closed).toHaveCount(1);
+  await expect(sessionGroup).toBeVisible();
   await expect(page.getByRole("dialog")).toHaveCount(0);
   const resumed = await get();
   expect(resumed.active?.id).not.toBe(first.id);
@@ -6087,6 +6114,21 @@ test("planned task controls switch between tickets without filling the gaps", as
       .getByRole("button", { name: "Pause " + title, exact: true }),
   ).toHaveCount(1);
   await execute({ kind: "stop" });
+  await page.getByRole("button", { name: "Day", exact: true }).click();
+  const reservationEnd = Math.max(
+    ...resumed.state.meta.plan
+      .filter((block) => block.task_id === task.id)
+      .map((block) => block.end),
+  );
+  await page.clock.setFixedTime(new Date(reservationEnd + 1000));
+  await page.reload();
+  const earlierPlan = page.getByRole("button", { name: /^Earlier plan,/ });
+  await expect(earlierPlan).toBeVisible();
+  await expect(planned).toHaveCount(0);
+  await earlierPlan.click();
+  await expect(planned).toBeVisible();
+  await earlierPlan.click();
+  await expect(planned).toHaveCount(0);
 });
 
 test("a started lunch can move its remainder while another ticket runs", async ({

@@ -26,6 +26,44 @@ function segment(id: string, start: number, end: number): Segment {
   };
 }
 describe("short actual records", () => {
+  it("groups nearby focus timer sessions without merging records or absorbing breaks and live work", () => {
+    const minute = 60_000;
+    const focus = (id: string, start: number, end: number) => {
+      const record = segment(id, start, end);
+      return { ...record, activity: { ...record.activity, category: "focus" } };
+    };
+    const records = [
+      focus("first", 0, 20_000),
+      focus("second", minute, 2 * minute),
+      focus("third", 3 * minute, 4 * minute),
+      { ...focus("discarded", 4 * minute, 5 * minute), superseded: true },
+      focus("isolated", 17 * minute, 18 * minute),
+      segment("support", 18 * minute, 19 * minute),
+      focus("after support", 19 * minute, 20 * minute),
+      { ...focus("live", 21 * minute, 22 * minute), end: null },
+    ];
+    const original = structuredClone(records);
+    const positions = arrangeSegments(
+      records,
+      0,
+      3_600_000,
+      25 * minute,
+      70,
+      40,
+    );
+    expect(
+      positions.map(({ item }) => item.sessions.map(({ id }) => id)),
+    ).toEqual([
+      ["first", "second", "third"],
+      ["isolated"],
+      ["support"],
+      ["after support"],
+      ["live"],
+    ]);
+    expect(positions[0].item.end).toBe(4 * minute);
+    expect(positions[0].height).toBe(24);
+    expect(records).toEqual(original);
+  });
   it("keeps adjacent minimum-size targets selectable without changing actual time", () => {
     const records = [
       segment("a", 0, 10_000),

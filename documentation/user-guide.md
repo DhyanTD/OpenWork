@@ -32,6 +32,8 @@ Use the task's Start/Stop button to control its timer. Starting again adds a ses
 
 On today's Planned cards, select **Pause** to end the live session in Actual. When the timer is free, select **Resume** on any ticket you've worked on or **Start** on a new one. You can return to a paused ticket later, within its existing timer limit. Each switch begins a new session. Paused time stays untracked, and the pause survives reopening the app.
 
+When short timer sessions crowd the Actual lane, open the session count to see their start, end and duration. Select a session to inspect it or use its pencil to correct its time. **Earlier plan** in the Planned header reveals elapsed reservations at their original times.
+
 If you switch away during a planned task or break, use its calendar-clock button (**Move remaining time**). Choose a date and time, preview the first free slot, then select **Apply**. The elapsed portion stays in place, and Actual keeps the sessions you recorded.
 
 Start a task. When something interrupts it, choose **Interrupt**, describe the work, give a reason and an initial estimate. Private requester details stay out of the default manager report. Nested interruptions preserve the resume chain.
@@ -119,7 +121,7 @@ Task blocks support the same resize limit and exact duration editing, including 
 
 ## Adjust task time directly in either lane
 
-The bottom grip is visible on Planned and Actual task blocks, including short blocks and the compact week view. Drag it vertically to change duration. Planned changes still open the schedule review; their end cannot be before now.
+Hover or focus a task card to reveal its controls. The active card keeps its controls visible. Drag the bottom grip vertically to change duration. Planned changes open the schedule review and require an end at or after now.
 
 For a completed Actual record, drag the bottom grip to extend or shorten it, or drag the body to move the whole interval while keeping its duration. Enter/double-click or click the grip for exact times. Arrow keys move by five minutes; Shift+arrow resizes. Actual records cannot extend into the future. A correction review shows recorded and proposed times, requires a reason and saves only when you choose **Save correction**. Cancel keeps the record unchanged. Overlaps or a concurrent workspace edit reject the correction. The original record remains in history; reports and remaining effort recalculate from the corrected record. Accepted reservations and original commitments stay separate. Any affected time-log allocations require review before further submission.
 

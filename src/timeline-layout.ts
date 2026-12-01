@@ -31,7 +31,7 @@ export function arrangeIntervals<
   to: number,
   at: number,
   pixelsPerHour: number,
-  minimumHeight: number,
+  minimumHeight: number | ((item: T) => number),
 ): IntervalPosition<T>[] {
   const entries = intervals
     .filter((item) => item.start < to && (item.end ?? at) > from)
@@ -46,7 +46,12 @@ export function arrangeIntervals<
       return {
         item,
         top: geometry.top,
-        height: Math.max(minimumHeight, geometry.height),
+        height: Math.max(
+          typeof minimumHeight === "number"
+            ? minimumHeight
+            : minimumHeight(item),
+          geometry.height,
+        ),
         column: 0,
         columns: 1,
       };
@@ -78,12 +83,46 @@ export function arrangeSegments(
   pixelsPerHour: number,
   minimumHeight: number,
 ) {
-  return arrangeIntervals(
-    segments,
-    from,
-    to,
-    at,
-    pixelsPerHour,
-    minimumHeight,
-  ).map(({ item, ...position }) => ({ segment: item, ...position }));
+  const entries: { start: number; end: number | null; sessions: Segment[] }[] =
+    [];
+  const shortFocus = (segment: Segment) =>
+    segment.end !== null &&
+    segment.start >= from &&
+    segment.end <= to &&
+    segment.end - segment.start <= 10 * 60_000 &&
+    segment.source === "timer" &&
+    segment.status === "confirmed" &&
+    segment.interruption_id === null &&
+    segment.activity.category === "focus";
+  const visible = segments
+    .filter(
+      (segment) =>
+        !segment.superseded && segment.start < to && (segment.end ?? at) > from,
+    )
+    .sort((a, b) => a.start - b.start);
+  for (const segment of visible) {
+    const previous = entries.at(-1);
+    if (
+      previous &&
+      previous.end !== null &&
+      shortFocus(previous.sessions[0]) &&
+      shortFocus(segment) &&
+      segment.start >= previous.end &&
+      segment.start - previous.end <= 5 * 60_000 &&
+      intervalGeometry(previous.start, segment.start, from, to, pixelsPerHour)
+        .height < minimumHeight
+    ) {
+      previous.sessions.push(segment);
+      previous.end = segment.end;
+    } else {
+      entries.push({
+        start: segment.start,
+        end: segment.end,
+        sessions: [segment],
+      });
+    }
+  }
+  return arrangeIntervals(entries, from, to, at, pixelsPerHour, (entry) =>
+    entry.sessions.length > 1 ? Math.min(24, minimumHeight) : minimumHeight,
+  );
 }

@@ -9,6 +9,7 @@ import {
   AlertTriangle,
   CalendarDays,
   CheckCircle2,
+  ChevronRight,
   CirclePlay,
   GripHorizontal,
   LockKeyhole,
@@ -38,6 +39,7 @@ import { BreakEditor, BreakChip } from "./Breaks";
 import { MoveRemainingButton, MoveRemainingForm } from "./MoveRemaining";
 import { resizeEnd } from "./timeline-gestures";
 import { ActualBlock, type CorrectTime } from "./ActualBlock";
+import { TimelineSessions } from "./TimelineSessions";
 import { timerDisplay } from "./timer-display";
 import { timerLimit } from "./timer-limit";
 import { taskStartAction, taskStartLabel } from "./task-time";
@@ -84,6 +86,7 @@ export default function Timeline({
     nowLine.current?.scrollIntoView({ block: "center", inline: "nearest" });
   }, [from, to, compact, focusNow]);
   const [editor, setEditor] = useState<Block | null>(null);
+  const [earlierDate, setEarlierDate] = useState<number | null>(null);
   const [liveSchedule, setLiveSchedule] = useState<Task | null>(null);
   const [breakEditor, setBreakEditor] = useState<PlannedBreak | null>(null);
   const [remainingSource, setRemainingSource] = useState<{
@@ -142,6 +145,22 @@ export default function Timeline({
       if (!current || current.end <= now) timerBlocks.set(block.task_id, block);
     }
   }
+  const earlier = new Set(
+    proposal
+      ? []
+      : blocks
+          .filter(
+            (block) =>
+              block.end <= now &&
+              !(
+                timerBlocks.get(block.task_id)?.id === block.id &&
+                (runningTaskId === block.task_id ||
+                  state.meta.paused_task_ids.includes(block.task_id))
+              ),
+          )
+          .map((block) => block.id),
+  );
+  const showEarlier = earlierDate === from;
   // A review must draw its tasks and breaks from the same proposed schedule.
   const plannedBreaks = (proposal?.breaks ?? state.breaks).filter(
     (entry) => !entry.archived,
@@ -149,7 +168,9 @@ export default function Timeline({
   const fixedEvents = state.events.filter((event) => !event.archived);
   const plannedPositions = arrangeIntervals(
     [
-      ...blocks.map((entry) => ({ kind: "task" as const, ...entry, entry })),
+      ...blocks
+        .filter((entry) => showEarlier || !earlier.has(entry.id))
+        .map((entry) => ({ kind: "task" as const, ...entry, entry })),
       ...plannedBreaks.map((entry) => ({
         kind: "break" as const,
         ...entry,
@@ -331,6 +352,20 @@ export default function Timeline({
             <b>
               <CalendarDays size={13} /> {proposal ? "Plan preview" : "Planned"}
             </b>
+            {earlier.size > 0 && (
+              <button
+                type="button"
+                className="earlier-plan-toggle"
+                aria-label={`Earlier plan, ${earlier.size} ${earlier.size === 1 ? "block" : "blocks"}`}
+                aria-pressed={showEarlier}
+                title="Show or hide earlier planned blocks"
+                onClick={() => setEarlierDate(showEarlier ? null : from)}
+              >
+                <ChevronRight size={12} aria-hidden="true" />
+                <span className="earlier-plan-label">Earlier plan</span>
+                <span aria-hidden="true">{earlier.size}</span>
+              </button>
+            )}
           </span>
           <span className="actual-heading">
             <b title="Solid fill is recorded work. Hatching shows the time until auto-stop.">
@@ -372,6 +407,7 @@ export default function Timeline({
               .filter(
                 (b) =>
                   !deletedTaskIds.has(b.task_id) &&
+                  (showEarlier || !earlier.has(b.id)) &&
                   b.start < to &&
                   b.end > from,
               )
@@ -489,7 +525,7 @@ export default function Timeline({
                   role="button"
                   tabIndex={0}
                   aria-label={`${item?.title}, planned ${clock(block.start, state.meta.calendar.timezone)}${part ? `, ${part}` : ""}. Enter to edit; arrow keys move five minutes; Shift and arrow keys resize.${proposal ? " Schedule preview; apply or cancel." : ""}`}
-                  className={`plan-block ${geometry.height < 65 ? "short-block" : ""} ${geometry.height < 40 ? "condensed-interval" : ""} ${geometry.height < 18 ? "interval-callout" : ""} ${selectedTaskId === block.task_id ? "selected" : ""} ${block.pinned ? "pinned" : ""} ${ghost?.id === block.id || actualDraft?.id === block.id ? "dragging" : ""} ${proposal ? "proposal-block" : ""} ${timerAction ? "with-timer-toggle" : ""} ${moveRemaining ? "with-move-remaining" : ""}`}
+                  className={`plan-block ${geometry.height < 65 ? "short-block" : ""} ${geometry.height < 40 ? "condensed-interval" : ""} ${geometry.height < 18 ? "interval-callout" : ""} ${selectedTaskId === block.task_id ? "selected" : ""} ${block.pinned ? "pinned" : ""} ${ghost?.id === block.id || actualDraft?.id === block.id ? "dragging" : ""} ${proposal ? "proposal-block" : ""} ${timerAction ? "with-timer-toggle" : ""} ${moveRemaining ? "with-move-remaining" : ""} ${pausing && timerAction ? "active-plan" : ""}`}
                   title={`${proposal ? "Preview" : "Planned"}: ${item?.title ?? "Task"}${part ? ` · ${part} · same task` : ""} · ${clock(start, state.meta.calendar.timezone)}–${clock(end, state.meta.calendar.timezone)}`}
                   style={{
                     ...geometry,
@@ -619,7 +655,7 @@ export default function Timeline({
                 </div>
               );
             })}
-            {plannedPositions.length === 0 && (
+            {plannedPositions.length === 0 && earlier.size === 0 && (
               <div className="lane-empty">
                 <p>No planned work</p>
                 {schedule && (
@@ -638,8 +674,40 @@ export default function Timeline({
                 style={{ top: ((at - from) / 3600000) * scale }}
               />
             ))}
-            {actualPositions.map((position) => {
-              const { segment } = position;
+            {actualPositions.map(({ item: { sessions }, ...placement }) => {
+              const inspect = (segment: Segment) => {
+                if (inspectSegment) inspectSegment(segment);
+                else {
+                  const item = state.tasks.find(
+                    (t) => t.id === segment.activity.task_id,
+                  );
+                  if (item) task(item);
+                }
+              };
+              if (sessions.length > 1) {
+                return (
+                  <TimelineSessions
+                    key={sessions[0].id}
+                    sessions={sessions}
+                    position={placement}
+                    timezone={state.meta.calendar.timezone}
+                    inspect={inspect}
+                    edit={
+                      state.meta.recovery_required
+                        ? undefined
+                        : (segment) => {
+                            if (segment.end !== null)
+                              correct(
+                                segment,
+                                { start: segment.start, end: segment.end },
+                                state.meta.version,
+                              );
+                          }
+                    }
+                  />
+                );
+              }
+              const [segment] = sessions;
               const item = state.tasks.find(
                 (t) => t.id === segment.activity.task_id && t.status !== "done",
               );
@@ -668,7 +736,8 @@ export default function Timeline({
               return (
                 <ActualBlock
                   key={segment.id}
-                  {...position}
+                  {...placement}
+                  segment={segment}
                   snapshot={snapshot}
                   scale={scale}
                   compact={compact}
@@ -676,10 +745,7 @@ export default function Timeline({
                   previewStop={previewStop}
                   previewPlan={setActualDraft}
                   correct={correct}
-                  inspect={() => {
-                    if (inspectSegment) inspectSegment(segment);
-                    else if (item) task(item);
-                  }}
+                  inspect={() => inspect(segment)}
                   editPlan={setEditor}
                   resizePlan={async (block) => {
                     if (block.pinned)
@@ -693,7 +759,7 @@ export default function Timeline({
                 />
               );
             })}
-            {state.segments.length === 0 && (
+            {actualPositions.length === 0 && (
               <div className="lane-empty actual-empty">No recorded work</div>
             )}
           </div>

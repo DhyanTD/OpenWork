@@ -480,3 +480,9 @@ Before the fix, the browser regression found the previous day's unbooked task on
 The calendar-clock button on a partially elapsed task or break previews its remaining time in the first slot that fits on or after the selected start. For recorded work, the last closed session supplies the split point. For an untracked lunch interrupted by another timer, the switch supplies it.
 
 Core coverage checks the 28-minute lunch remainder, a paused task, occupied slots, stale previews, persistence, and undo. The Chromium workflow checks choosing a time, cancelling, applying, and reopening a split lunch while the intervening ticket keeps recording. These checks use a private fixture workspace.
+
+## Grouped sessions in the timeline
+
+Nearby short focus timer sessions use one Actual marker when their labels would collide. Its disclosure shows each original recording with second-precision times and access to inspection and correction. Other activity and the live timer remain separate. **Earlier plan** reveals elapsed reservations at their original positions in Day and Week.
+
+The layout test covers nearby and isolated sessions, interruptions, superseded records and live work. The Chromium pause workflow opens the group by keyboard, inspects and opens correction for an individual recording, switches tickets, and expands earlier Planned blocks against private fixture data.
