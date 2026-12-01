@@ -88,6 +88,10 @@ function taskOrder(a: Task, b: Task) {
   );
 }
 
+function taskWorkTimestamp(task: Task) {
+  return task.planned_start ?? (task.created_at || task.estimate_at);
+}
+
 // The sidebar follows the timeline's accepted-plan/forecast fallback. A task
 // with blocks on several days appears under its first remaining date only.
 export function sidebarTaskGroups(
@@ -121,10 +125,7 @@ export function sidebarTaskGroups(
     if (task.deleted_at != null) continue;
     const blocks = blocksByTask.get(task.id) ?? [];
     const dates = blocks.map((block) => formatDate.format(block.start)).sort();
-    const intendedDate =
-      task.planned_start != null
-        ? formatDate.format(task.planned_start)
-        : formatDate.format(task.created_at || task.estimate_at);
+    const intendedDate = formatDate.format(taskWorkTimestamp(task));
     const nextDate = task.planned_start != null ? intendedDate : undefined;
     if (task.status === "done" || task.settled_at != null) {
       settled.push(task);
@@ -426,7 +427,7 @@ export function DayBoard({
     }
     return accepted;
   }, [state.meta.plan]);
-  const backlog = useMemo(
+  const unbooked = useMemo(
     () =>
       state.tasks
         .filter((task) => {
@@ -444,8 +445,11 @@ export function DayBoard({
         .sort(taskOrder),
     [blocksByTask, projects, snapshot.now, state.tasks],
   );
+  const backlog = unbooked.filter(
+    (task) => taskWorkTimestamp(task) >= snapshot.view_start,
+  );
   const days = useMemo(() => {
-    const backlogIds = new Set(backlog.map((task) => task.id));
+    const unbookedIds = new Set(unbooked.map((task) => task.id));
     const dateFormat = new Intl.DateTimeFormat("en-CA", {
       timeZone: timezone,
       year: "numeric",
@@ -462,7 +466,7 @@ export function DayBoard({
         if (
           task.deleted_at !== null ||
           !projects.has(task.project_id) ||
-          backlogIds.has(task.id)
+          unbookedIds.has(task.id)
         )
           continue;
         const blocks = blocksByTask.get(task.id) ?? [];
@@ -515,7 +519,7 @@ export function DayBoard({
       };
     });
   }, [
-    backlog,
+    unbooked,
     blocksByTask,
     date,
     nextDate,
