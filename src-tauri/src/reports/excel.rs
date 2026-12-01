@@ -1,22 +1,29 @@
-use super::recorded_portions;
+use super::{includes_project, recorded_portions, timer_gap, title_with_project};
 use crate::{model::*, planner};
 use chrono::{NaiveDateTime, TimeZone, Utc};
 use chrono_tz::Tz;
 use rust_xlsxwriter::{Format, FormatAlign, Workbook, Worksheet, XlsxError};
 use std::collections::{BTreeMap, HashMap};
+use std::ops::Range;
 
 const HEADER: u32 = 3;
 const FIRST_ROW: u32 = HEADER + 1;
 const DAY_MS: f64 = 86_400_000.0;
 
-pub fn workbook(state: &Workspace, date: &str, at: i64, text: Option<&str>) -> AppResult<Vec<u8>> {
+pub fn workbook(
+    state: &Workspace,
+    date: &str,
+    at: i64,
+    text: Option<&str>,
+    project: Option<&Project>,
+) -> AppResult<Vec<u8>> {
     let (start, end) = planner::day_bounds(date, &state.meta.calendar)?;
     let zone = planner::zone(&state.meta.calendar)?;
     let result = if let Some(text) = text {
-        edited_report(date, text)
+        edited_report(&title_with_project(date, project), text)
     } else {
         let preview = planner::current(state, at, "Daily report")?;
-        daily_workbook(state, date, zone, start, at.min(end), at, &preview)
+        daily_workbook(state, date, zone, start..at.min(end), at, &preview, project)
     };
     result
         .map_err(|error| AppError::new("export", format!("Could not create Excel report: {error}")))
@@ -47,18 +54,22 @@ fn daily_workbook(
     state: &Workspace,
     date: &str,
     zone: Tz,
-    start: i64,
-    cutoff: i64,
+    period: Range<i64>,
     at: i64,
     preview: &Preview,
+    project: Option<&Project>,
 ) -> Result<Vec<u8>, XlsxError> {
     let mut book = Workbook::new();
-    let day_label = format!("{date}  ·  {}", state.meta.calendar.timezone);
+    let day_label = title_with_project(
+        &format!("{date}  ·  {}", state.meta.calendar.timezone),
+        project,
+    );
     let duration = Format::new().set_num_format("[h]:mm:ss");
     let elapsed = duration.clone().set_align(FormatAlign::Center);
     let timestamp = Format::new().set_num_format("dd mmm hh:mm:ss");
     let due = Format::new().set_num_format("dd mmm yy hh:mm");
-    let mut portions: Vec<_> = recorded_portions(state, start, cutoff).collect();
+    let mut portions: Vec<_> =
+        recorded_portions(state, period.start, period.end, project).collect();
     portions.sort_by_key(|p| p.start);
     let mut totals = BTreeMap::new();
     for p in &portions {
@@ -93,10 +104,10 @@ fn daily_workbook(
         &duration.clone().set_bold(),
     )?;
     summary.write_string(row + 2, 0, "Report cutoff")?;
-    if cutoff >= start {
-        summary.write_datetime_with_format(row + 2, 1, date_time(cutoff, zone), &timestamp)?;
+    if period.end >= period.start {
+        summary.write_datetime_with_format(row + 2, 1, date_time(period.end, zone), &timestamp)?;
     }
-    if state.meta.recovery_required {
+    if timer_gap(state, project) {
         summary.write_string(row + 3, 0, "Timer gap needs review")?;
     }
 
@@ -144,9 +155,12 @@ fn daily_workbook(
         outlook,
         "Task outlook",
         "Current task outlook",
-        &format!(
-            "Forecasts at export time  ·  {}",
-            state.meta.calendar.timezone
+        &title_with_project(
+            &format!(
+                "Forecasts at export time  ·  {}",
+                state.meta.calendar.timezone
+            ),
+            project,
         ),
         &[44, 22, 15, 20, 20, 20, 19],
     )?;
@@ -168,11 +182,11 @@ fn daily_workbook(
         .map(|f| (f.task_id.as_str(), f))
         .collect();
     let mut row = FIRST_ROW;
-    for task in state
-        .tasks
-        .iter()
-        .filter(|t| t.deleted_at.is_none() && t.status != "done")
-    {
+    for task in state.tasks.iter().filter(|t| {
+        t.deleted_at.is_none()
+            && t.status != "done"
+            && includes_project(project, Some(&t.project_id))
+    }) {
         let project = projects
             .get(task.project_id.as_str())
             .copied()
@@ -283,10 +297,10 @@ fn finish_table(
     Ok(())
 }
 
-fn edited_report(date: &str, text: &str) -> Result<Vec<u8>, XlsxError> {
+fn edited_report(subtitle: &str, text: &str) -> Result<Vec<u8>, XlsxError> {
     let mut book = Workbook::new();
     let sheet = book.add_worksheet();
-    heading(sheet, "Report", "Daily work report", date, &[110])?;
+    heading(sheet, "Report", "Daily work report", subtitle, &[110])?;
     let body = Format::new().set_text_wrap();
     let heading = body.clone().set_bold().set_font_color("#254763");
     let mut row = HEADER;

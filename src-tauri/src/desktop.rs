@@ -11,11 +11,14 @@ async fn dispatch(
 ) -> Result<Reply, String> {
     let store = store.inner().clone();
     Ok(tauri::async_runtime::spawn_blocking(move || match request {
-        Request::ExportReport { date, file } => save_report(&window, &store, date, file)
-            .unwrap_or_else(|error| Reply {
-                error: Some(error),
-                ..Reply::default()
-            }),
+        Request::ExportReport {
+            date,
+            file,
+            project_id,
+        } => save_report(&window, &store, date, file, project_id).unwrap_or_else(|error| Reply {
+            error: Some(error),
+            ..Reply::default()
+        }),
         Request::Ozt {
             connection_id,
             operation,
@@ -58,8 +61,15 @@ fn save_report(
     store: &Mutex<Store>,
     date: String,
     file: ReportFile,
+    project_id: Option<String>,
 ) -> AppResult<Reply> {
-    let filename = file.filename(&date)?;
+    let filename = {
+        let store = store
+            .lock()
+            .map_err(|_| AppError::new("persistence", "The database worker is unavailable"))?;
+        let project = crate::reports::resolve_project(&store.state, project_id.as_deref())?;
+        file.filename(&date, project)?
+    };
     let extension = file.extension();
     let (title, filter) = match file {
         ReportFile::Excel { .. } => ("Save Excel report", "Excel workbook"),
@@ -82,7 +92,11 @@ fn save_report(
     let mut reply = store
         .lock()
         .map_err(|_| AppError::new("persistence", "The database worker is unavailable"))?
-        .handle(Request::ExportReport { date, file });
+        .handle(Request::ExportReport {
+            date,
+            file,
+            project_id,
+        });
     if let Some(download) = reply.report_download.take() {
         let path = crate::reports::save_file(destination, extension, &download.bytes)?;
         reply.artifact = Some(path.to_string_lossy().into());

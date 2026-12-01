@@ -767,8 +767,14 @@ impl Store {
                     &change,
                 )?);
             }
-            Request::ExportReport { date, file } => {
-                reply.report_download = Some(reports::download(&self.state, &date, at, file)?);
+            Request::ExportReport {
+                date,
+                file,
+                project_id,
+            } => {
+                let project = reports::resolve_project(&self.state, project_id.as_deref())?;
+                reply.report_download =
+                    Some(reports::download(&self.state, &date, at, file, project)?);
             }
             Request::ExportPreview { date, segment_ids } => {
                 reply.allocation_preview =
@@ -806,8 +812,9 @@ impl Store {
             Request::ScheduleTask { task_id, start } => {
                 reply.preview = Some(planner::schedule_task(&self.state, at, &task_id, start)?);
             }
-            Request::Report { date } => {
-                reply.report = Some(reports::report(&self.state, &date, at)?)
+            Request::Report { date, project_id } => {
+                let project = reports::resolve_project(&self.state, project_id.as_deref())?;
+                reply.report = Some(reports::scoped_report(&self.state, &date, at, project)?)
             }
             Request::LocalInstant { value } => {
                 reply.output =

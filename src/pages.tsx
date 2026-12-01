@@ -35,9 +35,13 @@ export function ReportsPage({
   act: Act;
   notify: (message: string) => void;
 }) {
+  const [projectId, setProjectId] = useState("");
+  const scope =
+    snapshot.state.projects.find((p) => p.id === projectId)?.id ?? null;
   const report = useQuery({
-    queryKey: ["report", date, snapshot.state.meta.version],
-    queryFn: async () => (await call({ kind: "report", date })).report,
+    queryKey: ["report", date, scope, snapshot.state.meta.version],
+    queryFn: async () =>
+      (await call({ kind: "report", date, project_id: scope })).report,
   });
   const [editor, setEditor] = useState<{
     date: string;
@@ -46,9 +50,15 @@ export function ReportsPage({
     saved: boolean;
   } | null>(null);
   const [exporting, setExporting] = useState(false);
-  const editing = editor?.date === date ? editor : null;
+  const editing =
+    editor?.date === date && (editor.source.project_id ?? null) === scope
+      ? editor
+      : null;
   const source = editing?.source ?? report.data;
   const draft = editing?.draft ?? source?.text ?? "";
+  const savedReports = snapshot.state.reports.filter(
+    (r) => (r.project_id ?? null) === scope,
+  );
 
   async function exportReport(file: ReportFile) {
     if (!source) return;
@@ -58,6 +68,7 @@ export function ReportsPage({
       const { artifact, report_download: download } = await call({
         kind: "export_report",
         date: source.date,
+        project_id: source.project_id,
         file,
       });
       if (artifact) {
@@ -96,7 +107,21 @@ export function ReportsPage({
                 : "Your daily update"}
             </h2>
           </div>
-          <FileText size={24} />
+          <label className="report-project">
+            Project
+            <select
+              value={scope ?? ""}
+              onChange={(event) => setProjectId(event.target.value)}
+            >
+              <option value="">All projects</option>
+              {snapshot.state.projects.map((project) => (
+                <option key={project.id} value={project.id}>
+                  {project.name}
+                  {project.archived ? " (archived)" : ""}
+                </option>
+              ))}
+            </select>
+          </label>
         </div>
         <p className="hint">
           Review the wording before sharing. Private requester details and notes
@@ -180,20 +205,20 @@ export function ReportsPage({
         <section className="panel padded">
           <span className="eyebrow">THE DAY IN NUMBERS</span>
           <h2>Recorded time</h2>
-          {report.data?.totals.map((t) => (
+          {source?.totals.map((t) => (
             <div className="stat-row" key={t.category}>
               <span>{t.category}</span>
               <strong>{duration(t.seconds)}</strong>
             </div>
           ))}
-          {!report.data?.totals.length && (
+          {!source?.totals.length && (
             <p className="hint">Your actual work will appear here.</p>
           )}
         </section>
         <section className="panel padded">
           <h2>Saved reports</h2>
-          {snapshot.state.reports.length ? (
-            [...snapshot.state.reports].reverse().map((r) => (
+          {savedReports.length ? (
+            savedReports.reverse().map((r) => (
               <button
                 className="history-link"
                 key={r.id}

@@ -1610,6 +1610,10 @@ pre {
   gap: 17px;
   align-items: start;
 }
+.report-project {
+  width: min(220px, 45%);
+  margin: 0;
+}
 .report-editor textarea {
   font-family: ui-monospace, monospace;
   font-size: 12px;

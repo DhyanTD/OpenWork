@@ -1,6 +1,6 @@
 use crate::{model::*, planner};
 use chrono::{NaiveDate, TimeZone, Utc};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 
 mod excel;
 
@@ -12,7 +12,7 @@ impl ReportFile {
         }
     }
 
-    pub fn filename(&self, date: &str) -> AppResult<String> {
+    pub fn filename(&self, date: &str, project: Option<&Project>) -> AppResult<String> {
         let date = NaiveDate::parse_from_str(date, "%Y-%m-%d")
             .map_err(|_| AppError::new("validation", "Invalid report date"))?;
         let text = match self {
@@ -25,7 +25,24 @@ impl ReportFile {
                 "Report exceeds the export limit",
             ));
         }
-        Ok(format!("open-work-report-{date}.{}", self.extension()))
+        let project_suffix = project.map_or_else(String::new, |project| {
+            let slug: String = project
+                .name
+                .split(|character: char| !character.is_alphanumeric())
+                .filter(|word| !word.is_empty())
+                .collect::<Vec<_>>()
+                .join("-")
+                .chars()
+                .take(40)
+                .collect();
+            let slug = slug.trim_end_matches('-');
+            let label = if slug.is_empty() { "project" } else { slug };
+            format!("-{}", label.to_ascii_lowercase())
+        });
+        Ok(format!(
+            "open-work-report-{date}{project_suffix}.{}",
+            self.extension()
+        ))
     }
 }
 
@@ -34,13 +51,47 @@ pub fn download(
     date: &str,
     at: i64,
     file: ReportFile,
+    project: Option<&Project>,
 ) -> AppResult<ReportDownload> {
-    let name = file.filename(date)?;
+    let name = file.filename(date, project)?;
     let bytes = match file {
-        ReportFile::Excel { text } => excel::workbook(state, date, at, text.as_deref())?,
+        ReportFile::Excel { text } => excel::workbook(state, date, at, text.as_deref(), project)?,
         ReportFile::Markdown { text } => text.into_bytes(),
     };
     Ok(ReportDownload { name, bytes })
+}
+
+pub fn resolve_project<'a>(
+    state: &'a Workspace,
+    project_id: Option<&str>,
+) -> AppResult<Option<&'a Project>> {
+    project_id
+        .map(|id| {
+            state
+                .projects
+                .iter()
+                .find(|project| project.id == id)
+                .ok_or_else(|| AppError::new("validation", "Report project no longer exists"))
+        })
+        .transpose()
+}
+
+fn includes_project(project: Option<&Project>, project_id: Option<&str>) -> bool {
+    project.is_none_or(|project| project_id == Some(project.id.as_str()))
+}
+
+fn title_with_project(title: &str, project: Option<&Project>) -> String {
+    match project {
+        Some(project) => format!("{title} · {}", project.name),
+        None => title.into(),
+    }
+}
+
+fn timer_gap(state: &Workspace, project: Option<&Project>) -> bool {
+    state.meta.recovery_required
+        && (project.is_none()
+            || crate::actions::active(state)
+                .is_some_and(|s| includes_project(project, s.activity.project_id.as_deref())))
 }
 
 #[cfg(any(feature = "desktop", test))]
@@ -97,11 +148,12 @@ impl<'a> RecordedPortion<'a> {
     }
 }
 
-fn recorded_portions(
-    state: &Workspace,
+fn recorded_portions<'a>(
+    state: &'a Workspace,
     start: i64,
     cutoff: i64,
-) -> impl Iterator<Item = RecordedPortion<'_>> {
+    project: Option<&'a Project>,
+) -> impl Iterator<Item = RecordedPortion<'a>> {
     let open_end = if state.meta.recovery_required {
         state.meta.heartbeat.min(cutoff)
     } else {
@@ -110,21 +162,31 @@ fn recorded_portions(
     state.segments.iter().filter_map(move |s| {
         let from = s.start.max(start);
         let end = s.end.unwrap_or(open_end).min(cutoff);
-        (!s.superseded && from < end).then_some(RecordedPortion {
-            segment: s,
-            start: from,
-            end,
-        })
+        (!s.superseded && from < end && includes_project(project, s.activity.project_id.as_deref()))
+            .then_some(RecordedPortion {
+                segment: s,
+                start: from,
+                end,
+            })
     })
 }
 
 pub fn report(state: &Workspace, date: &str, at: i64) -> AppResult<Report> {
+    scoped_report(state, date, at, None)
+}
+
+pub fn scoped_report(
+    state: &Workspace,
+    date: &str,
+    at: i64,
+    project: Option<&Project>,
+) -> AppResult<Report> {
     let (start, end) = planner::day_bounds(date, &state.meta.calendar)?;
     let cutoff = at.min(end);
     let tz = planner::zone(&state.meta.calendar)?;
     let mut totals: BTreeMap<&str, i64> = BTreeMap::new();
     let mut entries = vec![];
-    for portion in recorded_portions(state, start, cutoff) {
+    for portion in recorded_portions(state, start, cutoff, project) {
         let s = portion.segment;
         let millis = portion.end - portion.start;
         let seconds = millis / 1000;
@@ -160,7 +222,8 @@ pub fn report(state: &Workspace, date: &str, at: i64) -> AppResult<Report> {
         })
         .collect();
     let mut text = format!(
-        "# Work report · {date}\n\nTimezone: {}. Actual work through {}.\n\n## Time recorded\n",
+        "# {}\n\nTimezone: {}. Actual work through {}.\n\n## Time recorded\n",
+        title_with_project(&format!("Work report · {date}"), project),
         state.meta.calendar.timezone,
         Utc.timestamp_millis_opt(cutoff)
             .single()
@@ -186,7 +249,11 @@ pub fn report(state: &Workspace, date: &str, at: i64) -> AppResult<Report> {
         })
         .unwrap_or_else(|| "—".into())
     };
-    for task in state.tasks.iter().filter(|t| t.deleted_at.is_none()) {
+    for task in state
+        .tasks
+        .iter()
+        .filter(|t| t.deleted_at.is_none() && includes_project(project, Some(&t.project_id)))
+    {
         let f = preview.forecasts.iter().find(|f| f.task_id == task.id);
         text.push_str(&format!(
             "| {} | {} min | {} | {} | {} | {} min |\n",
@@ -199,15 +266,32 @@ pub fn report(state: &Workspace, date: &str, at: i64) -> AppResult<Report> {
             f.map(|f| f.shift_seconds / 60).unwrap_or(0)
         ));
     }
+    let project_segments = project.map(|project| {
+        state
+            .segments
+            .iter()
+            .filter(|s| includes_project(Some(project), s.activity.project_id.as_deref()))
+            .map(|s| s.id.as_str())
+            .collect::<HashSet<_>>()
+    });
     let unresolved = state
         .allocations
         .iter()
-        .filter(|a| a.state != "submitted" && a.state != "user_reconciled")
+        .filter(|a| {
+            a.state != "submitted"
+                && a.state != "user_reconciled"
+                && project_segments.as_ref().is_none_or(|segments| {
+                    a.segment_ids
+                        .iter()
+                        .any(|id| segments.contains(id.as_str()))
+                })
+        })
         .count();
-    text.push_str(&format!("\n## Review\n- {} time-log allocations are pending or need review.\n- Timer gap review: {}.\n- Unrecorded gaps have not been classified as work.\n\n## Next steps\nEdit this section before sharing.\n",unresolved,if state.meta.recovery_required{"required"}else{"none"}));
+    text.push_str(&format!("\n## Review\n- {} time-log allocations are pending or need review.\n- Timer gap review: {}.\n- Unrecorded gaps have not been classified as work.\n\n## Next steps\nEdit this section before sharing.\n",unresolved,if timer_gap(state, project){"required"}else{"none"}));
     Ok(Report {
         id: id(),
         date: date.into(),
+        project_id: project.map(|project| project.id.clone()),
         timezone: state.meta.calendar.timezone.clone(),
         cutoff,
         text,

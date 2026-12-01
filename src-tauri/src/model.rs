@@ -244,6 +244,8 @@ pub struct Audit {
 pub struct Report {
     pub id: String,
     pub date: String,
+    #[serde(default)]
+    pub project_id: Option<String>,
     pub timezone: String,
     pub cutoff: i64,
     pub text: String,
@@ -620,6 +622,9 @@ pub enum Request {
     ExportReport {
         date: String,
         file: ReportFile,
+        #[serde(default)]
+        #[ts(optional)]
+        project_id: Option<String>,
     },
     ExportPreview {
         date: String,
@@ -647,6 +652,9 @@ pub enum Request {
     },
     Report {
         date: String,
+        #[serde(default)]
+        #[ts(optional)]
+        project_id: Option<String>,
     },
     LocalInstant {
         value: String,
