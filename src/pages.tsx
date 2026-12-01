@@ -41,7 +41,8 @@ export function ReportsPage({
   const report = useQuery({
     queryKey: ["report", date, scope, snapshot.state.meta.version],
     queryFn: async () =>
-      (await call({ kind: "report", date, project_id: scope })).report,
+      (await call({ kind: "report", date, project_id: scope ?? undefined }))
+        .report,
   });
   const [editor, setEditor] = useState<{
     date: string;
@@ -68,7 +69,7 @@ export function ReportsPage({
       const { artifact, report_download: download } = await call({
         kind: "export_report",
         date: source.date,
-        project_id: source.project_id,
+        project_id: source.project_id ?? undefined,
         file,
       });
       if (artifact) {
