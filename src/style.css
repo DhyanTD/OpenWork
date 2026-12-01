@@ -2318,8 +2318,13 @@ kbd {
 .compact .plan-block.condensed-interval .resize-handle {
   width: 20px;
 }
-.plan-block.with-timer-toggle {
+.plan-block.with-timer-toggle,
+.plan-block.with-move-remaining,
+.break-chip.with-move-remaining {
   padding-inline-end: 34px;
+}
+.plan-block.with-timer-toggle.with-move-remaining {
+  padding-inline-end: 62px;
 }
 .planned-timer-toggle {
   position: absolute;
@@ -2333,8 +2338,12 @@ kbd {
   border: 1px solid var(--line);
   cursor: pointer;
 }
-.plan-block.condensed-interval.with-timer-toggle {
+.plan-block.condensed-interval.with-timer-toggle,
+.condensed-interval.with-move-remaining {
   padding-inline-end: 56px;
+}
+.plan-block.condensed-interval.with-timer-toggle.with-move-remaining {
+  padding-inline-end: 79px;
 }
 .condensed-interval .planned-timer-toggle {
   top: 0;
@@ -2342,6 +2351,12 @@ kbd {
   width: 21px;
   height: 18px;
   min-height: 0;
+}
+.with-timer-toggle .move-remaining {
+  right: 32px;
+}
+.condensed-interval.with-timer-toggle .move-remaining {
+  right: 56px;
 }
 .plan-block.interval-callout,
 .actual-block.interval-callout,
@@ -2401,8 +2416,12 @@ kbd {
   padding-inline: 1px;
   min-height: 18px;
 }
-.with-timer-toggle.interval-callout .interval-details {
+.with-timer-toggle.interval-callout .interval-details,
+.with-move-remaining.interval-callout .interval-details {
   max-width: calc(100% - 68px);
+}
+.with-timer-toggle.with-move-remaining.interval-callout .interval-details {
+  max-width: calc(100% - 91px);
 }
 .interval-callout.selected .interval-details,
 .interval-callout:focus-visible .interval-details {

@@ -35,6 +35,7 @@ import {
   intervalGeometry,
 } from "./timeline-layout";
 import { BreakEditor, BreakChip } from "./Breaks";
+import { MoveRemainingButton, MoveRemainingForm } from "./MoveRemaining";
 import { resizeEnd } from "./timeline-gestures";
 import { ActualBlock, type CorrectTime } from "./ActualBlock";
 import { timerDisplay } from "./timer-display";
@@ -85,6 +86,11 @@ export default function Timeline({
   const [editor, setEditor] = useState<Block | null>(null);
   const [liveSchedule, setLiveSchedule] = useState<Task | null>(null);
   const [breakEditor, setBreakEditor] = useState<PlannedBreak | null>(null);
+  const [remainingSource, setRemainingSource] = useState<{
+    id: string;
+    title: string;
+    end: number;
+  } | null>(null);
   const [ghost, setGhost] = useState<{
     id: string;
     delta: number;
@@ -114,6 +120,11 @@ export default function Timeline({
   const blocks = plannedBlocks.filter((b) => b.start < to && b.end > from);
   const now = Math.max(snapshot.now, Date.now());
   const active = snapshot.active;
+  const canMoveRemaining = (entry: { start: number; end: number }) =>
+    !proposal &&
+    !state.meta.recovery_required &&
+    entry.start < now &&
+    now < entry.end;
   const runningTaskId =
     active?.interruption_id === null && active.activity.category === "focus"
       ? active.activity.task_id
@@ -384,6 +395,15 @@ export default function Timeline({
                     scale={scale}
                     compact={compact}
                     edit={() => setBreakEditor(entry)}
+                    moveRemaining={
+                      canMoveRemaining(entry) &&
+                      !(
+                        active?.activity.category === "break" &&
+                        active.activity.notes === `Planned break ${entry.id}`
+                      )
+                        ? () => setRemainingSource(entry)
+                        : undefined
+                    }
                     propose={propose}
                     notify={notify}
                   />
@@ -426,6 +446,17 @@ export default function Timeline({
                 block.start + (ghost?.mode === "resize" ? 0 : delta);
               const end = block.end + delta;
               const geometry = position(start, end);
+              const moveRemaining =
+                item &&
+                canMoveRemaining(block) &&
+                !block.pinned &&
+                active?.activity.task_id !== item.id &&
+                (item.status === "open" || item.status === "in_progress") &&
+                item.settled_at === null &&
+                state.projects.some(
+                  (project) =>
+                    project.id === item.project_id && !project.archived,
+                );
               const timerAction =
                 item &&
                 timerBlocks.get(item.id)?.id === block.id &&
@@ -458,7 +489,7 @@ export default function Timeline({
                   role="button"
                   tabIndex={0}
                   aria-label={`${item?.title}, planned ${clock(block.start, state.meta.calendar.timezone)}${part ? `, ${part}` : ""}. Enter to edit; arrow keys move five minutes; Shift and arrow keys resize.${proposal ? " Schedule preview; apply or cancel." : ""}`}
-                  className={`plan-block ${geometry.height < 65 ? "short-block" : ""} ${geometry.height < 40 ? "condensed-interval" : ""} ${geometry.height < 18 ? "interval-callout" : ""} ${selectedTaskId === block.task_id ? "selected" : ""} ${block.pinned ? "pinned" : ""} ${ghost?.id === block.id || actualDraft?.id === block.id ? "dragging" : ""} ${proposal ? "proposal-block" : ""} ${timerAction ? "with-timer-toggle" : ""}`}
+                  className={`plan-block ${geometry.height < 65 ? "short-block" : ""} ${geometry.height < 40 ? "condensed-interval" : ""} ${geometry.height < 18 ? "interval-callout" : ""} ${selectedTaskId === block.task_id ? "selected" : ""} ${block.pinned ? "pinned" : ""} ${ghost?.id === block.id || actualDraft?.id === block.id ? "dragging" : ""} ${proposal ? "proposal-block" : ""} ${timerAction ? "with-timer-toggle" : ""} ${moveRemaining ? "with-move-remaining" : ""}`}
                   title={`${proposal ? "Preview" : "Planned"}: ${item?.title ?? "Task"}${part ? ` · ${part} · same task` : ""} · ${clock(start, state.meta.calendar.timezone)}–${clock(end, state.meta.calendar.timezone)}`}
                   style={{
                     ...geometry,
@@ -529,6 +560,14 @@ export default function Timeline({
                       {end > start && end - start < 60_000 && " · <1m"}
                     </span>
                   </div>
+                  {moveRemaining && (
+                    <MoveRemainingButton
+                      title={item.title}
+                      open={() =>
+                        setRemainingSource({ ...block, title: item.title })
+                      }
+                    />
+                  )}
                   {timerAction && (
                     <button
                       type="button"
@@ -702,6 +741,17 @@ export default function Timeline({
           submit={async (block, split, reviseEstimate) => {
             await preview(block, split, reviseEstimate);
             setEditor(null);
+          }}
+        />
+      )}
+      {remainingSource && (
+        <MoveRemainingForm
+          source={remainingSource}
+          timezone={state.meta.calendar.timezone}
+          close={() => setRemainingSource(null)}
+          propose={(preview) => {
+            setRemainingSource(null);
+            propose(preview);
           }}
         />
       )}
@@ -952,6 +1002,12 @@ export function ScheduleReview({
       )
     : [];
   const zone = snapshot.state.meta.calendar.timezone;
+  const remainderId =
+    preview.edit?.kind === "move_remaining" ? preview.edit.remainder_id : null;
+  const movedRemainder = remainderId
+    ? (preview.blocks.find((block) => block.id === remainderId) ??
+      preview.breaks.find((entry) => entry.id === `break-${remainderId}`))
+    : undefined;
   const started =
     editedTask !== null &&
     editedTask.original.start <= Math.max(snapshot.now, Date.now());
@@ -1112,6 +1168,12 @@ export function ScheduleReview({
             {taskSchedule.planned_start === null
               ? "Move to Unscheduled"
               : `Scheduled start ${shortTime(taskSchedule.planned_start)}`}
+          </p>
+        )}
+        {movedRemainder && (
+          <p>
+            {duration((movedRemainder.end - movedRemainder.start) / 1000)} moved
+            to {shortTime(movedRemainder.start)}–{shortTime(movedRemainder.end)}
           </p>
         )}
         {conflicts.length > 0 && (

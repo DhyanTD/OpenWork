@@ -6089,6 +6089,160 @@ test("planned task controls switch between tickets without filling the gaps", as
   await execute({ kind: "stop" });
 });
 
+test("a started lunch can move its remainder while another ticket runs", async ({
+  page,
+}) => {
+  let offset = 12 - new Date().getUTCHours();
+  if (offset > 12) offset -= 24;
+  const zone =
+    offset === 0
+      ? "UTC"
+      : `Etc/GMT${offset > 0 ? "-" : "+"}${Math.abs(offset)}`;
+  const date = localDate(Date.now(), zone);
+  const request = async (body: Request): Promise<Reply> => {
+    const reply: Reply = await (
+      await page.request.post("/__openwork", { data: body })
+    ).json();
+    expect(reply.error).toBeNull();
+    return reply;
+  };
+  const get = async () => (await request({ kind: "snapshot", date })).snapshot!;
+  const execute = async (
+    action: Extract<Request, { kind: "execute" }>["action"],
+  ) =>
+    request({
+      kind: "execute",
+      operation: randomUUID(),
+      expected: (await get()).state.meta.version,
+      action,
+    });
+  await execute({
+    kind: "save_calendar",
+    calendar: {
+      ...(await get()).state.meta.calendar,
+      timezone: zone,
+      accepted: true,
+      workdays: [1, 2, 3, 4, 5, 6, 7],
+      start_minute: 0,
+      end_minute: 1440,
+      holidays: [],
+    },
+  });
+  await execute({
+    kind: "create_project",
+    name: "Lunch remainder fixture",
+    color: "#527ec0",
+  });
+  const project = (await get()).state.projects.find(
+    (item) => item.name === "Lunch remainder fixture",
+  )!;
+  const taskTitle = "Work during lunch";
+  await execute({
+    kind: "create_task",
+    project_id: project.id,
+    title: taskTitle,
+    estimate_seconds: 1800,
+    deadline: null,
+    priority: "normal",
+  });
+  const task = (await get()).state.tasks.find(
+    (item) => item.title === taskTitle,
+  )!;
+  const lunchStart = Date.now() + 2500;
+  const lunch = {
+    id: `break-${randomUUID()}`,
+    title: "Interrupted Lunch",
+    break_type: "lunch",
+    preferred_start: lunchStart,
+    start: lunchStart,
+    end: lunchStart + 3_600_000,
+    mode: "at_time",
+    archived: false,
+  };
+  await execute({
+    kind: "apply_timeline",
+    edit: { kind: "break", entry: lunch },
+    anchor: Date.now(),
+    extend_deadlines: [],
+    reason: "Reserve a private lunch fixture",
+  });
+  await expect.poll(() => Date.now()).toBeGreaterThan(lunchStart);
+  await execute({
+    kind: "start",
+    activity: {
+      task_id: task.id,
+      project_id: project.id,
+      title: task.title,
+      category: "focus",
+      notes: "",
+    },
+  });
+  const before = await get();
+  const running = before.active!;
+  const destination = Math.ceil((lunch.end + 600_000) / 60_000) * 60_000;
+  await page.goto("/");
+  const plan = page.locator(".time-lane.planned");
+  const visibleLunch = plan
+    .locator(".break-chip")
+    .filter({ hasText: lunch.title });
+  const move = plan.getByRole("button", {
+    name: `Move remaining time for ${lunch.title}`,
+  });
+  const reviewMove = async () => {
+    await move.click();
+    const dialog = page.getByRole("dialog");
+    await taskDateTime(dialog, "Start").fill(localInput(destination, zone));
+    await dialog.getByRole("button", { name: "Preview move" }).click();
+    const summary = dialog.getByText(/moved to/);
+    await expect(summary).toBeVisible();
+    return summary.innerText();
+  };
+  await reviewMove();
+  await page.getByRole("button", { name: "Cancel", exact: true }).click();
+  expect((await get()).state.breaks).toEqual(before.state.breaks);
+  await expect(visibleLunch).toHaveCount(1);
+  const summary = await reviewMove();
+  await applyReviewedSchedule(page);
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(visibleLunch).toHaveCount(2);
+  await expect(page.locator(".time-lane.actual .recording")).toContainText(
+    taskTitle,
+  );
+  const after = await get();
+  const pieces = after.state.breaks.filter(
+    (entry) => entry.title === lunch.title,
+  );
+  expect(pieces).toContainEqual({ ...lunch, end: running.start });
+  const remainder = pieces.find((entry) => entry.id !== lunch.id)!;
+  expect(remainder.start).toBeGreaterThanOrEqual(destination);
+  expect(remainder).toEqual({
+    ...lunch,
+    id: expect.stringMatching(/^break-/),
+    start: remainder.start,
+    preferred_start: remainder.start,
+    end: remainder.start + lunch.end - running.start,
+  });
+  expect(summary).toContain(clock(remainder.start, zone));
+  expect(summary).toContain(clock(remainder.end, zone));
+  const occupied = [
+    ...before.state.meta.plan,
+    ...before.state.breaks.filter(
+      (entry) => !entry.archived && entry.id !== lunch.id,
+    ),
+    ...before.state.events.filter((entry) => !entry.archived),
+  ];
+  expect(
+    occupied.some(
+      (entry) => entry.start < remainder.end && remainder.start < entry.end,
+    ),
+  ).toBe(false);
+  expect(after.state.meta.plan).toEqual(before.state.meta.plan);
+  expect(after.state.segments).toEqual(before.state.segments);
+  await page.reload();
+  await expect(visibleLunch).toHaveCount(2);
+  await execute({ kind: "stop" });
+});
+
 test("right-click opens the same task actions on cards and rows", async ({
   page,
 }, testInfo) => {

@@ -32,6 +32,8 @@ Use the task's Start/Stop button to control its timer. Starting again adds a ses
 
 On today's Planned cards, select **Pause** to end the live session in Actual. When the timer is free, select **Resume** on any ticket you've worked on or **Start** on a new one. You can return to a paused ticket later, within its existing timer limit. Each switch begins a new session. Paused time stays untracked, and the pause survives reopening the app.
 
+If you switch away during a planned task or break, use its calendar-clock button (**Move remaining time**). Choose a date and time, preview the first free slot, then select **Apply**. The elapsed portion stays in place, and Actual keeps the sessions you recorded.
+
 Start a task. When something interrupts it, choose **Interrupt**, describe the work, give a reason and an initial estimate. Private requester details stay out of the default manager report. Nested interruptions preserve the resume chain.
 
 Choose **Resume previous**, **Record recovery** or stop when finished. Recovery is optional actual time, not an automatic penalty. Use **More actions → Log past work** for missed records and **Activity** to correct closed records. Corrections require a reason and retain the earlier record. Overlaps must be explicitly resolved.

@@ -5,6 +5,7 @@ import { call, clock, duration, instant, localInput } from "./api";
 import { Dialog, Form } from "./components";
 import { intervalGeometry, type IntervalPosition } from "./timeline-layout";
 import { resizeEnd } from "./timeline-gestures";
+import { MoveRemainingButton } from "./MoveRemaining";
 
 export const breakPresets = [
   { type: "coffee", title: "Coffee", minutes: 20, time: "11:30" },
@@ -211,6 +212,7 @@ export function BreakChip({
   scale,
   compact,
   edit,
+  moveRemaining,
   propose,
   notify,
 }: {
@@ -219,6 +221,7 @@ export function BreakChip({
   scale: number;
   compact: boolean;
   edit: () => void;
+  moveRemaining?: () => void;
   propose: (preview: Preview) => void;
   notify: (message: string) => void;
 }) {
@@ -281,7 +284,7 @@ export function BreakChip({
       tabIndex={0}
       aria-label={`${entry.title} break, planned ${clock(entry.start, snapshot.state.meta.calendar.timezone)}, ${duration((entry.end - entry.start) / 1000)}. Enter to edit; arrow keys move five minutes; Shift and arrow keys resize.`}
       title={`${entry.title} · ${clock(shownStart, snapshot.state.meta.calendar.timezone)}–${clock(shownEnd, snapshot.state.meta.calendar.timezone)} · ${duration((shownEnd - shownStart) / 1000)}${entry.start !== entry.preferred_start ? " · moved after work" : ""}`}
-      className={`break-chip ${entry.break_type} ${geometry.height < 40 ? "condensed-interval" : ""} ${geometry.height < 18 ? "interval-callout" : ""} ${ghost ? "dragging" : ""}`}
+      className={`break-chip ${entry.break_type} ${geometry.height < 40 ? "condensed-interval" : ""} ${geometry.height < 18 ? "interval-callout" : ""} ${ghost ? "dragging" : ""} ${moveRemaining ? "with-move-remaining" : ""}`}
       style={{
         ...geometry,
         left: `calc(${(column / columns) * 100}% + 2px)`,
@@ -339,6 +342,9 @@ export function BreakChip({
             ` · ${clock(shownStart, snapshot.state.meta.calendar.timezone)}–${clock(shownEnd, snapshot.state.meta.calendar.timezone)}`}
         </small>
       </div>
+      {moveRemaining && (
+        <MoveRemainingButton title={entry.title} open={moveRemaining} />
+      )}
       <button
         className="resize-handle"
         aria-label={`Resize ${entry.title} break`}

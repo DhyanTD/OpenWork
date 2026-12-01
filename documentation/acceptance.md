@@ -474,3 +474,9 @@ Task resize review shows editable Planned start and end dates and times. Updatin
 The day board now uses the same work-date rule as the sidebar when listing unbooked tasks. Earlier unfinished entries remain available under Unsettled. A task released to backlog on its current work date can still be dragged back onto either day, and recorded history remains separate from current bookings.
 
 Before the fix, the browser regression found the previous day's unbooked task on the newer board. It now verifies that the task appears under Unsettled, returns when reviewing its own date and keeps the saved plan intact. `pnpm verify`, the Tauri release build, and six Chromium workflows passed. The browser checks included timer switching, both board drag directions, and task menus against private fixture data.
+
+## Move remaining time from Planned
+
+The calendar-clock button on a partially elapsed task or break previews its remaining time in the first slot that fits on or after the selected start. For recorded work, the last closed session supplies the split point. For an untracked lunch interrupted by another timer, the switch supplies it.
+
+Core coverage checks the 28-minute lunch remainder, a paused task, occupied slots, stale previews, persistence, and undo. The Chromium workflow checks choosing a time, cancelling, applying, and reopening a split lunch while the intervening ticket keeps recording. These checks use a private fixture workspace.
