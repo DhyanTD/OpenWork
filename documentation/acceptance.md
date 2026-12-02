@@ -498,3 +498,9 @@ The built desktop app was also exercised on a private X11 display. Excel Save As
 ## Project reports
 
 The Project filter scopes the daily preview, Excel workbook, Markdown and saved reports. Recorded activity follows its saved project assignment. The browser workflow switches projects, downloads an Excel workbook, reopens a project snapshot and verifies its Markdown export. Workbook readback verified two project totals, the combined total including unassigned work and the task outlook rows.
+
+## Clock time picker
+
+A shared picker now serves task start and due time, schedule reviews, break and fixed-event times, actual work and working hours. Browser coverage exercises mouse scrolling, every minute, keyboard selection, cancellation, locked fields and the 24:00 working-day endpoint. All 29 scenarios passed across isolated Chromium batches, and `pnpm verify` passed.
+
+The release desktop app was exercised on a private X11 display. WebKit opened both lists at the current selection, scrolled minutes with the mouse wheel and applied an exact start with the keyboard. The linked due time updated in the form.
