@@ -504,3 +504,7 @@ The Project filter scopes the daily preview, Excel workbook, Markdown and saved 
 A shared picker now serves task start and due time, schedule reviews, break and fixed-event times, actual work and working hours. Browser coverage exercises mouse scrolling, every minute, keyboard selection, cancellation, locked fields and the 24:00 working-day endpoint. All 29 scenarios passed across isolated Chromium batches, and `pnpm verify` passed.
 
 The release desktop app was exercised on a private X11 display. WebKit opened both lists at the current selection, scrolled minutes with the mouse wheel and applied an exact start with the keyboard. The linked due time updated in the form.
+
+## Task descriptions
+
+The task form provides an optional multiline description and the inspector displays the saved text. Chromium coverage creates, reloads, edits and clears a description, and checks that the collapsed form still fits at 1000 × 700. A separate core regression reopens a database with a task row that predates the description field.
