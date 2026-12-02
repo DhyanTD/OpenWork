@@ -41,6 +41,7 @@ fn create(store: &mut Store, at: i64, start: i64, due: i64) -> Task {
     apply(
         store,
         Action::CreateTask {
+            description: None,
             auto_start: Some(true),
             project_id,
             title: "Scheduled timer".into(),
@@ -67,6 +68,7 @@ fn edit(store: &mut Store, task: &Task, enabled: bool, at: i64) {
     apply(
         store,
         Action::EditTask {
+            description: None,
             auto_start: Some(enabled),
             id: task.id.clone(),
             title: task.title.clone(),
@@ -162,6 +164,7 @@ fn manual_start_consumes_pending_and_disabling_or_inactive_tasks_cannot_start() 
             &id(),
             store.state.meta.version,
             Action::CreateTask {
+                description: None,
                 auto_start: Some(true),
                 project_id: before.projects[0].id.clone(),
                 title: "Unscheduled auto-start".into(),

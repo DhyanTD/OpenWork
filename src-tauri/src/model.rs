@@ -32,6 +32,8 @@ pub struct Task {
     pub id: String,
     pub project_id: String,
     pub title: String,
+    #[serde(default)]
+    pub description: String,
     pub original_seconds: i64,
     pub estimate_seconds: i64,
     pub estimate_at: i64,
@@ -439,6 +441,9 @@ pub enum Action {
         auto_start: Option<bool>,
         project_id: String,
         title: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        description: Option<String>,
         estimate_seconds: i64,
         deadline: Option<i64>,
         priority: String,
@@ -455,6 +460,9 @@ pub enum Action {
         auto_start: Option<bool>,
         id: String,
         title: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        description: Option<String>,
         estimate_seconds: i64,
         low_seconds: Option<i64>,
         high_seconds: Option<i64>,

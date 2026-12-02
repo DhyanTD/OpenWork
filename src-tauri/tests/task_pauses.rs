@@ -40,6 +40,7 @@ fn setup() -> (tempfile::TempDir, Store, Task) {
     execute(
         &mut store,
         Action::CreateTask {
+            description: None,
             auto_start: Some(true),
             project_id,
             title: "Review project".into(),

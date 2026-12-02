@@ -197,6 +197,7 @@ fn setup() -> (tempfile::TempDir, Store, String) {
     apply(
         &mut s,
         Action::CreateTask {
+            description: None,
             auto_start: None,
             timer_mode: None,
             project_id: project,
@@ -211,6 +212,23 @@ fn setup() -> (tempfile::TempDir, Store, String) {
     let task = s.state.tasks[0].id.clone();
     (dir, s, task)
 }
+
+#[test]
+fn existing_task_rows_can_omit_the_description() {
+    let (directory, store, task_id) = setup();
+    store
+        .conn
+        .execute(
+            "UPDATE entities SET data = json_remove(data, '$.description') WHERE id = ?1",
+            [&task_id],
+        )
+        .unwrap();
+    drop(store);
+    let reopened = Store::open(directory.path()).unwrap();
+    assert_eq!(reopened.state.tasks[0].id, task_id);
+    assert!(reopened.state.tasks[0].description.is_empty());
+}
+
 fn activity(task: &str) -> Activity {
     Activity {
         task_id: Some(task.into()),
@@ -345,6 +363,7 @@ fn rejected_write_leaves_state_and_audit_unchanged() {
             &id(),
             s.state.meta.version,
             Action::CreateTask {
+                description: None,
                 auto_start: None,
                 timer_mode: None,
                 project_id: "missing".into(),
@@ -584,6 +603,7 @@ fn backdated_work_before_estimate_checkpoint_is_not_credited_twice() {
     apply(
         &mut s,
         Action::EditTask {
+            description: None,
             auto_start: None,
             timer_mode: None,
             id: t.clone(),
@@ -794,6 +814,7 @@ fn fixed_meeting_and_commitment_revisions_preserve_baseline() {
     apply(
         &mut s,
         Action::EditTask {
+            description: None,
             auto_start: None,
             timer_mode: None,
             id: t,
@@ -941,6 +962,7 @@ fn explicit_future_start_is_separate_from_due_date_and_persists_on_the_selected_
     apply(
         &mut store,
         Action::CreateTask {
+            description: None,
             auto_start: None,
             timer_mode: None,
             project_id,
@@ -1031,6 +1053,7 @@ fn scheduled_remaining_work_skips_breaks_fixed_events_and_other_manual_reservati
     apply(
         &mut store,
         Action::CreateTask {
+            description: None,
             auto_start: None,
             timer_mode: None,
             project_id,

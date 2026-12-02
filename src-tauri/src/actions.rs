@@ -9,6 +9,20 @@ pub fn active(state: &Workspace) -> Option<&Segment> {
         .find(|s| s.end.is_none() && !s.superseded)
         .map(AsRef::as_ref)
 }
+
+fn task_description(mut description: String) -> AppResult<String> {
+    if description.encode_utf16().count() > 10_000 {
+        return Err(AppError::new(
+            "validation",
+            "Task description must be 10,000 characters or fewer",
+        ));
+    }
+    if description.trim().is_empty() {
+        description.clear();
+    }
+    Ok(description)
+}
+
 pub fn validate_activity(state: &Workspace, a: &mut Activity) -> AppResult<()> {
     text(&a.title, "Activity title")?;
     if !["focus", "support", "hotfix", "meeting", "recovery", "break"]
@@ -477,6 +491,7 @@ pub fn apply(state: &mut Workspace, action: Action, at: i64) -> AppResult<Option
                 id: id(),
                 project_id,
                 title,
+                description: String::new(),
                 original_seconds: estimate_seconds,
                 estimate_seconds,
                 estimate_at: at,
@@ -566,6 +581,7 @@ pub fn apply(state: &mut Workspace, action: Action, at: i64) -> AppResult<Option
             auto_start,
             project_id,
             title,
+            description,
             estimate_seconds,
             deadline,
             priority,
@@ -573,6 +589,7 @@ pub fn apply(state: &mut Workspace, action: Action, at: i64) -> AppResult<Option
             planned_start,
         } => {
             text(&title, "Task title")?;
+            let description = task_description(description.unwrap_or_default())?;
             let timer_mode = timer_mode.unwrap_or_default();
             validate_timer_mode(&timer_mode, deadline, at, "open")?;
             validate_priority(&priority)?;
@@ -596,6 +613,7 @@ pub fn apply(state: &mut Workspace, action: Action, at: i64) -> AppResult<Option
                 id: id(),
                 project_id,
                 title,
+                description,
                 original_seconds: estimate_seconds,
                 estimate_seconds,
                 estimate_at: at,
@@ -625,6 +643,7 @@ pub fn apply(state: &mut Workspace, action: Action, at: i64) -> AppResult<Option
             auto_start,
             id,
             title,
+            description,
             estimate_seconds,
             low_seconds,
             high_seconds,
@@ -636,6 +655,7 @@ pub fn apply(state: &mut Workspace, action: Action, at: i64) -> AppResult<Option
             schedule,
         } => {
             text(&title, "Task title")?;
+            let description = description.map(task_description).transpose()?;
             text(&reason, "Change reason")?;
             if estimate_seconds < 0
                 || low_seconds.is_some_and(|s| s < 0 || s > estimate_seconds)
@@ -659,6 +679,9 @@ pub fn apply(state: &mut Workspace, action: Action, at: i64) -> AppResult<Option
             let old = serde_json::to_string(current)?;
             let task = state.tasks.iter_mut().find(|t| t.id == id).unwrap();
             task.title = title;
+            if let Some(description) = description {
+                task.description = description;
+            }
             task.status = status;
             task.settled_at = if task.status == "done" {
                 Some(task.settled_at.unwrap_or(at))
@@ -1493,6 +1516,7 @@ fn demo(state: &mut Workspace, at: i64) -> AppResult<()> {
             id: id(),
             project_id: project.id.clone(),
             title: title.into(),
+            description: String::new(),
             original_seconds: minutes * 60,
             estimate_seconds: minutes * 60,
             estimate_at: day - Duration::days(1).num_milliseconds(),

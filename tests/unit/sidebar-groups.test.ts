@@ -7,6 +7,7 @@ function task(id: string, status = "open"): Task {
     id,
     project_id: "project",
     title: id,
+    description: "",
     original_seconds: 1800,
     estimate_seconds: 1800,
     estimate_at: 0,

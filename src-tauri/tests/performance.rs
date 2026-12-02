@@ -21,6 +21,7 @@ fn volume_budget() {
     });
     for i in 0..10_000 {
         store.state.tasks.push(Task {
+            description: String::new(),
             id: format!("task-{i}"),
             project_id: project.clone(),
             title: format!("Synthetic task {i}"),

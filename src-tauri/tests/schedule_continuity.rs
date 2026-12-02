@@ -39,6 +39,7 @@ fn setup() -> (tempfile::TempDir, Store, Task) {
     apply(
         &mut store,
         Action::CreateTask {
+            description: None,
             project_id,
             title: "Continuous task".into(),
             estimate_seconds: 3600,
@@ -72,6 +73,7 @@ fn resizing_a_new_ticket_keeps_untracked_earlier_reservations_out_of_new_tails()
     apply(
         &mut store,
         Action::CreateTask {
+            description: None,
             project_id: project_id.clone(),
             title: "New ticket".into(),
             estimate_seconds: 3600,
@@ -87,6 +89,7 @@ fn resizing_a_new_ticket_keeps_untracked_earlier_reservations_out_of_new_tails()
     apply(
         &mut store,
         Action::CreateTask {
+            description: None,
             project_id,
             title: "Tomorrow's accepted work".into(),
             estimate_seconds: 1800,
@@ -540,6 +543,7 @@ fn reserve_task(store: &mut Store, project_id: &str, title: &str, start: i64) ->
     apply(
         store,
         Action::CreateTask {
+            description: None,
             project_id: project_id.into(),
             title: title.into(),
             estimate_seconds: 3600,
@@ -795,6 +799,7 @@ fn timeline_reports_only_forecast_changes_caused_by_the_edit() {
         pinned: false,
     });
     store.state.tasks.push(Task {
+        description: String::new(),
         id: id(),
         title: "Unscheduled work".into(),
         estimate_seconds: 86_400,

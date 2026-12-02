@@ -22,6 +22,7 @@ fn setup() -> (tempfile::TempDir, Store, Activity) {
     apply(
         &mut store,
         Action::CreateTask {
+            description: None,
             project_id: project_id.clone(),
             title: "Measured task".into(),
             estimate_seconds: 3600,

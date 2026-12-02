@@ -32,6 +32,7 @@ fn setup(mode: TimerMode, deadline: Option<i64>, at: i64) -> (tempfile::TempDir,
     apply(
         &mut store,
         Action::CreateTask {
+            description: None,
             auto_start: None,
             project_id: project.clone(),
             title: "Bounded work".into(),
@@ -58,6 +59,7 @@ fn edit(store: &mut Store, due: Option<i64>, mode: Option<TimerMode>, at: i64) {
     apply(
         store,
         Action::EditTask {
+            description: None,
             auto_start: None,
             id: task.id,
             title: task.title,
@@ -340,6 +342,7 @@ fn auto_stop_tasks_reject_missing_or_past_due_times() {
                 &id(),
                 store.state.meta.version,
                 Action::EditTask {
+                    description: None,
                     auto_start: None,
                     id: task.id,
                     title: task.title,

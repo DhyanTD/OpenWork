@@ -36,6 +36,7 @@ fn setup() -> (tempfile::TempDir, Store, Activity) {
     apply(
         &mut store,
         Action::CreateTask {
+            description: None,
             project_id: project_id.clone(),
             title: "Planned work".into(),
             estimate_seconds: 3600,
@@ -286,6 +287,7 @@ fn planned_limit_requires_a_reservation_and_failed_removal_rolls_back() {
     let before = store.state.clone();
     let task = store.state.tasks[0].clone();
     let remove = || Action::EditTask {
+        description: None,
         auto_start: Some(false),
         id: task.id.clone(),
         title: task.title.clone(),
@@ -345,6 +347,7 @@ fn schema_six_upgrade_preserves_choices_and_rolls_back_with_a_consistent_backup(
         apply(
             &mut store,
             Action::EditTask {
+                description: None,
                 auto_start: None,
                 id: task.id,
                 title: task.title,
@@ -475,6 +478,7 @@ fn background_worker_stops_at_planned_finish_without_renderer_requests() {
     apply(
         &mut store,
         Action::EditTask {
+            description: None,
             auto_start: None,
             id: task.id,
             title: task.title,

@@ -955,6 +955,7 @@ mod timer_tests {
         apply(
             &mut store,
             Action::CreateTask {
+                description: None,
                 auto_start: Some(true),
                 project_id,
                 title: "Start after idle".into(),
