@@ -200,7 +200,15 @@ pub fn reserve_today(state: &mut Workspace, at: i64) -> AppResult<bool> {
             t.planned_start
                 .filter(|start| {
                     planner::date_at(*start, zone) == today
-                        && planner::remaining(t, &state.segments, at) > 0
+                        // Older reviews could have dropped the elapsed reservation.
+                        && !state.segments.iter().any(|segment| {
+                            let end = segment.end.unwrap_or(at).min(at);
+                            !segment.superseded
+                                && segment.activity.task_id.as_ref() == Some(&t.id)
+                                && !["break", "recovery"].contains(&segment.activity.category.as_str())
+                                && end > segment.start.max(*start)
+                        })
+                        && planner::remaining_millis(t, &state.segments, at) > 0
                 })
                 .map(|start| (start, t.order, t.id.clone()))
         })

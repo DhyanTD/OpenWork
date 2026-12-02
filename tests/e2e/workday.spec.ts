@@ -4229,7 +4229,10 @@ test("extending a lone lunch break never schedules unrelated unfinished tasks", 
   await applyReviewedSchedule(page);
   await expect(lunch).toHaveCount(0);
   const after = await get();
-  expect(after.state.meta.plan).toEqual([]);
+  expect(after.state.meta.plan).toEqual(before.state.meta.plan);
+  expect(after.state.meta.plan.every((block) => block.end <= before.now)).toBe(
+    true,
+  );
   expect(after.state.tasks).toEqual(before.state.tasks);
   expect(after.state.segments).toEqual(before.state.segments);
   expect(after.state.reports).toEqual(before.state.reports);
@@ -4268,8 +4271,8 @@ test("extending a lone lunch break never schedules unrelated unfinished tasks", 
     (t) => t.title === "Explicitly reserved work",
   )!;
   expect(
-    adjusted.state.meta.plan.every((b) => b.task_id === reservedTask.id),
-  ).toBe(true);
+    adjusted.state.meta.plan.filter((b) => b.task_id !== reservedTask.id),
+  ).toEqual(before.state.meta.plan);
   expect(adjusted.state.tasks.filter((t) => t.id !== reservedTask.id)).toEqual(
     before.state.tasks,
   );
@@ -6506,6 +6509,144 @@ test("an interrupted lunch can move its remainder after the original end", async
   await page.reload();
   await expect(visibleLunch).toHaveCount(2);
   await expect(move).toHaveCount(0);
+});
+
+test("moving a planned ticket keeps an elapsed meeting out of upcoming work", async ({
+  page,
+}) => {
+  let offset = 12 - new Date().getUTCHours();
+  if (offset > 12) offset -= 24;
+  const zone =
+    offset === 0
+      ? "UTC"
+      : "Etc/GMT" + (offset > 0 ? "-" : "+") + Math.abs(offset);
+  const date = localDate(Date.now(), zone);
+  const request = async (body: Request): Promise<Reply> => {
+    const reply: Reply = await (
+      await page.request.post("/__openwork", { data: body })
+    ).json();
+    expect(reply.error).toBeNull();
+    return reply;
+  };
+  const get = async () => (await request({ kind: "snapshot", date })).snapshot!;
+  const execute = async (
+    action: Extract<Request, { kind: "execute" }>["action"],
+  ) =>
+    request({
+      kind: "execute",
+      operation: randomUUID(),
+      expected: (await get()).state.meta.version,
+      action,
+    });
+  await execute({ kind: "stop" });
+  await execute({
+    kind: "save_calendar",
+    calendar: {
+      ...(await get()).state.meta.calendar,
+      timezone: zone,
+      accepted: true,
+      workdays: [1, 2, 3, 4, 5, 6, 7],
+      start_minute: 0,
+      end_minute: 1440,
+      holidays: [],
+    },
+  });
+  await execute({
+    kind: "create_project",
+    name: "Elapsed meeting fixture",
+    color: "#527ec0",
+  });
+  const project = (await get()).state.projects.find(
+    (item) => item.name === "Elapsed meeting fixture",
+  )!;
+  const meetingTitle = "Morning meeting fixture";
+  const laterTitle = "Afternoon ticket fixture";
+  const create = (title: string, start: number, seconds: number) =>
+    execute({
+      kind: "create_task",
+      project_id: project.id,
+      title,
+      estimate_seconds: seconds,
+      deadline: null,
+      priority: "normal",
+      timer_mode: "planned",
+      planned_start: start,
+      auto_start: false,
+    });
+  await create(meetingTitle, Date.now() + 2_500, 7);
+  const setup = await get();
+  const meeting = setup.state.tasks.find(
+    (task) => task.title === meetingTitle,
+  )!;
+  const booking = setup.state.meta.plan.find(
+    (block) => block.task_id === meeting.id,
+  )!;
+  await expect.poll(() => Date.now()).toBeGreaterThan(booking.start + 100);
+  await execute({
+    kind: "start",
+    activity: {
+      task_id: meeting.id,
+      project_id: project.id,
+      title: meetingTitle,
+      category: "focus",
+      notes: "",
+    },
+  });
+  await expect
+    .poll(async () => (await get()).active, { timeout: 10_000 })
+    .toBeNull();
+  const stopped = (await get()).state.segments.filter(
+    (s) => s.activity.task_id === meeting.id,
+  );
+  expect(stopped).toHaveLength(1);
+  expect(stopped[0].start).toBeGreaterThan(booking.start);
+  expect(stopped[0].end).toBe(booking.end);
+  await create(laterTitle, Date.now() + 60 * 60_000, 1800);
+
+  await page.goto("/");
+  const plan = page.locator(".time-lane.planned");
+  const oldCard = plan.getByRole("button", {
+    name: /^Morning meeting fixture, planned/,
+  });
+  const laterCard = plan.getByRole("button", {
+    name: /^Afternoon ticket fixture, planned/,
+  });
+  const earlier = page.getByRole("button", { name: /^Earlier plan,/ });
+  await expect(earlier).toBeVisible();
+  await expect(oldCard).toHaveCount(0);
+  await expectLatestRecordedSession(page, meetingTitle);
+  const before = await get();
+  const later = before.state.tasks.find((task) => task.title === laterTitle)!;
+  const laterBooking = before.state.meta.plan.find(
+    (block) => block.task_id === later.id,
+  )!;
+
+  await laterCard.press("ArrowDown");
+  await expect(
+    page.getByRole("dialog").getByRole("heading", { name: "Review changes" }),
+  ).toBeVisible();
+  await expect(oldCard).toHaveCount(0);
+  await applyReviewedSchedule(page);
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(oldCard).toHaveCount(0);
+  await page.reload();
+  await expect(laterCard).toBeVisible();
+  await expect(oldCard).toHaveCount(0);
+  await earlier.click();
+  await expect(oldCard).toHaveCount(1);
+  await expectLatestRecordedSession(page, meetingTitle);
+
+  const after = await get();
+  expect(
+    after.state.meta.plan.filter((block) => block.task_id === meeting.id),
+  ).toEqual([booking]);
+  expect(after.state.tasks.find((task) => task.id === meeting.id)).toEqual(
+    meeting,
+  );
+  expect(after.state.segments).toEqual(before.state.segments);
+  expect(
+    after.state.meta.plan.find((block) => block.task_id === later.id)?.start,
+  ).toBe(laterBooking.start + 300_000);
 });
 
 test("right-click opens the same task actions on cards and rows", async ({

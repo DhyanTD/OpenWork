@@ -1,5 +1,5 @@
 use chrono::{TimeZone, Utc};
-use open_work::{actions, model::*, store::Store, task_planning, timeline};
+use open_work::{actions, model::*, planner, store::Store, task_planning, timeline};
 
 fn at(hour: u32, minute: u32) -> i64 {
     Utc.with_ymd_and_hms(2026, 11, 16, hour, minute, 0)
@@ -161,6 +161,58 @@ fn today_planning_runs_once_in_start_order_and_never_carries_yesterday_forward()
     assert!(!task_planning::reserve_today(&mut store.state, at(9, 0) + 86_400_000).unwrap());
     assert_eq!(store.state, before);
     assert!(store.state.segments.is_empty());
+}
+
+#[test]
+fn reshuffling_never_rebooks_an_elapsed_meeting_with_a_timer_start_delay() {
+    let (dir, mut store) = setup();
+    let meeting = create(&mut store, Some(at(11, 0)));
+    let later = create(&mut store, Some(at(14, 0)));
+    let previous = store.state.meta.plan[0].clone();
+    apply(&mut store, start(&meeting), at(11, 0) + 17);
+    apply(&mut store, Action::Stop, at(11, 30));
+    assert_eq!(
+        planner::remaining_millis(&meeting, &store.state.segments, at(13, 0)),
+        17
+    );
+    let segments = store.state.segments.clone();
+    let original = store.state.meta.plan[1].clone();
+    let block = Block {
+        start: at(13, 30),
+        end: at(14, 0),
+        ..original.clone()
+    };
+    let edit = TimelineEdit::TaskTime {
+        original,
+        block: block.clone(),
+        revise_estimate: false,
+        split: false,
+        extend_hours: None,
+    };
+    apply(
+        &mut store,
+        Action::ApplyTimeline {
+            edit,
+            anchor: at(13, 0),
+            extend_deadlines: vec![],
+            reason: "Move the afternoon reservation".into(),
+        },
+        at(13, 0),
+    );
+    assert!(!task_planning::reserve_today(&mut store.state, at(13, 1)).unwrap());
+    assert_eq!(store.state.meta.plan, vec![previous, block.clone()]);
+    assert_eq!(store.state.tasks[0], meeting);
+    assert_eq!(store.state.tasks[1].planned_start, Some(block.start));
+    assert_eq!(store.state.segments, segments);
+    drop(store);
+    let mut reopened = Store::open(dir.path()).unwrap();
+    assert!(!task_planning::reserve_today(&mut reopened.state, at(13, 2)).unwrap());
+
+    // Older builds could already have lost the original reservation.
+    reopened.state.meta.plan.retain(|b| b.task_id == later.id);
+    assert!(!task_planning::reserve_today(&mut reopened.state, at(13, 3)).unwrap());
+    assert_eq!(reopened.state.meta.plan, vec![block]);
+    assert_eq!(reopened.state.segments, segments);
 }
 
 #[test]

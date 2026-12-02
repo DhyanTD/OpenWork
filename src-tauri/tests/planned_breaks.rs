@@ -359,7 +359,7 @@ fn break_edits_do_not_reserve_backlog_or_carry_expired_work_forward() {
             },
             anchor,
         );
-        assert!(store.state.meta.plan.is_empty());
+        assert_eq!(store.state.meta.plan, before.meta.plan);
         assert_eq!(store.state.tasks, before.tasks);
         assert_eq!(store.state.segments, before.segments);
         assert_eq!(store.state.reports, before.reports);
@@ -370,7 +370,7 @@ fn break_edits_do_not_reserve_backlog_or_carry_expired_work_forward() {
         );
         drop(store);
         let reopened = Store::open(directory.path()).unwrap();
-        assert!(reopened.state.meta.plan.is_empty());
+        assert_eq!(reopened.state.meta.plan, before.meta.plan);
         assert_eq!(reopened.state.tasks, before.tasks);
     }
 }

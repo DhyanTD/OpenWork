@@ -330,6 +330,25 @@ fn label(action: &Action) -> (String, String) {
     };
     (kind, reason)
 }
+fn keep_elapsed_reservations(
+    state: &Workspace,
+    proposed: &mut Preview,
+    edited_id: Option<&str>,
+    at: i64,
+) {
+    // Reviews only calculate future capacity. The accepted plan also carries elapsed bookings.
+    let cutoff = proposed.anchor.min(at);
+    let mut blocks: Vec<_> = state
+        .meta
+        .plan
+        .iter()
+        .filter(|b| b.end <= cutoff && Some(b.id.as_str()) != edited_id)
+        .cloned()
+        .collect();
+    blocks.append(&mut proposed.blocks);
+    blocks.sort_by_key(|b| b.start);
+    proposed.blocks = blocks;
+}
 fn update_work_dates(state: &mut Workspace, proposed: &[Block], anchor: i64, at: i64) {
     let running = active(state).and_then(|s| s.activity.task_id.clone());
     for task in state.tasks.iter_mut().filter(|t| t.plannable()) {
@@ -345,7 +364,7 @@ fn update_work_dates(state: &mut Workspace, proposed: &[Block], anchor: i64, at:
                 && previous
                     .into_iter()
                     .filter(|b| b.end > anchor)
-                    .eq(next.iter().copied()))
+                    .eq(next.iter().copied().filter(|b| b.end > anchor)))
         {
             continue;
         }
@@ -1148,7 +1167,7 @@ pub fn apply(state: &mut Workspace, action: Action, at: i64) -> AppResult<Option
             extend_deadlines: selected_deadlines,
         } => {
             text(&reason, "Schedule reason")?;
-            let proposed = planner::preview(state, anchor, &blocks, &reason)?;
+            let mut proposed = planner::preview(state, anchor, &blocks, &reason)?;
             if !proposed.conflicts.is_empty() {
                 return Err(AppError::new(
                     "schedule_conflict",
@@ -1160,6 +1179,7 @@ pub fn apply(state: &mut Workspace, action: Action, at: i64) -> AppResult<Option
                 &proposed,
                 selected_deadlines.as_deref().unwrap_or(&[]),
             )?;
+            keep_elapsed_reservations(state, &mut proposed, None, at);
             update_work_dates(state, &proposed.blocks, anchor, at);
             state.meta.plan = proposed.blocks;
             state.breaks = proposed.breaks;
@@ -1178,7 +1198,7 @@ pub fn apply(state: &mut Workspace, action: Action, at: i64) -> AppResult<Option
         } => {
             text(&reason, "Schedule reason")?;
             timeline::validate_time(state, at, &edit)?;
-            let proposed = timeline::preview(state, anchor, &edit)?;
+            let mut proposed = timeline::preview(state, anchor, &edit)?;
             if let TimelineEdit::MoveRemaining { remainder_id, .. } = &edit {
                 let break_id = format!("break-{remainder_id}");
                 let slot = proposed
@@ -1212,6 +1232,15 @@ pub fn apply(state: &mut Workspace, action: Action, at: i64) -> AppResult<Option
                 }
             }
             extend_deadlines(state, &proposed, &selected_deadlines)?;
+            match &edit {
+                TimelineEdit::Break { .. } => {
+                    keep_elapsed_reservations(state, &mut proposed, None, at)
+                }
+                TimelineEdit::TaskTime { original, .. } => {
+                    keep_elapsed_reservations(state, &mut proposed, Some(&original.id), at)
+                }
+                TimelineEdit::TaskSchedule { .. } | TimelineEdit::MoveRemaining { .. } => {}
+            }
             update_work_dates(state, &proposed.blocks, anchor, at);
             state.meta.plan = proposed.blocks;
             state.breaks = proposed.breaks;

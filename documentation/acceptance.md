@@ -481,6 +481,12 @@ The calendar-clock button on a partially elapsed task or break previews its rema
 
 Core coverage checks the 28-minute lunch remainder, a paused task, occupied slots, stale previews, persistence, and undo. A completed break and an elapsed break without evidence of interruption have no remainder to move. `pnpm verify` passed. The Chromium workflow checks choosing a future time, cancelling, applying, and reopening a split lunch after the original slot and the intervening ticket have both ended. These checks use a private fixture workspace.
 
+## Keep elapsed bookings out of upcoming work
+
+Schedule reviews keep elapsed reservations in Earlier plan and calculate changes from future reservations. An unrelated edit keeps the existing start and timer settings for an unaffected task. If an earlier build already removed an elapsed booking, recorded work since its scheduled start prevents today's automatic scheduler from creating another reservation. Task completion remains an explicit action.
+
+The engine regression reproduces a 17-millisecond remainder and checks persistence, work history, and an older workspace missing the original reservation. The Chromium workflow starts a meeting slightly late, lets it stop at its planned finish, then moves an afternoon task. The meeting stays in Actual and Earlier plan through rescheduling and reload. The upcoming cards count their visible parts. `pnpm verify` and six focused Chromium workflows passed with private data.
+
 ## Grouped sessions in the timeline
 
 Nearby short focus timer sessions use one Actual marker when their labels would collide. Its disclosure shows each original recording with second-precision times and access to inspection and correction. Other activity and the live timer remain separate. **Earlier plan** reveals elapsed reservations at their original positions in Day and Week.

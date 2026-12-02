@@ -477,7 +477,12 @@ export default function Timeline({
               const block = reservation.entry;
               const item = state.tasks.find((t) => t.id === block.task_id);
               const parts = plannedBlocks.filter(
-                (b) => b.task_id === block.task_id,
+                (b) =>
+                  b.task_id === block.task_id &&
+                  (b.end > now ||
+                    (b.start < to &&
+                      b.end > from &&
+                      (showEarlier || !earlier.has(b.id)))),
               );
               const part =
                 parts.length > 1

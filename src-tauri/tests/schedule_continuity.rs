@@ -879,6 +879,9 @@ fn timeline_reports_only_forecast_changes_caused_by_the_edit() {
     );
     assert_eq!(
         spans(&store.state.meta.plan, &booking),
-        vec![(at(10, 30) + tomorrow, at(11, 30) + tomorrow)]
+        vec![
+            (at(10, 0), at(10, 30)),
+            (at(10, 30) + tomorrow, at(11, 30) + tomorrow),
+        ]
     );
 }
