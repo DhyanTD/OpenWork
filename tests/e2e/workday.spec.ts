@@ -2385,6 +2385,12 @@ test("new-task defaults auto-start tracking and retain an explicit manual choice
   await dialog
     .getByLabel("Task name", { exact: true })
     .fill("Automatic start from the task form");
+  const description =
+    "Check GST totals against the invoice ledger.\nRecord any mismatches.";
+  await dialog
+    .getByRole("button", { name: "Add description", exact: true })
+    .click();
+  await dialog.getByLabel("Description", { exact: true }).fill(description);
   const at = (await get()).now;
   date = localDate(at, "UTC");
   await taskDateTime(dialog, "Start").fill(localInput(at, "UTC"));
@@ -2400,6 +2406,7 @@ test("new-task defaults auto-start tracking and retain an explicit manual choice
     (t) => t.title === "Automatic start from the task form",
   )!;
   expect(task.auto_start).toBe(true);
+  expect(task.description).toBe(description);
   expect(task.timer_mode).toBe("planned");
   await expect
     .poll(async () => (await get()).active?.activity.task_id)
@@ -2423,10 +2430,24 @@ test("new-task defaults auto-start tracking and retain an explicit manual choice
   expect((await get()).active).toBeNull();
   await sidebar.getByLabel("Find a task", { exact: true }).fill(task.title);
   await sidebar.getByRole("button", { name: task.title, exact: true }).click();
-  await page
-    .getByRole("complementary", { name: "Task inspector", exact: true })
+  const inspector = page.getByRole("complementary", {
+    name: "Task inspector",
+    exact: true,
+  });
+  await expect(inspector).toContainText(description);
+  await inspector
     .getByRole("button", { name: "Edit task", exact: true })
     .click();
+  await dialog
+    .getByRole("button", { name: "Edit description", exact: true })
+    .click();
+  await expect(dialog.getByLabel("Description", { exact: true })).toHaveValue(
+    description,
+  );
+  const revisedDescription = "Checked totals. Review GST rounding next.";
+  await dialog
+    .getByLabel("Description", { exact: true })
+    .fill(revisedDescription);
   await dialog.getByLabel("Auto-start timer", { exact: true }).uncheck();
   await dialog.getByLabel("Task type", { exact: true }).selectOption("manual");
   await dialog
@@ -2445,6 +2466,25 @@ test("new-task defaults auto-start tracking and retain an explicit manual choice
   expect(
     (await get()).state.segments.filter((s) => s.activity.task_id === task.id),
   ).toEqual(stopped);
+  await expect(inspector).toContainText(revisedDescription);
+  await inspector
+    .getByRole("button", { name: "Edit task", exact: true })
+    .click();
+  await dialog
+    .getByRole("button", { name: "Edit description", exact: true })
+    .click();
+  await dialog.getByLabel("Description", { exact: true }).fill("");
+  await dialog
+    .getByLabel("Reason for this change", { exact: true })
+    .fill("Clear the description");
+  await dialog
+    .getByRole("button", { name: "Save revision", exact: true })
+    .click();
+  await expect(dialog).toHaveCount(0);
+  await expect(inspector).not.toContainText(revisedDescription);
+  expect(
+    (await get()).state.tasks.find((t) => t.id === task.id)!.description,
+  ).toBe("");
   await page
     .locator(".window-chrome")
     .getByRole("button", { name: "New task", exact: true })

@@ -1,5 +1,6 @@
 import {
   useEffect,
+  useId,
   useRef,
   useState,
   type ReactNode,
@@ -142,6 +143,10 @@ export function TaskForm({
     (f) => f.task_id === task?.id,
   );
   const [title, setTitle] = useState(task?.title ?? "");
+  const [description, setDescription] = useState(task?.description ?? "");
+  const [descriptionOpen, setDescriptionOpen] = useState(false);
+  const taskNameId = useId();
+  const descriptionId = useId();
   const [project, setProject] = useState(
     task?.project_id ??
       snapshot.state.projects.find((p) => !p.archived)?.id ??
@@ -342,6 +347,8 @@ export function TaskForm({
                   kind: "edit_task",
                   id: task.id,
                   title,
+                  description:
+                    description === task.description ? undefined : description,
                   estimate_seconds: Number(minutes) * 60,
                   low_seconds: low ? Number(low) * 60 : null,
                   high_seconds: high ? Number(high) * 60 : null,
@@ -361,6 +368,7 @@ export function TaskForm({
                   kind: "create_task",
                   project_id: project,
                   title,
+                  description: description || undefined,
                   estimate_seconds: Number(minutes) * 60,
                   deadline: at,
                   priority,
@@ -373,16 +381,45 @@ export function TaskForm({
           close();
         }}
       >
-        <label>
-          Task name
+        <div className="task-name-field">
+          <div className="task-name-row">
+            <label htmlFor={taskNameId}>Task name</label>
+            <button
+              type="button"
+              className="text-button"
+              aria-expanded={descriptionOpen}
+              aria-controls={descriptionOpen ? descriptionId : undefined}
+              onClick={() => setDescriptionOpen((open) => !open)}
+            >
+              {descriptionOpen
+                ? "Hide description"
+                : description
+                  ? "Edit description"
+                  : "Add description"}
+            </button>
+          </div>
           <input
+            id={taskNameId}
             autoFocus
             required
             value={title}
             onChange={(e) => setTitle(e.target.value)}
             placeholder="What needs to get done?"
           />
-        </label>
+        </div>
+        {descriptionOpen && (
+          <label>
+            Description
+            <textarea
+              id={descriptionId}
+              autoFocus
+              rows={3}
+              maxLength={10_000}
+              value={description}
+              onChange={(event) => setDescription(event.target.value)}
+            />
+          </label>
+        )}
         <label>
           Project
           <select

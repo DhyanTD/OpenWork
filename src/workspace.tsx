@@ -1416,6 +1416,9 @@ export function TaskInspector({
             />
           )}
         </div>
+        {task.description && (
+          <p className="inspector-description">{task.description}</p>
+        )}
         <section className="inspector-task-time" aria-label="Task time spent">
           <span className="hint">Time spent</span>
           <TaskTimeReadout snapshot={snapshot} task={task} now={now} />

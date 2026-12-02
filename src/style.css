@@ -666,6 +666,12 @@ textarea {
   flex-wrap: wrap;
   margin: 12px 0;
 }
+.inspector-description {
+  margin: 12px 0;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
 .inspector-empty {
   padding-inline: 14px;
 }
@@ -1364,6 +1370,25 @@ input[type="checkbox"] {
 .task-form .task-timing-row > label,
 .task-form .task-date-time {
   margin-top: 10px;
+}
+.task-name-field {
+  display: grid;
+  gap: 6px;
+  margin-top: 10px;
+}
+.task-name-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.task-name-row label {
+  margin: 0;
+}
+.task-name-row .text-button {
+  min-height: 20px;
+  padding: 0 3px;
+  color: var(--accent);
 }
 .task-form .hint {
   margin: 6px 0;
