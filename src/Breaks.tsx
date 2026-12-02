@@ -3,6 +3,7 @@ import { Coffee, GripHorizontal, Utensils, X } from "lucide-react";
 import type { PlannedBreak, Preview, Snapshot } from "./contracts";
 import { call, clock, duration, instant, localInput } from "./api";
 import { Dialog, Form } from "./components";
+import { DateTimeField } from "./TimePicker";
 import { intervalGeometry, type IntervalPosition } from "./timeline-layout";
 import { resizeEnd } from "./timeline-gestures";
 import { MoveRemainingButton } from "./MoveRemaining";
@@ -166,16 +167,14 @@ export function BreakEditor({
             onChange={(event) => setTitle(event.target.value)}
           />
         </label>
-        <label>
-          {started ? "Started" : "Preferred start"} · {zone}
-          <input
-            type="datetime-local"
-            required
-            disabled={started}
-            value={start}
-            onChange={(event) => setStart(event.target.value)}
-          />
-        </label>
+        <DateTimeField
+          title={`${started ? "Started" : "Preferred start"} · ${zone}`}
+          name="Start"
+          required
+          disabled={started}
+          value={start}
+          onChange={setStart}
+        />
         <fieldset className="break-overlap-choice">
           <legend>If it overlaps work</legend>
           <label className="checkbox">

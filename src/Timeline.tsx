@@ -29,7 +29,8 @@ import type {
   TimelineEdit,
 } from "./contracts";
 import { call, clock, duration, instant, localDate, localInput } from "./api";
-import { Dialog, Form, TaskDateTime } from "./components";
+import { Dialog, Form } from "./components";
+import { DateTimeField } from "./TimePicker";
 import {
   arrangeSegments,
   arrangeIntervals,
@@ -874,15 +875,13 @@ export function ScheduleTaskForm({
         <p>
           Reserve {duration(remaining)} of remaining work from a specific start.
         </p>
-        <label>
-          Scheduled start · {calendar.timezone}
-          <input
-            type="datetime-local"
-            required
-            value={start}
-            onChange={(event) => setStart(event.target.value)}
-          />
-        </label>
+        <DateTimeField
+          title={`Scheduled start · ${calendar.timezone}`}
+          name="Start"
+          required
+          value={start}
+          onChange={setStart}
+        />
       </Form>
     </Dialog>
   );
@@ -940,16 +939,14 @@ function BlockEditor({
           cannot be earlier than now. Recorded work and deadlines stay in their
           own history.
         </p>
-        <label>
-          Start · {timezone}
-          <input
-            type="datetime-local"
-            required
-            disabled={block.start <= Math.max(snapshot.now, Date.now())}
-            value={start}
-            onChange={(e) => setStart(e.target.value)}
-          />
-        </label>
+        <DateTimeField
+          title={`Start · ${timezone}`}
+          name="Start"
+          required
+          disabled={block.start <= Math.max(snapshot.now, Date.now())}
+          value={start}
+          onChange={setStart}
+        />
         <label>
           Reserved duration · minutes
           <input
@@ -1209,7 +1206,7 @@ export function ScheduleReview({
             role="group"
             aria-label={`Planned time in ${zone}`}
           >
-            <TaskDateTime
+            <DateTimeField
               title={started ? "Planned start (locked)" : "Planned start"}
               name="Start"
               value={startInput}
@@ -1219,7 +1216,7 @@ export function ScheduleReview({
                 setTimeDraft((draft) => ({ ...draft, start }))
               }
             />
-            <TaskDateTime
+            <DateTimeField
               title="Planned end"
               name="End"
               value={endInput}

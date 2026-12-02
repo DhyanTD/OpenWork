@@ -5,6 +5,7 @@ import {
   type ReactNode,
   type FormEvent,
 } from "react";
+import { DateTimeField, TimePicker } from "./TimePicker";
 import { projectHours } from "./project-hours";
 import { X, Plus, ArrowUpRight, Check, Download } from "lucide-react";
 import type {
@@ -122,59 +123,6 @@ export function Form({
 function completeDateTime(value: string) {
   const [date, time] = value.split("T");
   return Boolean(date && time);
-}
-
-export function TaskDateTime({
-  title,
-  name,
-  value,
-  required,
-  disabled = false,
-  onChange,
-}: {
-  title: string;
-  name: "Start" | "End" | "Due";
-  value: string;
-  required: boolean;
-  disabled?: boolean;
-  onChange: (value: string) => void;
-}) {
-  const [date = "", time = ""] = value.split("T");
-  function change(day: string, clock: string) {
-    onChange(day || clock ? `${day}T${clock}` : "");
-  }
-  return (
-    <fieldset className="task-date-time" disabled={disabled}>
-      <legend>{title}</legend>
-      <div className="task-date-time-inputs">
-        <input
-          type="date"
-          aria-label={`${name} date`}
-          value={date}
-          required={required}
-          onChange={(event) => change(event.target.value, time)}
-        />
-        <input
-          type="time"
-          aria-label={`${name} time`}
-          value={time}
-          required={required}
-          onChange={(event) => change(date, event.target.value)}
-        />
-        {name === "Due" && !required && value && (
-          <button
-            className="icon-button"
-            type="button"
-            aria-label="Clear due time"
-            title="Clear due time"
-            onClick={() => onChange("")}
-          >
-            <X size={14} />
-          </button>
-        )}
-      </div>
-    </fieldset>
-  );
 }
 
 export function TaskForm({
@@ -474,7 +422,7 @@ export function TaskForm({
         </label>
         {scheduled && (
           <>
-            <TaskDateTime
+            <DateTimeField
               title={`Start at · ${timezone}`}
               name="Start"
               required
@@ -499,7 +447,7 @@ export function TaskForm({
           </p>
         )}
         <div className="form-row task-timing-row">
-          <TaskDateTime
+          <DateTimeField
             title={timerMode === "deadline" ? "Due by (required)" : "Due by"}
             name="Due"
             required={timerMode === "deadline"}
@@ -895,25 +843,21 @@ export function ManualForm({
             onChange={(e) => setTitle(e.target.value)}
           />
         </label>
-        <div className="form-row">
-          <label>
-            From · {tz}
-            <input
-              type="datetime-local"
-              required
-              value={start}
-              onChange={(e) => setStart(e.target.value)}
-            />
-          </label>
-          <label>
-            To
-            <input
-              type="datetime-local"
-              required
-              value={end}
-              onChange={(e) => setEnd(e.target.value)}
-            />
-          </label>
+        <div className="date-time-range">
+          <DateTimeField
+            title={`From · ${tz}`}
+            name="Start"
+            required
+            value={start}
+            onChange={setStart}
+          />
+          <DateTimeField
+            title="To"
+            name="End"
+            required
+            value={end}
+            onChange={setEnd}
+          />
         </div>
         <label>
           Kind
@@ -1062,20 +1006,20 @@ export function CalendarForm({
       </div>
       <div className="form-row wrap">
         {fields.map(([key, name]) => (
-          <label key={key}>
-            {name}
-            <input
-              type="time"
-              required
+          <div className="clock-field" key={key}>
+            <span>{name}</span>
+            <TimePicker
+              label={name}
               value={timeInput(calendar[key])}
-              onChange={(e) =>
+              allowEndOfDay={key === "end_minute"}
+              onChange={(time) =>
                 setCalendar({
                   ...calendar,
-                  [key]: minutesInput(e.target.value),
+                  [key]: minutesInput(time),
                 })
               }
             />
-          </label>
+          </div>
         ))}
       </div>
       <label>
@@ -1315,25 +1259,21 @@ export function EventForm({
             placeholder="Client meeting, appointment…"
           />
         </label>
-        <div className="form-row">
-          <label>
-            Start · {zone}
-            <input
-              type="datetime-local"
-              required
-              value={start}
-              onChange={(e) => setStart(e.target.value)}
-            />
-          </label>
-          <label>
-            End
-            <input
-              type="datetime-local"
-              required
-              value={end}
-              onChange={(e) => setEnd(e.target.value)}
-            />
-          </label>
+        <div className="date-time-range">
+          <DateTimeField
+            title={`Start · ${zone}`}
+            name="Start"
+            required
+            value={start}
+            onChange={setStart}
+          />
+          <DateTimeField
+            title="End"
+            name="End"
+            required
+            value={end}
+            onChange={setEnd}
+          />
         </div>
         <label>
           Reason

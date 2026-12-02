@@ -4,6 +4,7 @@ import { MoreHorizontal } from "lucide-react";
 import type { Preview, Project, Snapshot, WorkHours } from "./contracts";
 import { call, localInput } from "./api";
 import { Dialog, Form, type Act } from "./components";
+import { TimePicker } from "./TimePicker";
 import { projectHours, weekdays, workTime as time } from "./project-hours";
 
 export type ProjectMode = "edit" | "archive" | "restore";
@@ -232,9 +233,7 @@ export function ProjectForm({
   );
   const [workdays, setWorkdays] = useState(initial.workdays);
   const [start, setStart] = useState(time(initial.start_minute));
-  const [end, setEnd] = useState(
-    time(initial.end_minute === 1440 ? 0 : initial.end_minute),
-  );
+  const [end, setEnd] = useState(time(initial.end_minute));
   const [holidays, setHolidays] = useState(
     project?.hours?.holidays.join(", ") ?? "",
   );
@@ -405,24 +404,23 @@ export function ProjectForm({
               </div>
               {hoursMode === "custom" && (
                 <div className="form-grid">
-                  <label>
-                    Work period starts
-                    <input
-                      type="time"
-                      required
+                  <div className="clock-field">
+                    <span>Work period starts</span>
+                    <TimePicker
+                      label="Work period starts"
                       value={start}
-                      onChange={(e) => setStart(e.target.value)}
+                      onChange={setStart}
                     />
-                  </label>
-                  <label>
-                    Work period ends
-                    <input
-                      type="time"
-                      required
+                  </div>
+                  <div className="clock-field">
+                    <span>Work period ends</span>
+                    <TimePicker
+                      label="Work period ends"
                       value={end}
-                      onChange={(e) => setEnd(e.target.value)}
+                      allowEndOfDay
+                      onChange={setEnd}
                     />
-                  </label>
+                  </div>
                 </div>
               )}
               {hoursMode === "custom" && minute(end) < minute(start) && (

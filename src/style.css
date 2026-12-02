@@ -1310,7 +1310,8 @@ textarea {
   font-size: 12px;
   margin-bottom: 14px;
 }
-label {
+label,
+.clock-field {
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -1354,7 +1355,8 @@ input[type="checkbox"] {
   display: flex;
   gap: 13px;
 }
-.form-row > label {
+.form-row > label,
+.form-row > .clock-field {
   flex: 1;
   min-width: 0;
 }
@@ -1387,12 +1389,12 @@ input[type="checkbox"] {
 }
 .task-date-time-inputs {
   display: grid;
-  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
   align-items: center;
   column-gap: 5px;
 }
-.task-date-time-inputs:not(:has(button)) {
-  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+.task-date-time-inputs:has(> .icon-button) {
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr) auto;
 }
 .task-date-time-inputs input,
 .task-timing-row input {
@@ -1409,6 +1411,69 @@ input[type="checkbox"] {
 .task-date-time-inputs .icon-button {
   width: 23px;
 }
+.date-time-range {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(202px, 100%), 1fr));
+  column-gap: 13px;
+}
+.time-picker-button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  width: 100%;
+  min-width: 0;
+  height: 36px;
+  padding: 0 7px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--bg);
+  color: var(--text);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.time-picker-button span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.time-picker-button svg {
+  color: var(--muted);
+}
+.time-picker-popup {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: 0 8px 24px var(--shadow);
+  overflow: auto;
+}
+.time-picker-columns {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-bottom: 9px;
+}
+.time-picker-columns label {
+  margin: 0;
+}
+.time-picker-columns select {
+  padding: 2px;
+  height: 124px;
+  font-variant-numeric: tabular-nums;
+  overscroll-behavior: contain;
+}
+.time-picker-columns option {
+  padding: 4px 8px;
+  border-radius: 3px;
+}
+.time-picker-popup > .button {
+  width: 100%;
+}
 .task-timing-row > .task-date-time {
   flex: 2.15;
 }
@@ -1420,7 +1485,8 @@ input[type="checkbox"] {
 .form-row.wrap {
   flex-wrap: wrap;
 }
-.form-row.wrap > label {
+.form-row.wrap > label,
+.form-row.wrap > .clock-field {
   flex-basis: 40%;
 }
 form > footer {

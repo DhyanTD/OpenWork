@@ -1,7 +1,8 @@
 import { useRef, useState } from "react";
 import { CalendarClock } from "lucide-react";
 import { call, instant, localInput } from "./api";
-import { Dialog, Form, TaskDateTime } from "./components";
+import { Dialog, Form } from "./components";
+import { DateTimeField } from "./TimePicker";
 import type { Preview } from "./contracts";
 
 export function MoveRemainingButton({
@@ -69,7 +70,7 @@ export function MoveRemainingForm({
         }}
       >
         <p>{source.title}</p>
-        <TaskDateTime
+        <DateTimeField
           title={`Move to · ${timezone}`}
           name="Start"
           required
