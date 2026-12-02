@@ -1670,7 +1670,9 @@ test("auto-stop task type stops at its agreed deadline and can switch back to ma
   ).toBeChecked();
   const dueInput = taskDateTime(page, "Due");
   await expect(dueInput.date).toHaveAttribute("required", "");
-  await expect(dueInput.time).toHaveAttribute("required", "");
+  await expect(
+    page.getByRole("group", { name: "Due by (required)", exact: true }),
+  ).toBeVisible();
   const future = new Date(Date.now() + 2 * 86_400_000)
     .toISOString()
     .slice(0, 10);
@@ -2672,7 +2674,7 @@ test("task due time and remaining effort stay linked without rewriting history b
   await dialog.getByLabel("Task type", { exact: true }).selectOption("manual");
   await dialog.getByRole("button", { name: "Clear due time" }).click();
   await expect(deadline.date).toHaveValue("");
-  await expect(deadline.time).toHaveValue("");
+  await expect(deadline.time).toHaveText("Choose time");
   await expect(minutes).toHaveValue("45");
   await dialog
     .getByLabel("Reason for this change", { exact: true })
