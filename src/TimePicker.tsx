@@ -88,8 +88,11 @@ export function TimePicker({
         role="group"
         aria-label={`Choose ${label}`}
         onToggle={(event) => {
-          if (event.newState === "open")
-            hourList.current?.focus({ preventScroll: true });
+          if (event.newState !== "open") return;
+          hourList.current?.focus({ preventScroll: true });
+          for (const list of event.currentTarget.querySelectorAll("select")) {
+            list.selectedOptions[0]?.scrollIntoView({ block: "nearest" });
+          }
         }}
         onKeyDown={(event) => {
           if (event.key === "Escape") {
