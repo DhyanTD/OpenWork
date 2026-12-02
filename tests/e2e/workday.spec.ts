@@ -2390,7 +2390,9 @@ test("new-task defaults auto-start tracking and retain an explicit manual choice
   await dialog
     .getByRole("button", { name: "Add description", exact: true })
     .click();
-  await dialog.getByLabel("Description", { exact: true }).fill(description);
+  await dialog
+    .getByRole("textbox", { name: "Description", exact: true })
+    .fill(description);
   const at = (await get()).now;
   date = localDate(at, "UTC");
   await taskDateTime(dialog, "Start").fill(localInput(at, "UTC"));
@@ -2441,12 +2443,12 @@ test("new-task defaults auto-start tracking and retain an explicit manual choice
   await dialog
     .getByRole("button", { name: "Edit description", exact: true })
     .click();
-  await expect(dialog.getByLabel("Description", { exact: true })).toHaveValue(
-    description,
-  );
+  await expect(
+    dialog.getByRole("textbox", { name: "Description", exact: true }),
+  ).toHaveValue(description);
   const revisedDescription = "Checked totals. Review GST rounding next.";
   await dialog
-    .getByLabel("Description", { exact: true })
+    .getByRole("textbox", { name: "Description", exact: true })
     .fill(revisedDescription);
   await dialog.getByLabel("Auto-start timer", { exact: true }).uncheck();
   await dialog.getByLabel("Task type", { exact: true }).selectOption("manual");
@@ -2473,7 +2475,9 @@ test("new-task defaults auto-start tracking and retain an explicit manual choice
   await dialog
     .getByRole("button", { name: "Edit description", exact: true })
     .click();
-  await dialog.getByLabel("Description", { exact: true }).fill("");
+  await dialog
+    .getByRole("textbox", { name: "Description", exact: true })
+    .fill("");
   await dialog
     .getByLabel("Reason for this change", { exact: true })
     .fill("Clear the description");
