@@ -4,6 +4,23 @@ import { readFile } from "node:fs/promises";
 import type { Reply, Request, Preview, Task } from "../../src/contracts";
 import { clock, localDate, localInput } from "../../src/api";
 
+async function chooseTime(scope: Page | Locator, label: string, value: string) {
+  const [hour, minute] = value.split(":");
+  await scope.getByRole("button", { name: label, exact: true }).click();
+  const picker = scope.getByRole("group", {
+    name: `Choose ${label}`,
+    exact: true,
+  });
+  await picker
+    .getByRole("listbox", { name: "Hour", exact: true })
+    .selectOption(hour);
+  if (hour !== "24")
+    await picker
+      .getByRole("listbox", { name: "Minute", exact: true })
+      .selectOption(minute);
+  await picker.getByRole("button", { name: "Set time", exact: true }).click();
+}
+
 function taskDateTime(scope: Page | Locator, field: "Start" | "End" | "Due") {
   const date = scope.getByLabel(`${field} date`, { exact: true });
   const time = scope.getByLabel(`${field} time`, { exact: true });
@@ -13,12 +30,12 @@ function taskDateTime(scope: Page | Locator, field: "Start" | "End" | "Due") {
     async fill(value: string) {
       const [day, clock] = value.split("T");
       await date.fill(day);
-      await time.fill(clock);
+      await chooseTime(scope, `${field} time`, clock);
     },
     async expectValue(value: string) {
       const [day, clock] = value.split("T");
       await expect(date).toHaveValue(day);
-      await expect(time).toHaveValue(clock);
+      await expect(time).toHaveText(clock);
     },
   };
 }
@@ -81,6 +98,25 @@ test("a workday keeps plans, interruptions, actual records and reports separate"
   page,
 }, testInfo) => {
   await page.goto("/");
+  const finishWork = page.getByRole("button", {
+    name: "Finish work",
+    exact: true,
+  });
+  const originalFinish = await finishWork.innerText();
+  await finishWork.press("ArrowDown");
+  const finishPicker = page.getByRole("group", {
+    name: "Choose Finish work",
+    exact: true,
+  });
+  await finishPicker
+    .getByRole("listbox", { name: "Hour", exact: true })
+    .selectOption("24");
+  await expect(
+    finishPicker.getByRole("listbox", { name: "Minute", exact: true }),
+  ).toBeDisabled();
+  await page.keyboard.press("Escape");
+  await expect(finishPicker).toBeHidden();
+  await expect(finishWork).toHaveText(originalFinish);
   await page
     .getByRole("button", { name: "Save working hours", exact: true })
     .click();
@@ -603,9 +639,54 @@ test("a workday keeps plans, interruptions, actual records and reports separate"
   await page
     .getByRole("button", { name: "Log past work", exact: true })
     .click();
-  await expect(page.getByRole("dialog")).toBeVisible();
+  const record = page.getByRole("dialog");
+  const endTime = taskDateTime(record, "End").time;
+  const endPicker = record.getByRole("group", {
+    name: "Choose End time",
+    exact: true,
+  });
+  await endTime.click();
+  const hour = endPicker.getByRole("listbox", { name: "Hour", exact: true });
+  const minute = endPicker.getByRole("listbox", {
+    name: "Minute",
+    exact: true,
+  });
+  await expect(hour.getByRole("option")).toHaveCount(24);
+  await expect(minute.getByRole("option")).toHaveCount(60);
+  await hour.selectOption("07");
+  await hour.press("ArrowDown");
+  await expect(hour).toHaveValue("08");
+  await minute.selectOption("00");
+  const scrollBefore = await minute.evaluate((options) => options.scrollTop);
+  await minute.hover();
+  await page.mouse.wheel(0, 150);
+  await expect
+    .poll(() => minute.evaluate((options) => options.scrollTop))
+    .toBeGreaterThan(scrollBefore);
+  await minute.selectOption("47");
+  await expect(endPicker).toBeInViewport({ ratio: 1 });
+  await page.screenshot({
+    path: testInfo.outputPath("open-work-time-picker.png"),
+  });
+  await minute.press("Enter");
+  await expect(endTime).toHaveText("08:47");
+  await expect(endTime).toBeFocused();
+  await endTime.click();
+  await hour.selectOption("09");
+  await page.keyboard.press("Escape");
+  await expect(endPicker).toBeHidden();
+  await expect(record).toBeVisible();
+  await expect(endTime).toHaveText("08:47");
   await page.keyboard.press("Escape");
   await page.screenshot({ path: testInfo.outputPath("open-work-compact.png") });
+  await page.getByLabel("More actions", { exact: true }).click();
+  await page.getByRole("button", { name: "Fixed event", exact: true }).click();
+  const event = page.getByRole("dialog");
+  await chooseTime(event, "Start time", "15:11");
+  await chooseTime(event, "End time", "15:42");
+  await expect(taskDateTime(event, "Start").time).toHaveText("15:11");
+  await expect(taskDateTime(event, "End").time).toHaveText("15:42");
+  await page.keyboard.press("Escape");
   await page.setViewportSize({ width: 1440, height: 960 });
   await page.screenshot({
     path: testInfo.outputPath("open-work-day.png"),
@@ -776,7 +857,7 @@ test("a workday keeps plans, interruptions, actual records and reports separate"
       await inspector
         .getByRole("button", { name: "Schedule task", exact: true })
         .click();
-      await page.getByLabel(/Scheduled start ·/).fill(`${date}T11:00`);
+      await taskDateTime(page, "Start").fill(`${date}T11:00`);
       await page
         .getByRole("button", { name: "Preview schedule", exact: true })
         .click();
@@ -790,7 +871,7 @@ test("a workday keeps plans, interruptions, actual records and reports separate"
     await page
       .getByRole("button", { name: "Schedule selected task", exact: true })
       .click();
-    await page.getByLabel(/Scheduled start ·/).fill(`${date}T11:00`);
+    await taskDateTime(page, "Start").fill(`${date}T11:00`);
     await page
       .getByRole("button", { name: "Preview schedule", exact: true })
       .click();
@@ -923,7 +1004,7 @@ test("break chips and task duration changes are reviewed before saving", async (
     page.getByLabel("Duration · minutes", { exact: true }),
   ).toHaveValue("20");
   await page.getByLabel("Duration · minutes", { exact: true }).fill("30");
-  await page.getByLabel(/Preferred start ·/).fill(`${date}T11:30`);
+  await taskDateTime(page, "Start").fill(`${date}T11:30`);
   await page
     .getByRole("button", { name: "Preview break", exact: true })
     .click();
@@ -935,7 +1016,7 @@ test("break chips and task duration changes are reviewed before saving", async (
   expect((await get()).state.breaks).toEqual(before.state.breaks);
   await selectBreakPreset(page, "Coffee 20m");
   await page.getByLabel("Duration · minutes", { exact: true }).fill("30");
-  await page.getByLabel(/Preferred start ·/).fill(`${date}T11:30`);
+  await taskDateTime(page, "Start").fill(`${date}T11:30`);
   await page
     .getByRole("button", { name: "Preview break", exact: true })
     .click();
@@ -1037,7 +1118,7 @@ test("break chips and task duration changes are reviewed before saving", async (
   await expect(
     page.getByLabel("Duration · minutes", { exact: true }),
   ).toHaveValue("40");
-  await page.getByLabel(/Preferred start ·/).fill(`${date}T13:00`);
+  await taskDateTime(page, "Start").fill(`${date}T13:00`);
   await page
     .getByRole("button", { name: "Preview break", exact: true })
     .click();
@@ -1330,7 +1411,7 @@ test("started task and break ends resize with a live lower bound", async ({
     path: testInfo.outputPath("open-work-live-resize.png"),
   });
   await chip.locator("..").dblclick();
-  await expect(page.getByLabel(/Started ·/)).toBeDisabled();
+  await expect(taskDateTime(page, "Start").time).toBeDisabled();
   await page
     .getByRole("button", { name: "Preview break", exact: true })
     .click();
@@ -2752,7 +2833,7 @@ test("repeated expansion and rescheduling keep continuous work in one card and p
   await inspector
     .getByRole("button", { name: "Schedule task", exact: true })
     .click();
-  await page.getByLabel(/^Scheduled start ·/).fill(`${date}T13:00`);
+  await taskDateTime(page, "Start").fill(`${date}T13:00`);
   await page
     .getByRole("button", { name: "Preview schedule", exact: true })
     .click();
@@ -2767,7 +2848,7 @@ test("repeated expansion and rescheduling keep continuous work in one card and p
   await inspector
     .getByRole("button", { name: "Schedule task", exact: true })
     .click();
-  await page.getByLabel(/^Scheduled start ·/).fill(`${date}T13:00`);
+  await taskDateTime(page, "Start").fill(`${date}T13:00`);
   await page
     .getByRole("button", { name: "Preview schedule", exact: true })
     .click();
@@ -3311,8 +3392,8 @@ test("project hours review late work and projects archive and restore with histo
   await dialog
     .getByLabel("Working hours", { exact: true })
     .selectOption("custom");
-  await dialog.getByLabel("Work period starts").fill("09:00");
-  await dialog.getByLabel("Work period ends").fill("17:00");
+  await chooseTime(dialog, "Work period starts", "09:00");
+  await chooseTime(dialog, "Work period ends", "17:00");
   for (const day of [
     "Monday",
     "Tuesday",
@@ -3445,8 +3526,8 @@ test("project hours review late work and projects archive and restore with histo
   await dialog
     .getByLabel("Working hours", { exact: true })
     .selectOption("custom");
-  await dialog.getByLabel("Work period starts").fill("22:00");
-  await dialog.getByLabel("Work period ends").fill("02:00");
+  await chooseTime(dialog, "Work period starts", "22:00");
+  await chooseTime(dialog, "Work period ends", "02:00");
   await expect(dialog).toContainText("continues into the next day");
   await dialog.getByLabel("Rebuild this project's future schedule").uncheck();
   await dialog
@@ -3695,7 +3776,7 @@ test("a skipped auto-start explains its cutoff and can be repaired with an expli
   await inspector
     .getByRole("button", { name: "Schedule task", exact: true })
     .click();
-  await dialog.getByLabel(/^Scheduled start ·/).fill(future);
+  await taskDateTime(dialog, "Start").fill(future);
   await dialog
     .getByRole("button", { name: "Preview schedule", exact: true })
     .click();
@@ -3716,7 +3797,7 @@ test("a skipped auto-start explains its cutoff and can be repaired with an expli
   await inspector
     .getByRole("button", { name: "Schedule task", exact: true })
     .click();
-  await dialog.getByLabel(/^Scheduled start ·/).fill(future);
+  await taskDateTime(dialog, "Start").fill(future);
   await dialog
     .getByRole("button", { name: "Preview schedule", exact: true })
     .click();
@@ -4457,7 +4538,7 @@ test("fixed coffee breaks have accurate visual boundaries beside the displaced t
   await page.goto("/");
   await page.getByLabel("Timeline date", { exact: true }).fill(date);
   await selectBreakPreset(page, "Coffee 20m");
-  await page.getByLabel(/Preferred start ·/).fill(`${date}T11:30`);
+  await taskDateTime(page, "Start").fill(`${date}T11:30`);
   await page
     .getByLabel("Keep break time; move remaining work later", { exact: true })
     .check();
@@ -4510,7 +4591,7 @@ test("fixed coffee breaks have accurate visual boundaries beside the displaced t
   await page.getByRole("button", { name: "Close dialog", exact: true }).click();
   await expect(cards).toHaveCount(1);
   await selectBreakPreset(page, "Coffee 20m");
-  await page.getByLabel(/Preferred start ·/).fill(`${date}T11:30`);
+  await taskDateTime(page, "Start").fill(`${date}T11:30`);
   await page
     .getByLabel("Keep break time; move remaining work later", { exact: true })
     .check();
@@ -4562,7 +4643,7 @@ test("fixed coffee breaks have accurate visual boundaries beside the displaced t
   await checkGeometry(70);
   // Also keep a sub-minute prefix selectable, with a visible time marker instead of inflating it.
   await coffee.dblclick();
-  await page.getByLabel(/Preferred start ·/).fill(`${date}T11:07`);
+  await taskDateTime(page, "Start").fill(`${date}T11:07`);
   await page
     .getByRole("button", { name: "Preview break", exact: true })
     .click();
@@ -4750,7 +4831,7 @@ test("planned-finish timers follow resizing and coffee while Actual records only
   );
   const baseline = state.state.meta.baseline_blocks;
   await selectBreakPreset(page, "Coffee 20m");
-  await page.getByLabel(/Preferred start ·/).fill(`${date}T11:30`);
+  await taskDateTime(page, "Start").fill(`${date}T11:30`);
   await page
     .getByLabel("Keep break time; move remaining work later", { exact: true })
     .check();
@@ -5273,7 +5354,7 @@ test("schedule review stays concise while keeping conflicts and deadline choices
   ).toContainText("Review export");
   await taskDateTime(dialog, "Start").expectValue(`${date}T11:00`);
   await taskDateTime(dialog, "End").expectValue(`${date}T11:35`);
-  await taskDateTime(dialog, "End").time.fill("10:59");
+  await chooseTime(dialog, "End time", "10:59");
   await dialog
     .getByRole("button", { name: "Update preview", exact: true })
     .click();
@@ -6505,9 +6586,7 @@ test("right-click opens the same task actions on cards and rows", async ({
   await menuFor(tomorrow)
     .getByRole("menuitem", { name: "Reschedule…" })
     .click();
-  await expect(dialog.getByLabel(/^Scheduled start ·/)).toHaveValue(
-    new RegExp(`^${tomorrowDate}T`),
-  );
+  await expect(taskDateTime(dialog, "Start").date).toHaveValue(tomorrowDate);
   await closeDialog();
 
   const plannedCard = page
