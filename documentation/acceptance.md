@@ -507,4 +507,4 @@ The release desktop app was exercised on a private X11 display. WebKit opened bo
 
 ## Task descriptions
 
-The task form provides an optional multiline description and the inspector displays the saved text. Chromium coverage creates, reloads, edits and clears a description, and checks that the collapsed form still fits at 1000 × 700. A separate core regression reopens a database with a task row that predates the description field.
+The task form shows the optional multiline description by default and the inspector displays the saved text. Chromium coverage creates, reloads, edits and clears a description, and checks that the field and Create task are visible at 1000 × 700. A separate core regression reopens a database with a task row that predates the description field.

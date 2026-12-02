@@ -144,7 +144,7 @@ export function TaskForm({
   );
   const [title, setTitle] = useState(task?.title ?? "");
   const [description, setDescription] = useState(task?.description ?? "");
-  const [descriptionOpen, setDescriptionOpen] = useState(false);
+  const [descriptionOpen, setDescriptionOpen] = useState(true);
   const taskNameId = useId();
   const descriptionId = useId();
   const [project, setProject] = useState(
@@ -412,7 +412,6 @@ export function TaskForm({
             Description
             <textarea
               id={descriptionId}
-              autoFocus
               rows={3}
               maxLength={10_000}
               value={description}

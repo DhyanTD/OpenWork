@@ -4,7 +4,7 @@
 
 **Today** and **Tomorrow** sit beside the day timeline. **Add task** under either day sets the start date in the draft. Drag a task onto **Planned** to review a new time. For keyboard scheduling, open the task and choose **Schedule task**.
 
-Choose **Add description** beside **Task name** to include context or steps. The saved text appears in Task details. Open **Edit task** to revise or clear it.
+Use the optional **Description** field below **Task name** to include context or steps. The saved text appears in Task details. Open **Edit task** to revise or clear it.
 
 Day and Week timelines show the full local day, from **00:00** through **24:00**. Scroll the center pane to reach early morning or late-night time; the bottom activity timer stays visible. Working hours still control automatic scheduling and forecasts, and do not hide hours from the timeline.
 

@@ -2388,9 +2388,6 @@ test("new-task defaults auto-start tracking and retain an explicit manual choice
   const description =
     "Check GST totals against the invoice ledger.\nRecord any mismatches.";
   await dialog
-    .getByRole("button", { name: "Add description", exact: true })
-    .click();
-  await dialog
     .getByRole("textbox", { name: "Description", exact: true })
     .fill(description);
   const at = (await get()).now;
@@ -2440,9 +2437,6 @@ test("new-task defaults auto-start tracking and retain an explicit manual choice
   await inspector
     .getByRole("button", { name: "Edit task", exact: true })
     .click();
-  await dialog
-    .getByRole("button", { name: "Edit description", exact: true })
-    .click();
   await expect(
     dialog.getByRole("textbox", { name: "Description", exact: true }),
   ).toHaveValue(description);
@@ -2471,9 +2465,6 @@ test("new-task defaults auto-start tracking and retain an explicit manual choice
   await expect(inspector).toContainText(revisedDescription);
   await inspector
     .getByRole("button", { name: "Edit task", exact: true })
-    .click();
-  await dialog
-    .getByRole("button", { name: "Edit description", exact: true })
     .click();
   await dialog
     .getByRole("textbox", { name: "Description", exact: true })
@@ -5933,6 +5924,9 @@ test("new task suggests the first free start and keeps an earlier manual choice"
   await page.goto("/");
   await page.getByRole("button", { name: "New task", exact: true }).click();
   const dialog = page.getByRole("dialog");
+  await expect(
+    dialog.getByRole("textbox", { name: "Task name", exact: true }),
+  ).toBeFocused();
   await dialog.getByLabel("Project", { exact: true }).selectOption(project.id);
   const start = taskDateTime(dialog, "Start");
   const due = taskDateTime(dialog, "Due");
@@ -5947,6 +5941,19 @@ test("new task suggests the first free start and keeps an earlier manual choice"
     exact: true,
   });
   await expect(create).toBeInViewport({ ratio: 1 });
+  const description = dialog.getByRole("textbox", {
+    name: "Description",
+    exact: true,
+  });
+  await expect(description).toBeInViewport({ ratio: 1 });
+  await dialog
+    .getByRole("button", { name: "Hide description", exact: true })
+    .click();
+  await expect(description).toBeHidden();
+  await dialog
+    .getByRole("button", { name: "Add description", exact: true })
+    .click();
+  await expect(description).toBeInViewport({ ratio: 1 });
   await page.screenshot({
     path: testInfo.outputPath("open-work-suggested-task-start.png"),
   });

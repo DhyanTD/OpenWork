@@ -1285,9 +1285,10 @@ textarea {
 }
 /* Dialogs use the browser's modal focus containment in both WebKit and Chromium. */
 .modal {
+  --modal-padding: 20px;
   border: 1px solid var(--line);
   border-radius: 8px;
-  padding: 20px;
+  padding: var(--modal-padding);
   width: 470px;
   max-width: calc(100vw - 32px);
   max-height: calc(100vh - 45px);
@@ -1395,8 +1396,14 @@ input[type="checkbox"] {
   line-height: 1.5;
 }
 .task-form > footer {
+  position: sticky;
+  bottom: calc(-1 * var(--modal-padding));
+  z-index: 1;
+  background: var(--surface);
   margin-top: 15px;
+  margin-bottom: calc(-1 * var(--modal-padding));
   padding-top: 10px;
+  padding-bottom: var(--modal-padding);
 }
 .task-timing-row {
   align-items: flex-end;
@@ -2014,7 +2021,7 @@ pre {
     flex-basis: 100%;
   }
   .modal {
-    padding: 16px;
+    --modal-padding: 16px;
   }
   .document-content {
     padding: 10px;
