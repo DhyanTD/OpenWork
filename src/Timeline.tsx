@@ -124,11 +124,14 @@ export default function Timeline({
   const blocks = plannedBlocks.filter((b) => b.start < to && b.end > from);
   const now = Math.max(snapshot.now, Date.now());
   const active = snapshot.active;
-  const canMoveRemaining = (entry: { start: number; end: number }) =>
+  const canMoveRemaining = (
+    entry: { start: number; end: number },
+    interruptedBreak = false,
+  ) =>
     !proposal &&
     !state.meta.recovery_required &&
     entry.start < now &&
-    now < entry.end;
+    (now < entry.end || interruptedBreak);
   const runningTaskId =
     active?.interruption_id === null && active.activity.category === "focus"
       ? active.activity.task_id
@@ -433,7 +436,10 @@ export default function Timeline({
                     compact={compact}
                     edit={() => setBreakEditor(entry)}
                     moveRemaining={
-                      canMoveRemaining(entry) &&
+                      canMoveRemaining(
+                        entry,
+                        snapshot.interrupted_break_ids.includes(entry.id),
+                      ) &&
                       !(
                         active?.activity.category === "break" &&
                         active.activity.notes === `Planned break ${entry.id}`

@@ -43,7 +43,10 @@ export function MoveRemainingForm({
   propose: (preview: Preview) => void;
 }) {
   const [start, setStart] = useState(() =>
-    localInput(Math.ceil(source.end / 60_000) * 60_000, timezone),
+    localInput(
+      Math.ceil(Math.max(source.end, Date.now() + 1) / 60_000) * 60_000,
+      timezone,
+    ),
   );
   const cancelled = useRef(false);
   return (

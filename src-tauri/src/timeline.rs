@@ -253,6 +253,33 @@ fn preview_task_schedule(
     Ok(result)
 }
 
+pub(crate) fn break_interruption_cut(
+    state: &Workspace,
+    entry: &PlannedBreak,
+    at: i64,
+) -> Option<i64> {
+    let note = format!("Planned break {}", entry.id);
+    let mut recorded_stop = None;
+    let mut work_start: Option<i64> = None;
+    for segment in state.segments.iter().filter(|s| !s.superseded) {
+        if segment.activity.category == "break" && segment.activity.notes == note {
+            if let Some(end) = segment.end.filter(|end| entry.start < *end && *end <= at) {
+                recorded_stop = recorded_stop.max(Some(end));
+            }
+        } else if segment.activity.category != "break"
+            && segment.source == "timer"
+            && entry.start < segment.start
+            && segment.start < entry.end
+            && segment.start <= at
+            && segment.end.is_none_or(|end| segment.start < end)
+        {
+            work_start = Some(work_start.map_or(segment.start, |start| start.min(segment.start)));
+        }
+    }
+    // A recorded stop takes precedence over a work timer crossing an untracked break.
+    recorded_stop.or(work_start)
+}
+
 fn preview_move_remaining(
     state: &Workspace,
     at: i64,
@@ -278,7 +305,7 @@ fn preview_move_remaining(
     let (start, end) = task_block
         .map(|b| (b.start, b.end))
         .or_else(|| break_block.map(|b| (b.start, b.end)))
-        .filter(|(start, end)| *start < at && at < *end)
+        .filter(|(start, end)| *start < at && (break_block.is_some() || at < *end))
         .ok_or_else(|| AppError::new("validation", "Choose a started block with time left"))?;
     let break_note = break_block.map(|b| format!("Planned break {}", b.id));
     let matches_activity = |activity: &Activity| {
@@ -305,21 +332,29 @@ fn preview_move_remaining(
             "The new block already exists or has an invalid ID",
         ));
     }
-    // Prefer the recorded stop. For an untracked break, switching to work
-    // during the break gives us a boundary without creating a time record.
-    let cut = state
-        .segments
-        .iter()
-        .filter(|s| !s.superseded && matches_activity(&s.activity))
-        .filter_map(|s| s.end)
-        .filter(|end| start < *end && *end <= at)
-        .max()
-        .or_else(|| {
-            active
-                .map(|s| s.start)
-                .filter(|time| start < *time && *time <= at)
-        })
-        .unwrap_or(at);
+    let cut = if let Some(entry) = break_block {
+        break_interruption_cut(state, entry, at).unwrap_or(at)
+    } else {
+        state
+            .segments
+            .iter()
+            .filter(|s| !s.superseded && matches_activity(&s.activity))
+            .filter_map(|s| s.end)
+            .filter(|end| start < *end && *end <= at)
+            .max()
+            .or_else(|| {
+                active
+                    .map(|s| s.start)
+                    .filter(|time| start < *time && *time <= at)
+            })
+            .unwrap_or(at)
+    };
+    if cut >= end {
+        return Err(AppError::new(
+            "validation",
+            "Choose a started block with time left",
+        ));
+    }
     let duration = end - cut;
     let zone = planner::zone(&state.meta.calendar)?;
     let horizon = planner::local_instant(planner::date_at(at, zone) + Duration::days(90), 0, zone)?;

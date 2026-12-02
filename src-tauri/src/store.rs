@@ -564,12 +564,23 @@ impl Store {
         state.impacts.reverse();
         state.meta.checkpoint.clear();
         let active = actions::active(&self.state).cloned();
+        let interrupted_break_ids = state
+            .breaks
+            .iter()
+            .filter(|entry| !entry.archived && entry.start < end.min(at) && entry.end > start)
+            .filter(|entry| {
+                crate::timeline::break_interruption_cut(&self.state, entry, at)
+                    .is_some_and(|cut| cut < entry.end)
+            })
+            .map(|entry| entry.id.clone())
+            .collect();
         Ok(Snapshot {
             state,
             now: at,
             view_start: start,
             view_end: end,
             active,
+            interrupted_break_ids,
             task_times: crate::task_time::closed_totals(&self.state, at),
             forecast: match &self.forecast_cache {
                 Some((version, instant, forecast))

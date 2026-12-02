@@ -477,9 +477,9 @@ Before the fix, the browser regression found the previous day's unbooked task on
 
 ## Move remaining time from Planned
 
-The calendar-clock button on a partially elapsed task or break previews its remaining time in the first slot that fits on or after the selected start. For recorded work, the last closed session supplies the split point. For an untracked lunch interrupted by another timer, the switch supplies it.
+The calendar-clock button on a partially elapsed task or break previews its remaining time in the first slot that fits on or after the selected start. An interrupted break can still be moved after its original end. The recorded break stop supplies the split point. For an untracked break, the first work timer started during it supplies the split point, even after that timer stops.
 
-Core coverage checks the 28-minute lunch remainder, a paused task, occupied slots, stale previews, persistence, and undo. The Chromium workflow checks choosing a time, cancelling, applying, and reopening a split lunch while the intervening ticket keeps recording. These checks use a private fixture workspace.
+Core coverage checks the 28-minute lunch remainder, a paused task, occupied slots, stale previews, persistence, and undo. A completed break and an elapsed break without evidence of interruption have no remainder to move. `pnpm verify` passed. The Chromium workflow checks choosing a future time, cancelling, applying, and reopening a split lunch after the original slot and the intervening ticket have both ended. These checks use a private fixture workspace.
 
 ## Grouped sessions in the timeline
 

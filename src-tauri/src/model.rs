@@ -368,6 +368,7 @@ pub struct Snapshot {
     pub view_start: i64,
     pub view_end: i64,
     pub active: Option<Segment>,
+    pub interrupted_break_ids: Vec<String>,
     pub task_times: std::collections::BTreeMap<String, TaskTime>,
     pub forecast: Preview,
     pub sqlite_version: String,

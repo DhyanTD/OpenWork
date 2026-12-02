@@ -125,6 +125,12 @@ fn moving_lunch_reuses_its_remaining_minutes_after_the_intervening_task() {
         },
         at(10, 0),
     );
+    let edit = TimelineEdit::MoveRemaining {
+        reservation_id: lunch_id.clone(),
+        start: at(11, 10),
+        remainder_id: id(),
+    };
+    assert!(timeline::preview(&store.state, at(11, 5), &edit).is_err());
     let task = store.state.tasks[0].clone();
     apply(
         &mut store,
@@ -139,13 +145,18 @@ fn moving_lunch_reuses_its_remaining_minutes_after_the_intervening_task() {
         },
         at(10, 32),
     );
+    let running = timeline::preview(&store.state, at(10, 35), &edit).unwrap();
+    assert_eq!(running.breaks[0].end, at(10, 32));
+    apply(&mut store, Action::Stop, at(11, 4));
+    let anchor = at(11, 5);
     let before = store.state.clone();
-    let edit = TimelineEdit::MoveRemaining {
-        reservation_id: lunch_id,
-        start: at(11, 10),
-        remainder_id: id(),
-    };
-    let anchor = at(10, 35);
+    assert_eq!(
+        store
+            .snapshot("2026-10-30", anchor)
+            .unwrap()
+            .interrupted_break_ids,
+        vec![lunch_id]
+    );
     let preview = timeline::preview(&store.state, anchor, &edit).unwrap();
     assert_eq!(store.state, before);
     assert_eq!(preview.blocks, vec![task_block]);
@@ -169,14 +180,65 @@ fn moving_lunch_reuses_its_remaining_minutes_after_the_intervening_task() {
     assert_eq!(store.state.segments, before.segments);
     assert_eq!(store.state.tasks, before.tasks);
     assert_eq!(store.state.breaks, preview.breaks);
-    assert_eq!(
-        Store::open(directory.path()).unwrap().state.breaks,
-        preview.breaks
-    );
+    let reopened = Store::open(directory.path()).unwrap();
+    assert_eq!(reopened.state.breaks, preview.breaks);
+    assert!(reopened
+        .snapshot("2026-10-30", at(11, 11))
+        .unwrap()
+        .interrupted_break_ids
+        .is_empty());
     let audit_id = store.state.audit.last().unwrap().id.clone();
     apply(&mut store, Action::UndoPlan { audit_id }, at(11, 11));
     assert_eq!(store.state.breaks, before.breaks);
     assert_eq!(store.state.segments, before.segments);
+}
+
+#[test]
+fn moving_a_recorded_break_uses_its_stop_and_rejects_a_consumed_break() {
+    for stop in [at(12, 30), at(13, 5)] {
+        let (_directory, mut store, _) = setup(false);
+        let TimelineEdit::Break { mut entry } = pause("at_time", 60) else {
+            unreachable!();
+        };
+        entry.start = at(12, 0);
+        entry.end = at(13, 0);
+        entry.preferred_start = entry.start;
+        apply(
+            &mut store,
+            Action::ApplyTimeline {
+                edit: TimelineEdit::Break {
+                    entry: entry.clone(),
+                },
+                anchor: at(10, 0),
+                extend_deadlines: vec![],
+                reason: "Reserve a break".into(),
+            },
+            at(10, 0),
+        );
+        apply(
+            &mut store,
+            Action::StartBreak {
+                id: entry.id.clone(),
+            },
+            entry.start,
+        );
+        let edit = TimelineEdit::MoveRemaining {
+            reservation_id: entry.id,
+            start: at(14, 0),
+            remainder_id: id(),
+        };
+        assert!(timeline::preview(&store.state, at(12, 10), &edit).is_err());
+        apply(&mut store, Action::Stop, stop);
+        let result = timeline::preview(&store.state, at(13, 15), &edit);
+        if stop < entry.end {
+            let preview = result.unwrap();
+            assert_eq!(preview.breaks[0].end, stop);
+            assert_eq!(preview.breaks[1].start, at(14, 0));
+            assert_eq!(preview.breaks[1].end, at(14, 0) + entry.end - stop);
+        } else {
+            assert!(result.is_err());
+        }
+    }
 }
 
 #[test]

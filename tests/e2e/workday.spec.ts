@@ -6345,7 +6345,7 @@ test("planned task controls switch between tickets without filling the gaps", as
   await expect(planned).toHaveCount(0);
 });
 
-test("a started lunch can move its remainder while another ticket runs", async ({
+test("an interrupted lunch can move its remainder after the original end", async ({
   page,
 }) => {
   let offset = 12 - new Date().getUTCHours();
@@ -6411,7 +6411,7 @@ test("a started lunch can move its remainder while another ticket runs", async (
     break_type: "lunch",
     preferred_start: lunchStart,
     start: lunchStart,
-    end: lunchStart + 3_600_000,
+    end: lunchStart + 8_000,
     mode: "at_time",
     archived: false,
   };
@@ -6433,8 +6433,15 @@ test("a started lunch can move its remainder while another ticket runs", async (
       notes: "",
     },
   });
+  const running = (await get()).active!;
+  expect(running.start).toBeGreaterThan(lunch.start);
+  expect(running.start).toBeLessThan(lunch.end);
+  await execute({ kind: "stop" });
+  await expect
+    .poll(() => Date.now(), { timeout: 12_000 })
+    .toBeGreaterThan(lunch.end);
   const before = await get();
-  const running = before.active!;
+  expect(before.active).toBeNull();
   const destination = Math.ceil((lunch.end + 600_000) / 60_000) * 60_000;
   await page.goto("/");
   const plan = page.locator(".time-lane.planned");
@@ -6447,7 +6454,10 @@ test("a started lunch can move its remainder while another ticket runs", async (
   const reviewMove = async () => {
     await move.click();
     const dialog = page.getByRole("dialog");
-    await taskDateTime(dialog, "Start").fill(localInput(destination, zone));
+    const start = taskDateTime(dialog, "Start");
+    const suggested = `${await start.date.inputValue()}T${await start.time.innerText()}`;
+    expect(suggested > localInput(Date.now(), zone)).toBe(true);
+    await start.fill(localInput(destination, zone));
     await dialog.getByRole("button", { name: "Preview move" }).click();
     const summary = dialog.getByText(/moved to/);
     await expect(summary).toBeVisible();
@@ -6461,9 +6471,8 @@ test("a started lunch can move its remainder while another ticket runs", async (
   await applyReviewedSchedule(page);
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(visibleLunch).toHaveCount(2);
-  await expect(page.locator(".time-lane.actual .recording")).toContainText(
-    taskTitle,
-  );
+  await expect(move).toHaveCount(0);
+  await expectLatestRecordedSession(page, taskTitle);
   const after = await get();
   const pieces = after.state.breaks.filter(
     (entry) => entry.title === lunch.title,
@@ -6496,7 +6505,7 @@ test("a started lunch can move its remainder while another ticket runs", async (
   expect(after.state.segments).toEqual(before.state.segments);
   await page.reload();
   await expect(visibleLunch).toHaveCount(2);
-  await execute({ kind: "stop" });
+  await expect(move).toHaveCount(0);
 });
 
 test("right-click opens the same task actions on cards and rows", async ({
