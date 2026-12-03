@@ -3,6 +3,8 @@ import {
   useRef,
   useState,
   type DragEvent,
+  type KeyboardEvent,
+  type MouseEvent,
   type PointerEvent,
 } from "react";
 import {
@@ -36,7 +38,8 @@ import {
   arrangeIntervals,
   intervalGeometry,
 } from "./timeline-layout";
-import { BreakEditor, BreakChip } from "./Breaks";
+import { BreakEditor, BreakChip, BreakMenu } from "./Breaks";
+import type { ContextMenuAnchor } from "./ContextMenu";
 import { MoveRemainingButton, MoveRemainingForm } from "./MoveRemaining";
 import { resizeEnd } from "./timeline-gestures";
 import { ActualBlock, type CorrectTime } from "./ActualBlock";
@@ -58,7 +61,6 @@ type Props = {
   schedule?: () => void;
   proposal?: Preview | null;
   focusNow?: number;
-  recordBreak?: (entry: PlannedBreak) => void;
   run: (action: Action, expected?: number) => void;
   busy: boolean;
 };
@@ -75,7 +77,6 @@ export default function Timeline({
   schedule,
   proposal,
   focusNow = 0,
-  recordBreak,
   run,
   busy,
 }: Props) {
@@ -90,6 +91,9 @@ export default function Timeline({
   const [earlierDate, setEarlierDate] = useState<number | null>(null);
   const [liveSchedule, setLiveSchedule] = useState<Task | null>(null);
   const [breakEditor, setBreakEditor] = useState<PlannedBreak | null>(null);
+  const [breakMenu, setBreakMenu] = useState<
+    (ContextMenuAnchor & { id: string }) | null
+  >(null);
   const [remainingSource, setRemainingSource] = useState<{
     id: string;
     title: string;
@@ -124,6 +128,13 @@ export default function Timeline({
   const blocks = plannedBlocks.filter((b) => b.start < to && b.end > from);
   const now = Math.max(snapshot.now, Date.now());
   const active = snapshot.active;
+  const breakNote =
+    active?.activity.category === "break" ? active.activity.notes : "";
+  const breakPrefix = "Planned break ";
+  const activeBreakId = breakNote.startsWith(breakPrefix)
+    ? breakNote.slice(breakPrefix.length)
+    : undefined;
+  const menuBreak = state.breaks.find((entry) => entry.id === breakMenu?.id);
   const canMoveRemaining = (
     entry: { start: number; end: number },
     interruptedBreak = false,
@@ -132,6 +143,29 @@ export default function Timeline({
     !state.meta.recovery_required &&
     entry.start < now &&
     (now < entry.end || interruptedBreak);
+  const moveBreakRemainder = (entry: PlannedBreak) =>
+    canMoveRemaining(
+      entry,
+      snapshot.interrupted_break_ids.includes(entry.id),
+    ) && activeBreakId !== entry.id
+      ? () => setRemainingSource(entry)
+      : undefined;
+  function openBreakMenu(event: MouseEvent | KeyboardEvent) {
+    if (!(event.target instanceof Element)) return;
+    const source = event.target.closest<HTMLElement>("[data-break-id]");
+    const id = source?.dataset.breakId;
+    if (!source || !id) return;
+    event.preventDefault();
+    if (busy || proposal || state.meta.recovery_required) return;
+    const rect = source.getBoundingClientRect();
+    const pointer = "clientX" in event && (event.clientX || event.clientY);
+    setBreakMenu({
+      id,
+      source,
+      left: pointer ? event.clientX : rect.left,
+      top: pointer ? event.clientY : rect.bottom,
+    });
+  }
   const runningTaskId =
     active?.interruption_id === null && active.activity.category === "focus"
       ? active.activity.task_id
@@ -349,6 +383,14 @@ export default function Timeline({
       <div
         className={`timeline ${compact ? "compact" : ""}`}
         data-task-date={localDate(from, state.meta.calendar.timezone)}
+        onContextMenu={openBreakMenu}
+        onKeyDownCapture={(event) => {
+          if (
+            event.key === "ContextMenu" ||
+            (event.shiftKey && event.key === "F10")
+          )
+            openBreakMenu(event);
+        }}
       >
         <div className="timeline-labels">
           <span aria-hidden="true" />
@@ -435,18 +477,7 @@ export default function Timeline({
                     scale={scale}
                     compact={compact}
                     edit={() => setBreakEditor(entry)}
-                    moveRemaining={
-                      canMoveRemaining(
-                        entry,
-                        snapshot.interrupted_break_ids.includes(entry.id),
-                      ) &&
-                      !(
-                        active?.activity.category === "break" &&
-                        active.activity.notes === `Planned break ${entry.id}`
-                      )
-                        ? () => setRemainingSource(entry)
-                        : undefined
-                    }
+                    moveRemaining={moveBreakRemainder(entry)}
                     propose={propose}
                     notify={notify}
                   />
@@ -755,6 +786,9 @@ export default function Timeline({
                   compact={compact}
                   plan={plan}
                   previewStop={previewStop}
+                  breakId={
+                    segment.id === active?.id ? activeBreakId : undefined
+                  }
                   previewPlan={setActualDraft}
                   correct={correct}
                   inspect={() => inspect(segment)}
@@ -798,12 +832,30 @@ export default function Timeline({
           }}
         />
       )}
+      {breakMenu &&
+        menuBreak &&
+        !busy &&
+        !proposal &&
+        !state.meta.recovery_required && (
+          <BreakMenu
+            entry={menuBreak}
+            snapshot={snapshot}
+            running={activeBreakId === menuBreak.id}
+            anchor={breakMenu}
+            dismiss={() => setBreakMenu(null)}
+            edit={() => setBreakEditor(menuBreak)}
+            moveRemaining={moveBreakRemainder(menuBreak)}
+            propose={propose}
+            notify={notify}
+            run={run}
+          />
+        )}
       {breakEditor && (
         <BreakEditor
           snapshot={snapshot}
           date={localInput(from, state.meta.calendar.timezone).slice(0, 10)}
           entry={breakEditor}
-          record={recordBreak ? () => recordBreak(breakEditor) : undefined}
+          record={() => run({ kind: "start_break", id: breakEditor.id })}
           close={() => setBreakEditor(null)}
           propose={(preview) => {
             setBreakEditor(null);

@@ -28,6 +28,7 @@ export function ActualBlock({
   compact,
   plan,
   previewStop,
+  breakId,
   inspect,
   correct,
   editPlan,
@@ -46,6 +47,7 @@ export function ActualBlock({
   compact: boolean;
   plan?: Block;
   previewStop: number | null;
+  breakId?: string;
   inspect: () => void;
   correct: CorrectTime;
   editPlan: (block: Block) => void;
@@ -138,6 +140,8 @@ export function ActualBlock({
       <div
         role="button"
         data-task-id={segment.activity.task_id ?? undefined}
+        data-break-id={breakId}
+        aria-haspopup={breakId ? "menu" : undefined}
         tabIndex={0}
         className={`actual-block ${segment.activity.category} ${display.running ? "recording" : live ? "paused-record" : "editable-record"} ${shownHeight < 55 ? "short-record" : ""} ${ghost && !live ? "dragging" : ""} ${shortTimerRecord ? "short-timer-record" : ""} ${timed ? `scheduled-stop ${shownHeight < 40 ? "condensed-interval" : ""} ${shownHeight < 18 ? "interval-callout" : ""}` : ""}`}
         aria-label={`${segment.activity.title}, actual ${segment.activity.category}, ${clock(segment.start, segment.timezone)} to ${clock(display.end, segment.timezone)}, ${live ? display.label : segment.status}${stopLabel ? `, ${stopLabel}` : ""}`}

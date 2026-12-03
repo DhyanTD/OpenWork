@@ -923,9 +923,6 @@ export default function App() {
                     snapshot={snapshot}
                     focusNow={focusNow}
                     proposal={proposal}
-                    recordBreak={(entry) =>
-                      run({ kind: "start_break", id: entry.id })
-                    }
                     editEvent={(event) => setModal({ kind: "event", event })}
                     propose={propose}
                     notify={notify}
@@ -956,9 +953,6 @@ export default function App() {
                 <Week
                   run={run}
                   busy={pending > 0}
-                  recordBreak={(entry) =>
-                    run({ kind: "start_break", id: entry.id })
-                  }
                   date={date}
                   focusNow={focusNow}
                   proposal={proposal}
@@ -1257,7 +1251,6 @@ export default function App() {
 }
 
 function Week({
-  recordBreak,
   run,
   busy,
   date,
@@ -1270,7 +1263,6 @@ function Week({
   proposal,
   focusNow,
 }: {
-  recordBreak: (entry: Snapshot["state"]["breaks"][number]) => void;
   run: (action: Action, expected?: number) => void;
   busy: boolean;
   date: string;
@@ -1308,7 +1300,6 @@ function Week({
               run={run}
               busy={busy}
               snapshot={queries[i].data!}
-              recordBreak={recordBreak}
               focusNow={focusNow}
               proposal={proposal}
               propose={propose}

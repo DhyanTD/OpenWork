@@ -1,6 +1,7 @@
 import { useRef, useState, type PointerEvent } from "react";
 import { Coffee, GripHorizontal, Utensils, X } from "lucide-react";
-import type { PlannedBreak, Preview, Snapshot } from "./contracts";
+import type { Action, PlannedBreak, Preview, Snapshot } from "./contracts";
+import { ContextMenu, type ContextMenuAnchor } from "./ContextMenu";
 import { call, clock, duration, instant, localInput } from "./api";
 import { Dialog, Form } from "./components";
 import { DateTimeField } from "./TimePicker";
@@ -32,6 +33,8 @@ export function BreakEditor({
   propose: (preview: Preview) => void;
 }) {
   const zone = snapshot.state.meta.calendar.timezone;
+  const paused =
+    entry && snapshot.state.meta.paused_break_ids.includes(entry.id);
   const initial =
     breakPresets.find((p) => p.type === (entry?.break_type ?? preset)) ??
     breakPresets[0];
@@ -108,7 +111,7 @@ export function BreakEditor({
                     record();
                   }}
                 >
-                  Start {entry.title} now
+                  {paused ? "Resume" : "Start"} {entry.title} now
                 </button>
               )}
               <button
@@ -205,6 +208,131 @@ export function BreakEditor({
     </Dialog>
   );
 }
+export function BreakMenu({
+  entry,
+  snapshot,
+  running,
+  anchor,
+  dismiss,
+  edit,
+  moveRemaining,
+  propose,
+  notify,
+  run,
+}: {
+  entry: PlannedBreak;
+  snapshot: Snapshot;
+  running: boolean;
+  anchor: ContextMenuAnchor;
+  dismiss: () => void;
+  edit: () => void;
+  moveRemaining?: () => void;
+  propose: (preview: Preview) => void;
+  notify: (message: string) => void;
+  run: (action: Action, expected?: number) => void;
+}) {
+  const paused = snapshot.state.meta.paused_break_ids.includes(entry.id);
+  const now = () => Math.max(snapshot.now, Date.now());
+  const firstEnd = () => resizeEnd(entry.start, entry.start, 0, now());
+  const canShorten = entry.start <= now() && firstEnd() < entry.end;
+  async function review(changed: PlannedBreak) {
+    try {
+      const { preview } = await call({
+        kind: "preview_timeline",
+        edit: { kind: "break", entry: changed },
+      });
+      if (preview) propose(preview);
+    } catch (error) {
+      notify(
+        error instanceof Error ? error.message : "Could not change the break.",
+      );
+    }
+  }
+  const timer = (action: Action) => run(action, snapshot.state.meta.version);
+  return (
+    <ContextMenu
+      anchor={anchor}
+      label={`Break actions for ${entry.title}`}
+      dismiss={dismiss}
+    >
+      {!running && !entry.archived && (
+        <button
+          role="menuitem"
+          disabled={snapshot.active?.activity.category === "break"}
+          onClick={() => timer({ kind: "start_break", id: entry.id })}
+        >
+          {paused ? "Resume break" : "Start break"}
+        </button>
+      )}
+      {running && !entry.archived && (
+        <button
+          role="menuitem"
+          onClick={() => timer({ kind: "pause_break", id: entry.id })}
+        >
+          Pause break
+        </button>
+      )}
+      {(running || paused) && (
+        <button
+          role="menuitem"
+          onClick={() =>
+            timer(
+              running
+                ? { kind: "stop" }
+                : { kind: "end_paused_break", id: entry.id },
+            )
+          }
+        >
+          End break
+        </button>
+      )}
+      {running && snapshot.state.meta.resume_stack.length > 0 && (
+        <button
+          role="menuitem"
+          onClick={() =>
+            timer({ kind: "finish", resume: true, recovery: false })
+          }
+        >
+          End break & resume previous
+        </button>
+      )}
+      {!entry.archived && (
+        <>
+          <div role="separator" />
+          {canShorten && (
+            <button
+              role="menuitem"
+              onClick={() => {
+                const end = firstEnd();
+                if (end < entry.end) void review({ ...entry, end });
+              }}
+            >
+              End planned break…
+            </button>
+          )}
+          <button role="menuitem" onClick={edit}>
+            Edit break…
+          </button>
+          {moveRemaining && (
+            <button role="menuitem" onClick={moveRemaining}>
+              Move remaining time…
+            </button>
+          )}
+          <button
+            role="menuitem"
+            className="danger-text"
+            onClick={() => {
+              void review({ ...entry, archived: true });
+            }}
+          >
+            Remove planned break…
+          </button>
+        </>
+      )}
+    </ContextMenu>
+  );
+}
+
 export function BreakChip({
   position,
   snapshot,
@@ -225,6 +353,7 @@ export function BreakChip({
   notify: (message: string) => void;
 }) {
   const { item: entry, column, columns } = position;
+  const paused = snapshot.state.meta.paused_break_ids.includes(entry.id);
   const drag = useRef<{
     y: number;
     mode: "move" | "resize";
@@ -270,6 +399,7 @@ export function BreakChip({
     if (reply.preview) propose(reply.preview);
   }
   function begin(event: PointerEvent<HTMLElement>, mode: "move" | "resize") {
+    if (event.button !== 0) return;
     event.stopPropagation();
     if (mode === "move" && entry.start <= Math.max(snapshot.now, Date.now()))
       return;
@@ -281,6 +411,8 @@ export function BreakChip({
     <div
       role="button"
       tabIndex={0}
+      data-break-id={entry.id}
+      aria-haspopup="menu"
       aria-label={`${entry.title} break, planned ${clock(entry.start, snapshot.state.meta.calendar.timezone)}, ${duration((entry.end - entry.start) / 1000)}. Enter to edit; arrow keys move five minutes; Shift and arrow keys resize.`}
       title={`${entry.title} · ${clock(shownStart, snapshot.state.meta.calendar.timezone)}–${clock(shownEnd, snapshot.state.meta.calendar.timezone)} · ${duration((shownEnd - shownStart) / 1000)}${entry.start !== entry.preferred_start ? " · moved after work" : ""}`}
       className={`break-chip ${entry.break_type} ${geometry.height < 40 ? "condensed-interval" : ""} ${geometry.height < 18 ? "interval-callout" : ""} ${ghost ? "dragging" : ""} ${moveRemaining ? "with-move-remaining" : ""}`}
@@ -337,6 +469,7 @@ export function BreakChip({
         </strong>
         <small>
           {duration((shownEnd - shownStart) / 1000)}
+          {paused && " · Paused"}
           {!compact &&
             ` · ${clock(shownStart, snapshot.state.meta.calendar.timezone)}–${clock(shownEnd, snapshot.state.meta.calendar.timezone)}`}
         </small>

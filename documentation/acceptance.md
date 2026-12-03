@@ -522,3 +522,9 @@ The Reschedule form previews and saves the selected task's reservation. Overdue 
 Chromium reproduced the extra backlog row before the fix. It now checks one review row, one deadline option, preserved bookings and recorded time, and persistence after reopening. Nine related Chromium workflows passed across focused runs using private data. `pnpm verify` passed.
 
 The Tauri release binary built successfully.
+
+## Break card actions
+
+Right-click or Shift+F10 opens the break menu from Planned or the live Actual card in Day and Week. Pause closes the current recording and clears the timer. Resume records a new interval at the time of the click. Ending a live break can resume eligible previous work. Ending a paused break leaves any current activity running. Shortening, moving or removing the planned break still requires review and preserves recorded time.
+
+The schema 8 upgrade test verifies a backup before schema 9, a pause across reopen, separate recordings and ending a paused break during other work. Five Chromium workflows passed with private data, including the existing task menu and pointer/keyboard break actions. The new workflow also verifies cancellation and application of a planned early end and removal with the recording history intact. `pnpm verify` and the Tauri release build passed.

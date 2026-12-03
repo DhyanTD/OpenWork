@@ -6978,3 +6978,200 @@ test("rescheduling one ticket leaves overdue backlog out of the review and plan"
     board.getByRole("region", { name: "Unscheduled", exact: true }),
   ).toContainText("Overdue backlog");
 });
+
+test("break context menus control tracking and review changes to the plan", async ({
+  page,
+}) => {
+  const now = Date.now();
+  const offset = 12 - new Date(now).getUTCHours();
+  const zone =
+    offset === 0
+      ? "UTC"
+      : `Etc/GMT${offset > 0 ? "-" : "+"}${Math.abs(offset)}`;
+  const date = localDate(now, zone);
+  const request = async (body: Request): Promise<Reply> => {
+    const reply: Reply = await (
+      await page.request.post("/__openwork", { data: body })
+    ).json();
+    expect(reply.error).toBeNull();
+    return reply;
+  };
+  const get = async () => (await request({ kind: "snapshot", date })).snapshot!;
+  const execute = async (
+    action: Extract<Request, { kind: "execute" }>["action"],
+  ) =>
+    request({
+      kind: "execute",
+      operation: randomUUID(),
+      expected: (await get()).state.meta.version,
+      action,
+    });
+  await execute({ kind: "stop" });
+  await execute({
+    kind: "save_calendar",
+    calendar: {
+      ...(await get()).state.meta.calendar,
+      timezone: zone,
+      accepted: true,
+      workdays: [1, 2, 3, 4, 5, 6, 7],
+      start_minute: 0,
+      end_minute: 1440,
+      break_start: 0,
+      break_end: 0,
+      holidays: [],
+    },
+  });
+  await execute({
+    kind: "create_project",
+    name: "Break menu fixture",
+    color: "#729ce7",
+  });
+  const project = (await get()).state.projects.find(
+    (item) => item.name === "Break menu fixture",
+  )!;
+  const task = "Work before coffee";
+  await execute({
+    kind: "create_task",
+    project_id: project.id,
+    title: task,
+    estimate_seconds: 1800,
+    deadline: null,
+    priority: "normal",
+    timer_mode: "manual",
+  });
+  const fixture = await get();
+  for (const entry of fixture.state.breaks) {
+    if (
+      !entry.archived &&
+      entry.end > fixture.now &&
+      entry.start < fixture.now + 41 * 60_000
+    ) {
+      await execute({
+        kind: "apply_timeline",
+        edit: { kind: "break", entry: { ...entry, archived: true } },
+        anchor: (await get()).now,
+        extend_deadlines: [],
+        reason: "Clear overlapping break fixtures",
+      });
+    }
+  }
+  const start = (await get()).now + 4000;
+  const entry = {
+    id: `break-${randomUUID()}`,
+    title: "Review coffee",
+    break_type: "coffee",
+    preferred_start: start,
+    start,
+    end: start + 40 * 60_000,
+    mode: "at_time",
+    archived: false,
+  };
+  await execute({
+    kind: "apply_timeline",
+    edit: { kind: "break", entry },
+    anchor: start - 4000,
+    extend_deadlines: [],
+    reason: "Plan a private break",
+  });
+  await page.goto("/");
+  const planned = page.getByRole("button", {
+    name: /^Review coffee break, planned/,
+  });
+  const live = page.locator(".time-lane.actual .recording[data-break-id]");
+  const menu = page.getByRole("menu", {
+    name: "Break actions for Review coffee",
+  });
+  const item = (name: string) =>
+    menu.getByRole("menuitem", { name, exact: true });
+  const rightClick = (card = planned) => card.click({ button: "right" });
+  const dialog = page.getByRole("dialog");
+  await expect(planned).toBeVisible();
+  await expect.poll(() => Date.now()).toBeGreaterThan(start);
+  await rightClick();
+  await expect(item("Start break")).toBeFocused();
+  await item("End planned break…").click();
+  await expect(
+    dialog.getByRole("heading", { name: "Review changes" }),
+  ).toBeVisible();
+  await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
+  expect((await get()).state.breaks.find((b) => b.id === entry.id)).toEqual(
+    entry,
+  );
+
+  await rightClick();
+  await item("Start break").click();
+  await expect(live).toBeVisible();
+  await rightClick(live);
+  await item("Pause break").click();
+  await expect(live).toHaveCount(0);
+  await expect(planned).toContainText("Paused");
+  const paused = await get();
+  expect(paused.active).toBeNull();
+  const first = paused.state.segments.find(
+    (s) => s.activity.title === entry.title,
+  )!;
+  expect(first.end).toBeGreaterThan(first.start);
+
+  await page.reload();
+  await expect(planned).toContainText("Paused");
+  await page
+    .getByRole("button", { name: `Start ${task} on day board` })
+    .click();
+  await expect(
+    page.getByRole("region", { name: "Activity timer" }),
+  ).toContainText(task);
+  await planned.press("Shift+F10");
+  await expect(item("Resume break")).toBeFocused();
+  await item("Resume break").press("Enter");
+  await expect(live).toBeVisible();
+  await rightClick(live);
+  await item("End break & resume previous").click();
+  await expect(live).toHaveCount(0);
+  await expect(
+    page.getByRole("region", { name: "Activity timer" }),
+  ).toContainText(task);
+  const resumed = await get();
+  const records = resumed.state.segments.filter(
+    (s) => s.activity.title === entry.title,
+  );
+  expect(records).toHaveLength(2);
+  expect(records[0]).toEqual(first);
+  expect(records[1].start).toBeGreaterThan(first.end!);
+  expect(records[1].end).toBeLessThanOrEqual(resumed.active!.start);
+  expect(resumed.state.breaks.find((b) => b.id === entry.id)).toEqual(entry);
+
+  await rightClick();
+  await item("Start break").click();
+  await expect(live).toBeVisible();
+  await rightClick();
+  await item("End break").click();
+  await expect(live).toHaveCount(0);
+  const ended = await get();
+  expect(ended.active).toBeNull();
+  expect(
+    ended.state.segments.filter((s) => s.activity.title === entry.title),
+  ).toHaveLength(3);
+
+  await rightClick();
+  await item("End planned break…").click();
+  await applyReviewedSchedule(page);
+  await expect(dialog).toHaveCount(0);
+  const shortened = await get();
+  expect(
+    shortened.state.breaks.find((b) => b.id === entry.id)!.end,
+  ).toBeLessThan(entry.end);
+  expect(shortened.state.segments).toEqual(ended.state.segments);
+
+  await rightClick();
+  await item("Remove planned break…").click();
+  await expect(
+    dialog.getByText("Remove planned break", { exact: true }),
+  ).toBeVisible();
+  await applyReviewedSchedule(page);
+  await expect(planned).toHaveCount(0);
+  const after = await get();
+  expect(after.state.breaks.find((b) => b.id === entry.id)?.archived).toBe(
+    true,
+  );
+  expect(after.state.segments).toEqual(ended.state.segments);
+});
