@@ -9,7 +9,7 @@ pub fn validate_time(state: &Workspace, at: i64, edit: &TimelineEdit) -> AppResu
         } if *start < at => {
             return Err(AppError::new(
                 "validation",
-                "That start has passed. Drop the task again to find a new time.",
+                "That start has passed. Choose a new time.",
             ));
         }
         TimelineEdit::Break { entry } if !entry.archived => {
@@ -173,6 +173,7 @@ fn preview_task_schedule(
     edit: &TimelineEdit,
     task_id: &str,
     start: Option<i64>,
+    exact: bool,
 ) -> AppResult<Preview> {
     let index = state
         .tasks
@@ -193,47 +194,59 @@ fn preview_task_schedule(
     let scheduled = state.meta.plan.iter().any(|block| {
         block.task_id == task_id && (state.tasks[index].planned_start.is_some() || future(block))
     });
-    if scheduled == start.is_some() {
+    let rescheduling = exact && start.is_some();
+    if !rescheduling && scheduled == start.is_some() {
         return Err(AppError::new(
             "validation",
             "This task's schedule has already changed",
         ));
     }
+    if state
+        .meta
+        .plan
+        .iter()
+        .any(|block| future(block) && block.pinned)
+    {
+        return Err(AppError::new(
+            "schedule_conflict",
+            "Unpin this task's future reservations before changing its schedule",
+        ));
+    }
     let mut next = state.clone();
+    next.meta.plan.retain_mut(|block| {
+        if block.task_id == task_id {
+            block.end = block.end.min(at);
+        }
+        block.task_id != task_id || block.end > block.start
+    });
     let reason = if let Some(start) = start {
         task_planning::reserve(&mut next, task_id, start, at)?;
-        next.tasks[index].planned_start = next
+        let booked_start = next
             .meta
             .plan
             .iter()
             .filter(|block| future(block))
             .map(|block| block.start)
-            .min();
-        if next.tasks[index].planned_start.is_none() {
-            return Err(AppError::new(
-                "validation",
-                "Re-estimate the remaining work before scheduling this task",
-            ));
-        }
-        "Scheduled from the day board"
-    } else {
-        if state
-            .meta
-            .plan
-            .iter()
-            .any(|block| future(block) && block.pinned)
-        {
+            .min()
+            .ok_or_else(|| {
+                AppError::new(
+                    "validation",
+                    "Re-estimate the remaining work before scheduling this task",
+                )
+            })?;
+        if exact && booked_start != start {
             return Err(AppError::new(
                 "schedule_conflict",
-                "Unpin this task before unscheduling it",
+                "That start is outside working time or already reserved. Choose another start.",
             ));
         }
-        next.meta.plan.retain_mut(|block| {
-            if block.task_id == task_id {
-                block.end = block.end.min(at);
-            }
-            block.task_id != task_id || block.end > block.start
-        });
+        next.tasks[index].planned_start = Some(booked_start);
+        if exact {
+            "Scheduled task from selected start"
+        } else {
+            "Scheduled from the day board"
+        }
+    } else {
         next.tasks[index].planned_start = None;
         next.tasks[index].auto_start_at = None;
         "Moved to Unscheduled"
@@ -242,6 +255,7 @@ fn preview_task_schedule(
     let mut result = planner::current(&next, at, reason)?;
     // Other bookings stay accepted as-is. The planner contributes an effort forecast only.
     result.blocks = next.meta.plan;
+    result.breaks = next.breaks;
     result.conflicts.clear();
     result.warnings.clear();
     result.forecast_changes = Some(vec![]);
@@ -406,6 +420,18 @@ fn preview_move_remaining(
     Ok(result)
 }
 
+pub fn schedule_task(state: &Workspace, at: i64, task_id: &str, start: i64) -> AppResult<Preview> {
+    preview(
+        state,
+        at,
+        &TimelineEdit::TaskSchedule {
+            task_id: task_id.into(),
+            start: Some(start),
+            exact: Some(true),
+        },
+    )
+}
+
 pub fn preview(state: &Workspace, at: i64, edit: &TimelineEdit) -> AppResult<Preview> {
     if state.meta.recovery_required {
         return Err(AppError::new(
@@ -414,8 +440,13 @@ pub fn preview(state: &Workspace, at: i64, edit: &TimelineEdit) -> AppResult<Pre
         ));
     }
     validate_time(state, at, edit)?;
-    if let TimelineEdit::TaskSchedule { task_id, start } = edit {
-        return preview_task_schedule(state, at, edit, task_id, *start);
+    if let TimelineEdit::TaskSchedule {
+        task_id,
+        start,
+        exact,
+    } = edit
+    {
+        return preview_task_schedule(state, at, edit, task_id, *start, exact.unwrap_or(false));
     }
     if let TimelineEdit::MoveRemaining {
         reservation_id,

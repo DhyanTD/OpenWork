@@ -110,6 +110,9 @@ pub enum TimelineEdit {
     TaskSchedule {
         task_id: String,
         start: Option<i64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        exact: Option<bool>,
     },
     MoveRemaining {
         reservation_id: String,

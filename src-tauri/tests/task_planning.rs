@@ -84,6 +84,7 @@ fn unscheduling_preserves_elapsed_reservations_and_recorded_work() {
     let edit = TimelineEdit::TaskSchedule {
         task_id: task.id.clone(),
         start: None,
+        exact: None,
     };
     apply(&mut store, start(&task), at(11, 0));
     assert!(timeline::preview(&store.state, at(11, 5), &edit).is_err());

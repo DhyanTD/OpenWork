@@ -1,4 +1,4 @@
-use open_work::{actions, model::*, planner, store::Store, timeline, timer};
+use open_work::{actions, model::*, store::Store, timeline, timer};
 use std::sync::{Arc, Mutex};
 
 fn apply(store: &mut Store, action: Action, at: i64) {
@@ -491,7 +491,7 @@ fn explicit_reschedule_can_repair_a_skipped_deadline_without_backfilling_or_rest
         store.state.audit.last().unwrap().reason,
         "Auto-start skipped because the task deadline has passed"
     );
-    let review = planner::schedule_task(&store.state, at + 31_000, &task.id, at + 40_000).unwrap();
+    let review = timeline::schedule_task(&store.state, at + 31_000, &task.id, at + 40_000).unwrap();
     let option = review
         .deadline_options
         .iter()
@@ -502,10 +502,10 @@ fn explicit_reschedule_can_repair_a_skipped_deadline_without_backfilling_or_rest
     let invalid = store.execute_at(
         &id(),
         before.meta.version,
-        Action::ApplyPlan {
-            blocks: review.blocks.clone(),
+        Action::ApplyTimeline {
+            edit: review.edit.clone().unwrap(),
             anchor: review.anchor,
-            extend_deadlines: Some(vec![id()]),
+            extend_deadlines: vec![id()],
             reason: "Unknown extension rejected".into(),
         },
         at + 31_000,
@@ -514,10 +514,10 @@ fn explicit_reschedule_can_repair_a_skipped_deadline_without_backfilling_or_rest
     assert_eq!(store.state, before);
     apply(
         &mut store,
-        Action::ApplyPlan {
-            blocks: review.blocks,
+        Action::ApplyTimeline {
+            edit: review.edit.unwrap(),
             anchor: review.anchor,
-            extend_deadlines: Some(vec![task.id.clone()]),
+            extend_deadlines: vec![task.id.clone()],
             reason: "Reschedule and extend after explicit review".into(),
         },
         at + 31_000,
@@ -541,16 +541,16 @@ fn explicit_reschedule_can_repair_a_skipped_deadline_without_backfilling_or_rest
 fn failed_deadline_extension_rolls_back_deadline_plan_pending_start_and_audit() {
     let (_dir, mut store, at) = setup();
     let task = create(&mut store, at, at + 10_000, at + 20_000);
-    let review = planner::schedule_task(&store.state, at, &task.id, at + 30_000).unwrap();
+    let review = timeline::schedule_task(&store.state, at, &task.id, at + 30_000).unwrap();
     let before = store.state.clone();
     store.conn.execute_batch("CREATE TRIGGER reject_deadline BEFORE UPDATE OF data ON entities WHEN NEW.kind='task' BEGIN SELECT RAISE(ABORT,'reject fixture'); END;").unwrap();
     let result = store.execute_at(
         &id(),
         before.meta.version,
-        Action::ApplyPlan {
-            blocks: review.blocks,
+        Action::ApplyTimeline {
+            edit: review.edit.unwrap(),
             anchor: review.anchor,
-            extend_deadlines: Some(vec![task.id]),
+            extend_deadlines: vec![task.id],
             reason: "Atomic extension".into(),
         },
         at,

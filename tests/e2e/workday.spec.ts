@@ -991,9 +991,10 @@ test("break chips and task duration changes are reviewed before saving", async (
     await request({ kind: "schedule_task", task_id: task.id, start })
   ).preview!;
   await execute({
-    kind: "apply_plan",
+    kind: "apply_timeline",
     anchor: scheduled.anchor,
-    blocks: scheduled.blocks,
+    edit: scheduled.edit!,
+    extend_deadlines: [],
     reason: "Break fixture start",
   });
   await page.reload();
@@ -1233,8 +1234,9 @@ test("started task and break ends resize with a live lower bound", async ({
     await request({ kind: "schedule_task", task_id: task.id, start })
   ).preview!;
   await execute({
-    kind: "apply_plan",
-    blocks: scheduled.blocks,
+    kind: "apply_timeline",
+    edit: scheduled.edit!,
+    extend_deadlines: [],
     anchor: scheduled.anchor,
     reason: "Live gesture fixture",
   });
@@ -1484,8 +1486,9 @@ test("planned handles and recorded duration corrections work directly on the tim
     await request({ kind: "schedule_task", task_id: task.id, start: reserveAt })
   ).preview!;
   await execute({
-    kind: "apply_plan",
-    blocks: proposal.blocks,
+    kind: "apply_timeline",
+    edit: proposal.edit!,
+    extend_deadlines: [],
     anchor: proposal.anchor,
     reason: "Visible short task handle fixture",
   });
@@ -4569,8 +4572,9 @@ test("fixed coffee breaks have accurate visual boundaries beside the displaced t
     await request({ kind: "schedule_task", task_id: task.id, start })
   ).preview!;
   await execute({
-    kind: "apply_plan",
-    blocks: scheduled.blocks,
+    kind: "apply_timeline",
+    edit: scheduled.edit!,
+    extend_deadlines: [],
     anchor: scheduled.anchor,
     reason: "Accept private coffee fixture",
   });
@@ -6863,4 +6867,114 @@ test("right-click opens the same task actions on cards and rows", async ({
           ?.status,
     )
     .toBe("open");
+});
+
+test("rescheduling one ticket leaves overdue backlog out of the review and plan", async ({
+  page,
+}) => {
+  const now = Date.now();
+  const date = localDate(now, "UTC");
+  const day = localDate(now + 3 * 86_400_000, "UTC");
+  const at = (time: string) => Date.parse(`${day}T${time}:00Z`);
+  const request = async (body: Request): Promise<Reply> => {
+    const reply: Reply = await (
+      await page.request.post("/__openwork", { data: body })
+    ).json();
+    expect(reply.error).toBeNull();
+    return reply;
+  };
+  const get = async () => (await request({ kind: "snapshot", date })).snapshot!;
+  const execute = async (
+    action: Extract<Request, { kind: "execute" }>["action"],
+  ) =>
+    request({
+      kind: "execute",
+      operation: randomUUID(),
+      expected: (await get()).state.meta.version,
+      action,
+    });
+  await execute({
+    kind: "save_calendar",
+    calendar: {
+      ...(await get()).state.meta.calendar,
+      timezone: "UTC",
+      accepted: true,
+      workdays: [1, 2, 3, 4, 5, 6, 7],
+      start_minute: 0,
+      end_minute: 1440,
+      break_start: 0,
+      break_end: 0,
+      holidays: [],
+    },
+  });
+  await execute({
+    kind: "create_project",
+    name: "Reschedule fixture",
+    color: "#729ce7",
+  });
+  const project = (await get()).state.projects.find(
+    (item) => item.name === "Reschedule fixture",
+  )!;
+  const draft = {
+    kind: "create_task",
+    project_id: project.id,
+    estimate_seconds: 1800,
+    deadline: now - 86_400_000,
+    priority: "normal",
+    timer_mode: "manual",
+  } as const;
+  const target = "Change one booking";
+  await execute({ ...draft, title: "Overdue backlog" });
+  await execute({ ...draft, title: target, planned_start: at("08:00") });
+  await execute({
+    ...draft,
+    title: "Keep its booking",
+    planned_start: at("10:00"),
+  });
+  const before = await get();
+  const id = before.state.tasks.find((task) => task.title === target)!.id;
+  const otherBookings = before.state.meta.plan.filter(
+    (block) => block.task_id !== id,
+  );
+  await page.goto("/");
+  await page.getByLabel("Timeline date", { exact: true }).fill(day);
+  const board = page.getByRole("region", { name: "Tasks by day" });
+  await board
+    .getByRole("button", { name: `Open ${target} details` })
+    .click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Reschedule…" }).click();
+  const dialog = page.getByRole("dialog");
+  await taskDateTime(dialog, "Start").fill(`${day}T09:00`);
+  await dialog.getByRole("button", { name: "Preview schedule" }).click();
+  const changes = dialog.getByRole("table", { name: "Schedule changes" });
+  await expect(
+    changes.getByRole("cell", { name: target, exact: true }),
+  ).toBeVisible();
+  await expect(changes.getByRole("row")).toHaveCount(2);
+  await expect(changes.getByRole("checkbox", { name: /^Extend / })).toHaveCount(
+    1,
+  );
+  expect((await get()).state.meta.plan).toEqual(before.state.meta.plan);
+  await applyReviewedSchedule(page);
+  await expect(dialog).toHaveCount(0);
+  const after = await get();
+  expect(after.state.meta.plan.filter((block) => block.task_id !== id)).toEqual(
+    otherBookings,
+  );
+  expect(after.state.tasks.filter((task) => task.id !== id)).toEqual(
+    before.state.tasks.filter((task) => task.id !== id),
+  );
+  expect(after.state.tasks.find((task) => task.id === id)).toMatchObject({
+    planned_start: at("09:00"),
+    deadline: draft.deadline,
+  });
+  expect(after.state.segments).toEqual(before.state.segments);
+  await page.reload();
+  await page.getByLabel("Timeline date", { exact: true }).fill(day);
+  await expect(
+    board.getByRole("button", { name: `Open ${target} details` }),
+  ).toBeVisible();
+  await expect(
+    board.getByRole("region", { name: "Unscheduled", exact: true }),
+  ).toContainText("Overdue backlog");
 });

@@ -821,7 +821,12 @@ impl Store {
                 reply.preview = Some(crate::timeline::preview(&self.state, at, &edit)?);
             }
             Request::ScheduleTask { task_id, start } => {
-                reply.preview = Some(planner::schedule_task(&self.state, at, &task_id, start)?);
+                reply.preview = Some(crate::timeline::schedule_task(
+                    &self.state,
+                    at,
+                    &task_id,
+                    start,
+                )?);
             }
             Request::Report { date, project_id } => {
                 let project = reports::resolve_project(&self.state, project_id.as_deref())?;

@@ -163,7 +163,7 @@ fn optional_estimate_scenarios_use_same_planner() {
     assert_eq!(p.forecasts[0].low_finish, Some(time(10, 0)));
     assert_eq!(p.forecasts[0].high_finish, Some(time(12, 0)));
 }
-use open_work::{actions, model::*, planner, reports, store::Store};
+use open_work::{actions, model::*, planner, reports, store::Store, timeline};
 fn time(hour: u32, minute: u32) -> i64 {
     Utc.with_ymd_and_hms(2026, 10, 30, hour, minute, 0)
         .unwrap()
@@ -987,7 +987,7 @@ fn explicit_future_start_is_separate_from_due_date_and_persists_on_the_selected_
             < monday
     );
     let before = store.state.clone();
-    let preview = planner::schedule_task(&store.state, time(9, 0), &task.id, monday).unwrap();
+    let preview = timeline::schedule_task(&store.state, time(9, 0), &task.id, monday).unwrap();
     assert_eq!(store.state, before); // Cancel/preview makes no durable changes.
     let reservation = preview
         .blocks
@@ -1000,9 +1000,9 @@ fn explicit_future_start_is_separate_from_due_date_and_persists_on_the_selected_
     );
     apply(
         &mut store,
-        Action::ApplyPlan {
-            extend_deadlines: None,
-            blocks: preview.blocks,
+        Action::ApplyTimeline {
+            extend_deadlines: vec![],
+            edit: preview.edit.unwrap(),
             anchor: preview.anchor,
             reason: preview.reason,
         },
@@ -1095,7 +1095,7 @@ fn scheduled_remaining_work_skips_breaks_fixed_events_and_other_manual_reservati
         },
         time(9, 0),
     );
-    let preview = planner::schedule_task(&store.state, time(9, 0), &task, monday).unwrap();
+    let preview = timeline::schedule_task(&store.state, time(9, 0), &task, monday).unwrap();
     assert!(preview.conflicts.is_empty());
     assert!(preview.blocks.contains(&protected));
     let parts: Vec<_> = preview
@@ -1133,7 +1133,7 @@ fn explicit_schedule_rejects_unavailable_starts_and_preserves_task_pins() {
         time(20, 0),
         time(9, 0) + 100 * 86_400_000,
     ] {
-        assert!(planner::schedule_task(&store.state, time(9, 0), &task, start).is_err());
+        assert!(timeline::schedule_task(&store.state, time(9, 0), &task, start).is_err());
     }
     assert_eq!(store.state, before);
     apply(
@@ -1154,6 +1154,6 @@ fn explicit_schedule_rejects_unavailable_starts_and_preserves_task_pins() {
         time(9, 0),
     );
     let pinned = store.state.clone();
-    assert!(planner::schedule_task(&store.state, time(9, 0), &task, time(15, 0)).is_err());
+    assert!(timeline::schedule_task(&store.state, time(9, 0), &task, time(15, 0)).is_err());
     assert_eq!(store.state, pinned);
 }

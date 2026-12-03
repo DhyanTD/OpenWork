@@ -454,7 +454,7 @@ fn intentional_splits_pins_and_real_fixed_gaps_keep_their_boundaries() {
         end: at(12, 0),
         archived: false,
     });
-    let preview = planner::schedule_task(&store.state, at(10, 30), &task.id, at(11, 0)).unwrap();
+    let preview = timeline::schedule_task(&store.state, at(10, 30), &task.id, at(11, 0)).unwrap();
     assert!(preview.conflicts.is_empty());
     assert_eq!(preview.blocks.len(), 2);
     assert_eq!(
