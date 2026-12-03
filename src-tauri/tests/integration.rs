@@ -44,6 +44,7 @@ fn prepare(store: &mut Store, connection: &str) -> String {
                 title: "Synthetic work".into(),
                 category: "support".into(),
                 notes: String::new(),
+                manual_stop: None,
             },
             start: at - 600_000,
             end: at - 60_000,

@@ -54,6 +54,7 @@ fn setup() -> (tempfile::TempDir, Store, Activity) {
         title: "Planned work".into(),
         category: "focus".into(),
         notes: String::new(),
+        manual_stop: None,
     };
     (dir, store, activity)
 }
@@ -428,7 +429,7 @@ fn schema_six_upgrade_preserves_choices_and_rolls_back_with_a_consistent_backup(
                     .query_row("SELECT max(version) FROM schema_versions", [], |r| r
                         .get::<_, i64>(0))
                     .unwrap(),
-                9
+                10
             );
         }
         assert!(std::fs::read_dir(dir.path().join("backups"))
@@ -541,7 +542,7 @@ fn break_pause_survives_reopen_and_ending_it_leaves_other_work_running() {
         .unwrap();
     store
         .conn
-        .execute("DELETE FROM schema_versions WHERE version=9", [])
+        .execute("DELETE FROM schema_versions WHERE version>=9", [])
         .unwrap();
     drop(store);
     let mut store = Store::open(dir.path()).unwrap();
@@ -552,7 +553,7 @@ fn break_pause_survives_reopen_and_ending_it_leaves_other_work_running() {
         })
         .unwrap()
     };
-    assert_eq!(version(&store.conn), 9);
+    assert_eq!(version(&store.conn), 10);
     assert!(std::fs::read_dir(dir.path().join("backups"))
         .unwrap()
         .filter_map(Result::ok)
@@ -593,4 +594,83 @@ fn break_pause_survives_reopen_and_ending_it_leaves_other_work_running() {
     assert_eq!(store.state.segments[1].end, Some(AT + 6000));
     assert_eq!(store.state.breaks, before.breaks);
     assert_eq!(store.state.meta.plan, before.meta.plan);
+}
+
+#[test]
+fn a_task_can_resume_manually_after_its_planned_finish() {
+    let (dir, mut store, activity) = setup();
+    let task_id = activity.task_id.clone().unwrap();
+    let plan = store.state.meta.plan.clone();
+    let finish = plan.iter().map(|block| block.end).max().unwrap();
+    let task = store.state.tasks[0].clone();
+    let resume = Action::ResumeTaskManually { task_id };
+    apply(
+        &mut store,
+        Action::Start {
+            activity: activity.clone(),
+        },
+        finish - 5000,
+    );
+    apply(&mut store, Action::StopAtDeadline, finish);
+    let first = store.state.segments[0].clone();
+    assert_eq!(first.end, Some(finish));
+
+    // A legacy install retains the previous timed session through the upgrade.
+    store
+        .conn
+        .execute("DELETE FROM schema_versions WHERE version=10", [])
+        .unwrap();
+    drop(store);
+    let mut store = Store::open(dir.path()).unwrap();
+    assert!(std::fs::read_dir(dir.path().join("backups"))
+        .unwrap()
+        .filter_map(Result::ok)
+        .filter(|entry| entry.path().extension().is_some_and(|ext| ext == "sqlite"))
+        .any(|entry| rusqlite::Connection::open(entry.path())
+            .unwrap()
+            .query_row("SELECT max(version) FROM schema_versions", [], |row| row
+                .get::<_, i64>(0))
+            .unwrap()
+            == 9));
+
+    let after_gap = finish + 60_000;
+    let mut ordinary_activity = activity.clone();
+    ordinary_activity.manual_stop = Some(true);
+    assert!(store
+        .execute_at(
+            &id(),
+            store.state.meta.version,
+            Action::Start {
+                activity: ordinary_activity
+            },
+            after_gap
+        )
+        .is_err());
+    apply(&mut store, resume, after_gap);
+    assert_eq!(store.state.segments[0], first);
+    let second = actions::active(&store.state).unwrap();
+    assert_eq!(second.start, after_gap);
+    assert_eq!(second.activity.manual_stop, Some(true));
+    assert!(actions::due_timer_limit(&store.state, after_gap + 5000).is_none());
+
+    drop(store);
+    let mut store = Store::open(dir.path()).unwrap();
+    assert!(store.state.meta.recovery_required);
+    apply(
+        &mut store,
+        Action::ResolveGap {
+            mode: "split".into(),
+        },
+        after_gap + 8000,
+    );
+    assert_eq!(store.state.segments[1].end, Some(after_gap));
+    assert_eq!(
+        actions::active(&store.state).unwrap().start,
+        after_gap + 8000
+    );
+    assert!(actions::due_timer_limit(&store.state, after_gap + 9000).is_none());
+    apply(&mut store, Action::Stop, after_gap + 10_000);
+    assert!(actions::active(&store.state).is_none());
+    assert_eq!(store.state.tasks[0], task);
+    assert_eq!(store.state.meta.plan, plan);
 }

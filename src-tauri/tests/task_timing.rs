@@ -205,6 +205,7 @@ fn start_suggestion_skips_the_live_cutoff_and_chained_bookings() {
                     title: "Running".into(),
                     category: "focus".into(),
                     notes: "".into(),
+                    manual_stop: None,
                 },
             },
             at(),

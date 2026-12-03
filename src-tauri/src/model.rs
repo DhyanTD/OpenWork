@@ -151,6 +151,9 @@ pub struct Activity {
     pub title: String,
     pub category: String,
     pub notes: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub manual_stop: Option<bool>,
 }
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, TS)]
 pub struct Segment {
@@ -505,6 +508,9 @@ pub enum Action {
         segment_id: String,
     },
     ResumeTask {
+        task_id: String,
+    },
+    ResumeTaskManually {
         task_id: String,
     },
     StartBreak {

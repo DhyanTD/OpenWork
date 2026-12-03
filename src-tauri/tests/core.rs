@@ -50,6 +50,7 @@ fn aggregate_rounding_and_source_coverage() {
                     title: "Support".into(),
                     category: "support".into(),
                     notes: String::new(),
+                    manual_stop: None,
                 },
                 start: time(9, 0) + i * 20_000,
                 end: time(9, 0) + (i + 1) * 20_000,
@@ -236,6 +237,7 @@ fn activity(task: &str) -> Activity {
         title: "Task A".into(),
         category: "focus".into(),
         notes: String::new(),
+        manual_stop: None,
     }
 }
 #[test]
@@ -743,6 +745,7 @@ fn project_report_counts_only_activity_recorded_for_that_project() {
                     project_id,
                     task_id,
                     notes: "Private note".into(),
+                    manual_stop: None,
                 },
                 start: time(9, start),
                 end: time(9, start + 10),

@@ -72,6 +72,7 @@ fn start(task: &Task) -> Action {
             title: task.title.clone(),
             category: "focus".into(),
             notes: String::new(),
+            manual_stop: None,
         },
     }
 }

@@ -56,6 +56,7 @@ fn volume_budget() {
                 title: "Historical fixture".into(),
                 category: "focus".into(),
                 notes: String::new(),
+                manual_stop: None,
             },
             start,
             end: Some(start + 300_000),
@@ -78,6 +79,7 @@ fn volume_budget() {
             title: "Capture benchmark".into(),
             category: "focus".into(),
             notes: String::new(),
+            manual_stop: None,
         };
         store
             .execute_at(

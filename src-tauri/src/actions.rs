@@ -58,6 +58,9 @@ fn stop(state: &mut Workspace, at: i64) {
     }
 }
 pub fn activity_timer_limit(state: &Workspace, activity: &Activity) -> Option<i64> {
+    if activity.manual_stop == Some(true) {
+        return None;
+    }
     let task = state
         .tasks
         .iter()
@@ -106,6 +109,7 @@ fn validate_start_time(state: &Workspace, activity: &Activity, at: i64) -> AppRe
         .find(|t| Some(&t.id) == activity.task_id.as_ref())
     {
         if task.timer_mode == TimerMode::Planned
+            && activity.manual_stop != Some(true)
             && activity_timer_limit(state, activity).is_none_or(|end| end <= at)
         {
             return Err(AppError::new(
@@ -247,6 +251,7 @@ fn focus_activity(task: &Task) -> Activity {
         title: task.title.clone(),
         category: "focus".into(),
         notes: String::new(),
+        manual_stop: None,
     }
 }
 pub(crate) fn begin_auto_start(state: &mut Workspace, task: &Task, at: i64) -> AppResult<()> {
@@ -843,6 +848,7 @@ pub fn apply(state: &mut Workspace, action: Action, at: i64) -> AppResult<Option
             }));
         }
         Action::Start { mut activity } => {
+            activity.manual_stop = None;
             validate_activity(state, &mut activity)?;
             validate_start_time(state, &activity, at)?;
             // A repeated start is not a switch. Preserve the running interval,
@@ -886,6 +892,38 @@ pub fn apply(state: &mut Workspace, action: Action, at: i64) -> AppResult<Option
                 .ok_or_else(|| AppError::new("validation", "This task is no longer paused"))?;
             start(state, focus_activity(task), at, None)?;
         }
+        Action::ResumeTaskManually { task_id } => {
+            if active(state).is_some() {
+                return Err(AppError::new(
+                    "validation",
+                    "Pause or stop the running activity first",
+                ));
+            }
+            let task = state
+                .tasks
+                .iter()
+                .find(|task| task.id == task_id && task.plannable())
+                .ok_or_else(|| AppError::new("validation", "Choose an unfinished task"))?;
+            let mut activity = focus_activity(task);
+            if task.timer_mode != TimerMode::Planned
+                || activity_timer_limit(state, &activity).is_some_and(|end| end > at)
+            {
+                return Err(AppError::new("validation", "Use this task's regular timer"));
+            }
+            let recorded = crate::task_time::closed_totals(state, at);
+            if !state.meta.paused_task_ids.contains(&task_id)
+                && !recorded
+                    .get(&task_id)
+                    .is_some_and(|time| time.confirmed_millis > 0 || time.approximate_millis > 0)
+            {
+                return Err(AppError::new(
+                    "validation",
+                    "Schedule a planned finish before starting new work",
+                ));
+            }
+            activity.manual_stop = Some(true);
+            start(state, activity, at, None)?;
+        }
         Action::StartBreak { id: break_id } => {
             let entry = state
                 .breaks
@@ -919,6 +957,7 @@ pub fn apply(state: &mut Workspace, action: Action, at: i64) -> AppResult<Option
                     title: entry.title,
                     category: "break".into(),
                     notes: format!("Planned break {}", entry.id),
+                    manual_stop: None,
                 },
                 at,
                 None,
@@ -988,6 +1027,7 @@ pub fn apply(state: &mut Workspace, action: Action, at: i64) -> AppResult<Option
                     title,
                     category,
                     notes: String::new(),
+                    manual_stop: None,
                 },
                 at,
                 Some(incident),
@@ -1014,6 +1054,7 @@ pub fn apply(state: &mut Workspace, action: Action, at: i64) -> AppResult<Option
                         title: "Regaining context".into(),
                         category: "recovery".into(),
                         notes: String::new(),
+                        manual_stop: None,
                     },
                     at,
                     previous.interruption_id,
@@ -1467,7 +1508,8 @@ pub fn apply(state: &mut Workspace, action: Action, at: i64) -> AppResult<Option
     if let Some(segment) = active(state) {
         if state.tasks.iter().any(|t| {
             Some(&t.id) == segment.activity.task_id.as_ref() && t.timer_mode == TimerMode::Planned
-        }) && activity_timer_limit(state, &segment.activity).is_none_or(|end| end < at)
+        }) && segment.activity.manual_stop != Some(true)
+            && activity_timer_limit(state, &segment.activity).is_none_or(|end| end < at)
         {
             return Err(AppError::new(
                 "validation",

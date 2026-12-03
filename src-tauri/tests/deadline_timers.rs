@@ -50,6 +50,7 @@ fn setup(mode: TimerMode, deadline: Option<i64>, at: i64) -> (tempfile::TempDir,
         project_id: Some(project),
         category: "focus".into(),
         notes: String::new(),
+        manual_stop: None,
     };
     (dir, store, activity)
 }
@@ -313,7 +314,7 @@ fn schema_two_upgrade_preserves_manual_defaults_and_failure_preserves_database()
                     .query_row("SELECT max(version) FROM schema_versions", [], |r| r
                         .get::<_, i64>(0))
                     .unwrap(),
-                9
+                10
             );
             let backup = std::fs::read_dir(dir.path().join("backups"))
                 .unwrap()

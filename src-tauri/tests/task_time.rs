@@ -40,6 +40,7 @@ fn setup() -> (tempfile::TempDir, Store, Activity) {
         title: "Measured task".into(),
         category: "focus".into(),
         notes: String::new(),
+        manual_stop: None,
     };
     (dir, store, activity)
 }

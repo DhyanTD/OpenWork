@@ -78,6 +78,7 @@ fn setup(running: bool) -> (tempfile::TempDir, Store, Block) {
                     title: task.title,
                     category: "focus".into(),
                     notes: String::new(),
+                    manual_stop: None,
                 },
             },
             at(11, 0),
@@ -141,6 +142,7 @@ fn moving_lunch_reuses_its_remaining_minutes_after_the_intervening_task() {
                 title: task.title,
                 category: "focus".into(),
                 notes: String::new(),
+                manual_stop: None,
             },
         },
         at(10, 32),
@@ -907,7 +909,7 @@ fn v1_upgrade_backs_up_and_preserves_original_records_and_calendar_baseline() {
             .query_row("SELECT max(version) FROM schema_versions", [], |r| r
                 .get::<_, i64>(0))
             .unwrap(),
-        9
+        10
     );
     let backup = std::fs::read_dir(directory.path().join("backups"))
         .unwrap()

@@ -65,6 +65,7 @@ fn start(task: &Task) -> Action {
             title: task.title.clone(),
             category: "focus".into(),
             notes: String::new(),
+            manual_stop: None,
         },
     }
 }
@@ -107,6 +108,7 @@ fn pause_survives_reopening_and_resume_records_only_new_work() {
                 title: "Call".into(),
                 category: "meeting".into(),
                 notes: String::new(),
+                manual_stop: None,
             },
         },
         20,
@@ -191,7 +193,7 @@ fn version_seven_workspace_is_backed_up_and_loads_without_paused_tasks() {
         })
         .unwrap()
     };
-    assert_eq!(version(&upgraded.conn), 9);
+    assert_eq!(version(&upgraded.conn), 10);
     assert_eq!(upgraded.state, before);
     assert!(std::fs::read_dir(dir.path().join("backups"))
         .unwrap()

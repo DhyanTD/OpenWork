@@ -233,6 +233,7 @@ fn archive_stops_only_its_timer_and_preserves_tasks_reports_and_restore_does_not
                 project_id: Some(project.id.clone()),
                 category: "focus".into(),
                 notes: "".into(),
+                manual_stop: None,
             },
         },
         at(16, 22, 40),
@@ -456,6 +457,7 @@ fn archiving_another_project_keeps_active_work_and_clears_only_archived_resume_e
         title: first.title,
         category: "focus".into(),
         notes: "".into(),
+        manual_stop: None,
     };
     store.state.meta.resume_stack.push(activity);
     apply(
@@ -477,6 +479,7 @@ fn archiving_another_project_keeps_active_work_and_clears_only_archived_resume_e
                 title: next.title,
                 category: "focus".into(),
                 notes: "".into(),
+                manual_stop: None,
             },
         },
         at(16, 22, 40),

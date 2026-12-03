@@ -62,6 +62,7 @@ fn activity(task: &Task) -> Activity {
         title: task.title.clone(),
         category: "focus".into(),
         notes: String::new(),
+        manual_stop: None,
     }
 }
 fn edit(store: &mut Store, task: &Task, enabled: bool, at: i64) {
