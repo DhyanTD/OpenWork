@@ -5983,6 +5983,7 @@ test("the day board moves tasks between Scheduled and Unscheduled", async ({
 }) => {
   const date = localDate(Date.now(), "UTC");
   const next = localDate(Date.now() + 86_400_000, "UTC");
+  const previous = localDate(Date.now() - 86_400_000, "UTC");
   const request = async (body: Request): Promise<Reply> => {
     const reply: Reply = await (
       await page.request.post("/__openwork", { data: body })
@@ -6119,7 +6120,8 @@ test("the day board moves tasks between Scheduled and Unscheduled", async ({
   await expect(page.getByLabel("Timeline date", { exact: true })).toHaveValue(
     next,
   );
-  await expect(board.getByRole("button", row)).toHaveCount(0);
+  await expect(backlog.getByRole("button", row)).toBeVisible();
+  await expect(board.getByRole("button", row)).toHaveCount(1);
   await openSidebarProject(page, project.name, "unsettled");
   const unsettled = page.getByRole("region", {
     name: `Unsettled ${project.name} project`,
@@ -6131,8 +6133,17 @@ test("the day board moves tasks between Scheduled and Unscheduled", async ({
   await expect(
     unsettled.getByRole("button", { name: title, exact: true }),
   ).toBeVisible();
-  await page.getByRole("button", { name: "Previous day", exact: true }).click();
+  const previousDay = page.getByRole("button", {
+    name: "Previous day",
+    exact: true,
+  });
+  await previousDay.click();
   await expect(backlog.getByRole("button", row)).toBeVisible();
+  await previousDay.click();
+  await expect(page.getByLabel("Timeline date", { exact: true })).toHaveValue(
+    previous,
+  );
+  await expect(backlog.getByRole("button", row)).toHaveCount(0);
   expect((await get()).state.meta.plan).toEqual(after.state.meta.plan);
 });
 

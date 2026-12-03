@@ -445,9 +445,12 @@ export function DayBoard({
         .sort(taskOrder),
     [blocksByTask, projects, snapshot.now, state.tasks],
   );
-  const backlog = unbooked.filter(
-    (task) => taskWorkTimestamp(task) >= snapshot.view_start,
-  );
+  const backlog = unbooked.filter((task) => {
+    const workAt = taskWorkTimestamp(task);
+    return task.planned_start === null
+      ? workAt < snapshot.view_end
+      : workAt >= snapshot.view_start;
+  });
   const days = useMemo(() => {
     const unbookedIds = new Set(unbooked.map((task) => task.id));
     const dateFormat = new Intl.DateTimeFormat("en-CA", {

@@ -469,11 +469,11 @@ Task resize review shows editable Planned start and end dates and times. Updatin
 
 `pnpm verify`, all 28 Chromium workflows and the Tauri release build passed. Browser coverage checks a non-five-minute start and end on another day, invalid ranges, cancel, apply, and the start lock after resizing live Actual work. It also verifies that previewing preserves saved reservations and that applying preserves recorded work. The compact 1000 × 700 review was inspected in Chromium.
 
-## Keep older unfinished work in Unsettled
+## Carry unscheduled work into later day plans
 
-The day board now uses the same work-date rule as the sidebar when listing unbooked tasks. Earlier unfinished entries remain available under Unsettled. A task released to backlog on its current work date can still be dragged back onto either day, and recorded history remains separate from current bookings.
+Unfinished tasks without a planned start or active reservation carry into the shared Unscheduled list on later days. The sidebar keeps their original date under Unsettled. Day navigation leaves saved reservations and work history intact.
 
-Before the fix, the browser regression found the previous day's unbooked task on the newer board. It now verifies that the task appears under Unsettled, returns when reviewing its own date and keeps the saved plan intact. `pnpm verify`, the Tauri release build, and six Chromium workflows passed. The browser checks included timer switching, both board drag directions, and task menus against private fixture data.
+The Chromium workflow books a task, releases it to Unscheduled, reloads and goes to the next day. It verifies one row on the board, a matching entry under Unsettled and no row when reviewing the day before creation. Five focused Chromium scenarios passed in one batch. The elapsed-meeting scenario passed separately in a fresh fixture after a reservation from an earlier scenario delayed its test timer. `pnpm verify` and the Tauri release build passed.
 
 ## Move remaining time from Planned
 
