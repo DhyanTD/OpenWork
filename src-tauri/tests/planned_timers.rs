@@ -428,7 +428,7 @@ fn schema_six_upgrade_preserves_choices_and_rolls_back_with_a_consistent_backup(
                     .query_row("SELECT max(version) FROM schema_versions", [], |r| r
                         .get::<_, i64>(0))
                     .unwrap(),
-                8
+                9
             );
         }
         assert!(std::fs::read_dir(dir.path().join("backups"))
@@ -510,4 +510,87 @@ fn background_worker_stops_at_planned_finish_without_renderer_requests() {
     }
     drop(shared);
     worker.join().unwrap();
+}
+
+#[test]
+fn break_pause_survives_reopen_and_ending_it_leaves_other_work_running() {
+    let (dir, mut store, activity) = setup();
+    let TimelineEdit::Break { entry } = coffee() else {
+        unreachable!()
+    };
+    let break_id = entry.id.clone();
+    apply(
+        &mut store,
+        Action::ApplyTimeline {
+            edit: TimelineEdit::Break { entry },
+            anchor: AT,
+            extend_deadlines: vec![],
+            reason: "Plan coffee".into(),
+        },
+        AT,
+    );
+    let before = store.state.clone();
+    let mut metadata = serde_json::to_value(&before.meta).unwrap();
+    metadata.as_object_mut().unwrap().remove("paused_break_ids");
+    store
+        .conn
+        .execute(
+            "UPDATE metadata SET data=?1 WHERE id=1",
+            [metadata.to_string()],
+        )
+        .unwrap();
+    store
+        .conn
+        .execute("DELETE FROM schema_versions WHERE version=9", [])
+        .unwrap();
+    drop(store);
+    let mut store = Store::open(dir.path()).unwrap();
+    assert_eq!(store.state, before);
+    let version = |conn: &rusqlite::Connection| {
+        conn.query_row("SELECT max(version) FROM schema_versions", [], |row| {
+            row.get::<_, i64>(0)
+        })
+        .unwrap()
+    };
+    assert_eq!(version(&store.conn), 9);
+    assert!(std::fs::read_dir(dir.path().join("backups"))
+        .unwrap()
+        .filter_map(Result::ok)
+        .filter(|entry| entry.path().extension().is_some_and(|ext| ext == "sqlite"))
+        .any(|entry| version(&rusqlite::Connection::open(entry.path()).unwrap()) == 8));
+    let start = || Action::StartBreak {
+        id: break_id.clone(),
+    };
+    let pause = || Action::PauseBreak {
+        id: break_id.clone(),
+    };
+    apply(&mut store, start(), AT + 1000);
+    apply(&mut store, pause(), AT + 2000);
+    assert!(actions::active(&store.state).is_none());
+    assert_eq!(store.state.segments[0].end, Some(AT + 2000));
+    drop(store);
+    let mut store = Store::open(dir.path()).unwrap();
+    assert_eq!(store.state.meta.paused_break_ids, vec![break_id.clone()]);
+    assert!(!store.state.meta.recovery_required);
+    apply(&mut store, start(), AT + 5000);
+    assert!(store.state.meta.paused_break_ids.is_empty());
+    assert_eq!(actions::active(&store.state).unwrap().start, AT + 5000);
+    apply(&mut store, pause(), AT + 6000);
+    apply(
+        &mut store,
+        Action::Start {
+            activity: activity.clone(),
+        },
+        AT + 7000,
+    );
+    apply(
+        &mut store,
+        Action::EndPausedBreak { id: break_id },
+        AT + 8000,
+    );
+    assert_eq!(actions::active(&store.state).unwrap().activity, activity);
+    assert!(store.state.meta.paused_break_ids.is_empty());
+    assert_eq!(store.state.segments[1].end, Some(AT + 6000));
+    assert_eq!(store.state.breaks, before.breaks);
+    assert_eq!(store.state.meta.plan, before.meta.plan);
 }

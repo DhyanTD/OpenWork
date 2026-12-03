@@ -50,6 +50,13 @@ pub fn close(state: &mut Workspace, at: i64) {
         segment.end = Some(at.max(segment.start));
     }
 }
+fn stop(state: &mut Workspace, at: i64) {
+    close(state, at);
+    state.meta.resume_stack.clear();
+    for incident in state.interruptions.iter_mut().filter(|i| i.end.is_none()) {
+        incident.end = Some(at);
+    }
+}
 pub fn activity_timer_limit(state: &Workspace, activity: &Activity) -> Option<i64> {
     let task = state
         .tasks
@@ -916,6 +923,34 @@ pub fn apply(state: &mut Workspace, action: Action, at: i64) -> AppResult<Option
                 at,
                 None,
             )?;
+            state.meta.paused_break_ids.retain(|id| id != &break_id);
+        }
+        Action::PauseBreak { id: break_id } => {
+            if !active(state).is_some_and(|segment| {
+                segment.activity.category == "break"
+                    && segment.activity.notes.strip_prefix("Planned break ")
+                        == Some(break_id.as_str())
+            }) || !state
+                .breaks
+                .iter()
+                .any(|entry| entry.id == break_id && !entry.archived)
+            {
+                return Err(AppError::new(
+                    "validation",
+                    "This planned break is no longer running",
+                ));
+            }
+            stop(state, at);
+            state.meta.paused_break_ids.push(break_id);
+        }
+        Action::EndPausedBreak { id: break_id } => {
+            if !state.meta.paused_break_ids.contains(&break_id) {
+                return Err(AppError::new(
+                    "validation",
+                    "This break is no longer paused",
+                ));
+            }
+            state.meta.paused_break_ids.retain(|id| id != &break_id);
         }
         Action::Interrupt {
             title,
@@ -1010,13 +1045,7 @@ pub fn apply(state: &mut Workspace, action: Action, at: i64) -> AppResult<Option
                 }
             }
         }
-        Action::Stop => {
-            close(state, at);
-            state.meta.resume_stack.clear();
-            for i in state.interruptions.iter_mut().filter(|i| i.end.is_none()) {
-                i.end = Some(at);
-            }
-        }
+        Action::Stop => stop(state, at),
         Action::StopAtDeadline => {
             if !stop_at_timer_limit(state, at)? {
                 return Ok(None);

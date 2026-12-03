@@ -311,6 +311,8 @@ pub struct Meta {
     pub resume_stack: Vec<Activity>,
     #[serde(default)]
     pub paused_task_ids: Vec<String>,
+    #[serde(default)]
+    pub paused_break_ids: Vec<String>,
     pub heartbeat: i64,
     pub recovery_required: bool,
     pub plan: Vec<Block>,
@@ -506,6 +508,12 @@ pub enum Action {
         task_id: String,
     },
     StartBreak {
+        id: String,
+    },
+    PauseBreak {
+        id: String,
+    },
+    EndPausedBreak {
         id: String,
     },
     Interrupt {

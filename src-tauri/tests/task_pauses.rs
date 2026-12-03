@@ -181,7 +181,7 @@ fn version_seven_workspace_is_backed_up_and_loads_without_paused_tasks() {
         .unwrap();
     store
         .conn
-        .execute("DELETE FROM schema_versions WHERE version=8", [])
+        .execute("DELETE FROM schema_versions WHERE version>=8", [])
         .unwrap();
     drop(store);
     let upgraded = Store::open(dir.path()).unwrap();
@@ -191,15 +191,11 @@ fn version_seven_workspace_is_backed_up_and_loads_without_paused_tasks() {
         })
         .unwrap()
     };
-    assert_eq!(version(&upgraded.conn), 8);
+    assert_eq!(version(&upgraded.conn), 9);
     assert_eq!(upgraded.state, before);
-    let backup = std::fs::read_dir(dir.path().join("backups"))
+    assert!(std::fs::read_dir(dir.path().join("backups"))
         .unwrap()
         .filter_map(Result::ok)
-        .find(|entry| entry.path().extension().is_some_and(|ext| ext == "sqlite"))
-        .unwrap();
-    assert_eq!(
-        version(&rusqlite::Connection::open(backup.path()).unwrap()),
-        7
-    );
+        .filter(|entry| entry.path().extension().is_some_and(|ext| ext == "sqlite"))
+        .any(|entry| version(&rusqlite::Connection::open(entry.path()).unwrap()) == 7));
 }
