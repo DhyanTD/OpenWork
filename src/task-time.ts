@@ -1,5 +1,6 @@
 import type { Action, Snapshot, Task } from "./contracts";
 import { timerDisplay } from "./timer-display";
+import { timerLimit } from "./timer-limit";
 
 export function taskStartLabel(task: Task, snapshot: Snapshot) {
   const recorded = snapshot.task_times[task.id];
@@ -7,6 +8,18 @@ export function taskStartLabel(task: Task, snapshot: Snapshot) {
     (recorded && recorded.confirmed_millis + recorded.approximate_millis > 0)
     ? "Resume"
     : "Start";
+}
+
+export function needsManualResume(
+  task: Task,
+  snapshot: Snapshot,
+  now = Math.max(snapshot.now, Date.now()),
+) {
+  return (
+    task.timer_mode === "planned" &&
+    taskStartLabel(task, snapshot) === "Resume" &&
+    (timerLimit(task, snapshot) ?? 0) <= now
+  );
 }
 
 export function taskStartAction(task: Task, snapshot: Snapshot): Action {

@@ -7175,3 +7175,120 @@ test("break context menus control tracking and review changes to the plan", asyn
   );
   expect(after.state.segments).toEqual(ended.state.segments);
 });
+
+test("an unfinished task can resume after its auto-stop at planned finish", async ({
+  page,
+}) => {
+  const date = localDate(Date.now(), "UTC");
+  const request = async (body: Request): Promise<Reply> => {
+    const reply: Reply = await (
+      await page.request.post("/__openwork", { data: body })
+    ).json();
+    expect(reply.error).toBeNull();
+    return reply;
+  };
+  const get = async () => (await request({ kind: "snapshot", date })).snapshot!;
+  const execute = async (
+    action: Extract<Request, { kind: "execute" }>["action"],
+  ) =>
+    request({
+      kind: "execute",
+      operation: randomUUID(),
+      expected: (await get()).state.meta.version,
+      action,
+    });
+  await execute({ kind: "stop" });
+  await execute({
+    kind: "save_calendar",
+    calendar: {
+      ...(await get()).state.meta.calendar,
+      timezone: "UTC",
+      accepted: true,
+      workdays: [1, 2, 3, 4, 5, 6, 7],
+      start_minute: 0,
+      end_minute: 1440,
+      break_start: 0,
+      break_end: 0,
+      holidays: [],
+    },
+  });
+  await execute({
+    kind: "create_project",
+    name: "Resume after finish fixture",
+    color: "#729ce7",
+  });
+  const project = (await get()).state.projects.find(
+    (p) => p.name === "Resume after finish fixture",
+  )!;
+  const title = "Finish the remaining work";
+  await execute({
+    kind: "create_task",
+    project_id: project.id,
+    title,
+    estimate_seconds: 7,
+    deadline: Date.now() - 3600000,
+    priority: "normal",
+    timer_mode: "planned",
+    planned_start: Date.now() + 2000,
+    auto_start: false,
+  });
+  const before = await get();
+  const task = before.state.tasks.find((t) => t.title === title)!;
+  const booking = before.state.meta.plan.find((b) => b.task_id === task.id)!;
+  await expect.poll(() => Date.now()).toBeGreaterThan(booking.start + 100);
+  await execute({
+    kind: "start",
+    activity: {
+      task_id: task.id,
+      project_id: project.id,
+      title,
+      category: "focus",
+      notes: "",
+    },
+  });
+  await expect
+    .poll(async () => (await get()).active, { timeout: 10_000 })
+    .toBeNull();
+  const stopped = await get();
+  const first = stopped.state.segments.find(
+    (s) => s.activity.task_id === task.id,
+  )!;
+  expect(first.end).toBe(booking.end);
+
+  await page.goto("/");
+  const board = page.getByRole("region", { name: "Tasks by day" });
+  const resume = board.getByRole("button", {
+    name: `Resume ${title} on day board`,
+  });
+  const dialog = page.getByRole("dialog").filter({
+    has: page.getByRole("heading", { name: "Resume task", exact: true }),
+  });
+  await expect(resume).toBeEnabled();
+  await resume.click();
+  await expect(dialog).toContainText("Stop this session manually.");
+  await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
+  expect((await get()).active).toBeNull();
+
+  await board.getByRole("button", { name: `Open ${title} details` }).click();
+  const inspector = page.getByRole("complementary", { name: "Task inspector" });
+  await inspector
+    .getByRole("button", { name: "Resume task", exact: true })
+    .click();
+  await dialog.getByRole("button", { name: "Resume now", exact: true }).click();
+  const timer = page.getByRole("region", { name: "Activity timer" });
+  await expect(timer).toContainText("Manual stop");
+  await expect(timer.getByLabel("Elapsed activity time")).not.toHaveText(
+    "00:00:00",
+  );
+  const resumed = await get();
+  expect(resumed.active?.activity.task_id).toBe(task.id);
+  expect(resumed.active!.start).toBeGreaterThan(first.end!);
+  expect(resumed.state.segments.find((s) => s.id === first.id)).toEqual(first);
+  await timer
+    .getByRole("button", { name: "Stop current activity", exact: true })
+    .click();
+  await expect(timer).toContainText("Not tracking");
+  const after = await get();
+  expect(after.state.meta.plan).toEqual(before.state.meta.plan);
+  expect(after.state.tasks.find((t) => t.id === task.id)).toEqual(task);
+});

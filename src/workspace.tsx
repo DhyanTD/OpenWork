@@ -46,7 +46,12 @@ import { Empty } from "./components";
 import { SidebarDisclosure } from "./SidebarDisclosure";
 import { TaskMenuButton, type TaskMenuAnchor } from "./TaskMenu";
 import { timerDisplay } from "./timer-display";
-import { elapsedTime, taskStartLabel, taskTime } from "./task-time";
+import {
+  elapsedTime,
+  needsManualResume,
+  taskStartLabel,
+  taskTime,
+} from "./task-time";
 import { ProjectMenu, type ProjectMode } from "./Projects";
 import { projectHours } from "./project-hours";
 import { autoStartDisplay } from "./auto-start-display";
@@ -204,12 +209,14 @@ function TaskTimerButton({
   const running = trackingTask(snapshot, task);
   const verb = running ? "Stop" : taskStartLabel(task, snapshot);
   const label = `${verb} ${task.title}${labelSuffix}`;
+  const manualResume = !running && needsManualResume(task, snapshot);
   const waiting =
     !running &&
     snapshot.active !== null &&
-    snapshot.state.meta.paused_task_ids.includes(task.id);
+    (manualResume || snapshot.state.meta.paused_task_ids.includes(task.id));
   const needsSchedule =
     !running &&
+    !manualResume &&
     task.timer_mode === "planned" &&
     (timerLimit(task, snapshot) ?? 0) <= Math.max(snapshot.now, Date.now());
   return (
@@ -221,7 +228,9 @@ function TaskTimerButton({
           ? "Pause or stop the running activity first"
           : needsSchedule
             ? "Schedule a future planned finish before starting this task"
-            : label
+            : manualResume
+              ? "Resume with manual stop for this session"
+              : label
       }
       disabled={
         waiting ||
@@ -1492,7 +1501,9 @@ export function TaskInspector({
           <div>
             <dt>Timer stops</dt>
             <dd>
-              {task.timer_mode === "manual"
+              {task.timer_mode === "manual" ||
+              (snapshot.active?.activity.task_id === task.id &&
+                snapshot.active.activity.manual_stop)
                 ? "Manual stop"
                 : timerLimit(task, snapshot) == null
                   ? "Schedule task"
@@ -1823,11 +1834,13 @@ export function TimerStrip({
         <small>
           {display && !display.running
             ? display?.label
-            : active
-              ? cutoff === null
-                ? `Started ${clock(active.start, snapshot.state.meta.calendar.timezone)}`
-                : `Stops ${clock(cutoff, snapshot.state.meta.calendar.timezone)}`
-              : null}
+            : active?.activity.manual_stop
+              ? "Manual stop"
+              : active
+                ? cutoff === null
+                  ? `Started ${clock(active.start, snapshot.state.meta.calendar.timezone)}`
+                  : `Stops ${clock(cutoff, snapshot.state.meta.calendar.timezone)}`
+                : null}
         </small>
       </div>
       {active ? (

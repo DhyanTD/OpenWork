@@ -46,13 +46,14 @@ import { ActualBlock, type CorrectTime } from "./ActualBlock";
 import { TimelineSessions } from "./TimelineSessions";
 import { timerDisplay } from "./timer-display";
 import { timerLimit } from "./timer-limit";
-import { taskStartAction, taskStartLabel } from "./task-time";
+import { needsManualResume, taskStartLabel } from "./task-time";
 import { boardTaskDragType } from "./workspace";
 type Props = {
   snapshot: Snapshot;
   propose: (preview: Preview) => void;
   notify: (message: string) => void;
   task: (task: Task) => void;
+  startTask: (task: Task, expected?: number) => void;
   segment?: (segment: Segment) => void;
   correct: CorrectTime;
   selectedTaskId?: string;
@@ -69,6 +70,7 @@ export default function Timeline({
   propose,
   notify,
   task,
+  startTask,
   compact = false,
   editEvent,
   segment: inspectSegment,
@@ -553,13 +555,16 @@ export default function Timeline({
                   : "Start";
               const cutoff = item ? timerLimit(item, snapshot) : null;
               const expired = cutoff !== null && cutoff <= now;
+              const manualResume =
+                item && !pausing && needsManualResume(item, snapshot, now);
+              const needsCutoff =
+                !manualResume &&
+                (expired ||
+                  (item?.timer_mode === "planned" && cutoff === null));
               const toggleDisabled =
                 busy ||
                 state.meta.recovery_required ||
-                expired ||
-                (!pausing &&
-                  (active !== null ||
-                    (item?.timer_mode === "planned" && cutoff === null)));
+                (pausing ? expired : active !== null || needsCutoff);
 
               return (
                 <div
@@ -655,12 +660,11 @@ export default function Timeline({
                       title={
                         !pausing && active
                           ? "Pause or stop the running activity first"
-                          : !pausing &&
-                              (expired ||
-                                (item.timer_mode === "planned" &&
-                                  cutoff === null))
+                          : !pausing && needsCutoff
                             ? `Update the ${item.timer_mode === "planned" ? "planned finish" : "deadline"} first`
-                            : `${toggleName} task`
+                            : manualResume
+                              ? "Resume with manual stop for this session"
+                              : `${toggleName} task`
                       }
                       disabled={toggleDisabled}
                       onPointerDown={(event) => event.stopPropagation()}
@@ -668,12 +672,14 @@ export default function Timeline({
                       onKeyDown={(event) => event.stopPropagation()}
                       onClick={(event) => {
                         event.stopPropagation();
-                        run(
-                          pausing && active
-                            ? { kind: "pause_task", segment_id: active.id }
-                            : taskStartAction(item, snapshot),
-                          state.meta.version,
-                        );
+                        if (pausing && active) {
+                          run(
+                            { kind: "pause_task", segment_id: active.id },
+                            state.meta.version,
+                          );
+                        } else {
+                          startTask(item, state.meta.version);
+                        }
                       }}
                     >
                       {pausing ? (
@@ -759,13 +765,16 @@ export default function Timeline({
               );
               const now = Math.max(snapshot.now, Date.now());
               const plan =
-                segment.end === null && item?.timer_mode === "planned"
-                  ? related.at(-1)
-                  : (related.find((b) => b.start <= now && b.end > now) ??
-                    related.find((b) => b.start > now) ??
-                    related.at(-1));
+                segment.end === null && segment.activity.manual_stop
+                  ? undefined
+                  : segment.end === null && item?.timer_mode === "planned"
+                    ? related.at(-1)
+                    : (related.find((b) => b.start <= now && b.end > now) ??
+                      related.find((b) => b.start > now) ??
+                      related.at(-1));
               const previewStop =
                 segment.end === null &&
+                !segment.activity.manual_stop &&
                 item?.timer_mode === "planned" &&
                 (proposal || actualDraft || ghost)
                   ? plannedBlocks.reduce<number | null>((stop, block) => {

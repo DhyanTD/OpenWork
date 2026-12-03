@@ -1,5 +1,5 @@
 import { timerLimit } from "./timer-limit";
-import { taskStartAction } from "./task-time";
+import { needsManualResume, taskStartAction } from "./task-time";
 import {
   useCallback,
   useEffect,
@@ -43,6 +43,8 @@ import {
   TaskForm,
   Welcome,
   DeleteTaskDialog,
+  Dialog,
+  Form,
 } from "./components";
 import { BreakEditor, breakPresets } from "./Breaks";
 import { ProjectForm, ProjectManager, type ProjectMode } from "./Projects";
@@ -83,7 +85,8 @@ type Modal =
   | { kind: "welcome" }
   | { kind: "break"; preset: string }
   | { kind: "event"; event?: CalendarEvent }
-  | { kind: "schedule"; task: Task; date?: string };
+  | { kind: "schedule"; task: Task; date?: string }
+  | { kind: "resume-manually"; task: Task };
 function addDays(date: string, days: number): string {
   const day = new Date(`${date}T12:00:00Z`);
   day.setUTCDate(day.getUTCDate() + days);
@@ -491,7 +494,13 @@ export default function App() {
       );
     }
   }
-  const start = (task: Task) => run(taskStartAction(task, snapshot));
+  const start = (task: Task, expected?: number) => {
+    if (needsManualResume(task, snapshot)) {
+      setModal({ kind: "resume-manually", task });
+      return;
+    }
+    run(taskStartAction(task, snapshot), expected);
+  };
   const select = (task: Task) => {
     setSelectedId(task.id);
     setSelectedSegment(null);
@@ -927,6 +936,7 @@ export default function App() {
                     propose={propose}
                     notify={notify}
                     task={select}
+                    startTask={start}
                     segment={inspectSegment}
                     correct={(segment, proposed, expected) =>
                       setModal({ kind: "manual", segment, proposed, expected })
@@ -959,6 +969,7 @@ export default function App() {
                   propose={propose}
                   notify={notify}
                   task={select}
+                  startTask={start}
                   segment={inspectSegment}
                   correct={(segment, proposed, expected) =>
                     setModal({ kind: "manual", segment, proposed, expected })
@@ -1140,6 +1151,32 @@ export default function App() {
           close={() => setModal(null)}
         />
       )}
+      {modal?.kind === "resume-manually" && (
+        <Dialog title="Resume task" close={() => setModal(null)}>
+          <Form
+            label="Resume now"
+            footer={
+              <button
+                type="button"
+                className="button"
+                onClick={() => setModal(null)}
+              >
+                Cancel
+              </button>
+            }
+            submit={async () => {
+              await act({
+                kind: "resume_task_manually",
+                task_id: modal.task.id,
+              });
+              setModal(null);
+            }}
+          >
+            <h3>{modal.task.title}</h3>
+            <p>Stop this session manually.</p>
+          </Form>
+        </Dialog>
+      )}
       {modal?.kind === "interrupt" && (
         <InterruptForm
           snapshot={snapshot}
@@ -1257,6 +1294,7 @@ function Week({
   propose,
   notify,
   task,
+  startTask,
   segment,
   correct,
   selectedTaskId,
@@ -1270,6 +1308,7 @@ function Week({
   propose: (preview: Preview) => void;
   notify: (message: string) => void;
   task: (task: Task) => void;
+  startTask: (task: Task, expected?: number) => void;
   segment: (segment: Segment) => void;
   correct: CorrectTime;
   selectedTaskId?: string;
@@ -1305,6 +1344,7 @@ function Week({
               propose={propose}
               notify={notify}
               task={task}
+              startTask={startTask}
               segment={segment}
               correct={correct}
               selectedTaskId={selectedTaskId}
