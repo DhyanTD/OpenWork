@@ -534,3 +534,7 @@ The schema 8 upgrade test verifies a backup before schema 9, a pause across reop
 An unfinished task with recorded work or a saved pause can resume after its planned cutoff. Resume now starts a manual-stop session at the click and leaves the accepted plan, agreed due time and previous Actual sessions intact. The normal planned-finish and agreed-deadline timer rules still apply to ordinary starts.
 
 The core check covers a schema 9 backup, exact original auto-stop, a new segment after a gap, restart and split-gap recovery. Chromium verifies cancellation, resume through the inspector, a live elapsed clock and manual stop. Four Chromium workflows passed across focused runs, including normal ticket switching and agreed-deadline auto-stop. `pnpm verify` and the Tauri release build passed.
+
+## New task shortcut
+
+Ctrl+N opens the New task form for the selected date. The command palette and toolbar show the shortcut. The Chromium workday replay checks form focus, opening from the command palette, Escape to close and retention of an open draft. The workday and task start suggestion workflows passed, along with `pnpm verify`.

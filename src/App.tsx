@@ -178,6 +178,20 @@ export default function App() {
       ? appearance
       : "system";
   }, [appearance]);
+  const current = useRef<Snapshot | null>(null);
+  const createTaskOn = useCallback((targetDate: string) => {
+    const state = current.current?.state;
+    if (!state) return;
+    setModal(
+      state.projects.some((project) => !project.archived)
+        ? { kind: "task", date: targetDate }
+        : { kind: "project" },
+    );
+  }, []);
+  const createTask = useCallback(
+    () => createTaskOn(date),
+    [createTaskOn, date],
+  );
   useEffect(() => {
     function shortcut(event: KeyboardEvent) {
       if (
@@ -192,7 +206,21 @@ export default function App() {
       if ((!event.ctrlKey && !event.metaKey) || event.altKey || event.repeat)
         return;
       const key = event.key.toLowerCase();
-      if (document.querySelector("dialog[open]") && !commandsOpen) return;
+      const dialogOpen = !!document.querySelector("dialog[open]");
+      if (key === "n" && !event.shiftKey) {
+        event.preventDefault();
+        if (
+          !modal &&
+          !proposal &&
+          !closeRequested &&
+          (!dialogOpen || commandsOpen)
+        ) {
+          setCommandsOpen(false);
+          createTask();
+        }
+        return;
+      }
+      if (dialogOpen && !commandsOpen) return;
       if (key === "k" && !event.shiftKey) {
         event.preventDefault();
         setCommandsOpen((open) => !open);
@@ -214,8 +242,16 @@ export default function App() {
     }
     window.addEventListener("keydown", shortcut);
     return () => window.removeEventListener("keydown", shortcut);
-  }, [commandsOpen, inspectorOpen, setSidebarOpen, setInspectorOpen]);
-  const current = useRef<Snapshot | null>(null);
+  }, [
+    closeRequested,
+    commandsOpen,
+    createTask,
+    inspectorOpen,
+    modal,
+    proposal,
+    setSidebarOpen,
+    setInspectorOpen,
+  ]);
   const closing = useRef(false);
   const welcomed = useRef(false);
   const workspace = useQuery({
@@ -455,13 +491,6 @@ export default function App() {
   const showInspector =
     inspectorOpen &&
     (workPage || (page === "Activity" && inspectedSegment !== null));
-  const createTaskOn = (targetDate: string) =>
-    setModal(
-      state.projects.some((p) => !p.archived)
-        ? { kind: "task", date: targetDate }
-        : { kind: "project" },
-    );
-  const createTask = () => createTaskOn(date);
   async function changeBoardSchedule(task: Task, day: string | null) {
     try {
       let start = null;
@@ -537,7 +566,7 @@ export default function App() {
       disabled: state.meta.recovery_required,
       run: () => setModal({ kind: "interrupt" }),
     },
-    { id: "new-task", title: "New task", run: createTask },
+    { id: "new-task", title: "New task", shortcut: "Ctrl N", run: createTask },
     {
       id: "schedule-task",
       title: "Schedule selected task",

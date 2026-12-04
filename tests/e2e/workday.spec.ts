@@ -190,6 +190,27 @@ test("a workday keeps plans, interruptions, actual records and reports separate"
         exact: true,
       }),
     ).toBeVisible();
+    const taskName = page.getByRole("textbox", {
+      name: "Task name",
+      exact: true,
+    });
+    await page.keyboard.press("Control+n");
+    await expect(taskName).toBeFocused();
+    await taskName.fill("Keep this draft");
+    await page.keyboard.press("Control+n");
+    await expect(taskName).toHaveValue("Keep this draft");
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await page.keyboard.press("Control+k");
+    await command.fill("new task");
+    await expect(page.getByRole("option", { name: /New task/ })).toContainText(
+      "Ctrl N",
+    );
+    await page.keyboard.press("Control+n");
+    await expect(command).toHaveCount(0);
+    await expect(taskName).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog")).toHaveCount(0);
     await page.keyboard.press("Control+b");
     await expect(
       page.getByRole("complementary", { name: "Workspace navigation" }),

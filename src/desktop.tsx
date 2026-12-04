@@ -223,7 +223,12 @@ export function WindowChrome({
         <span>Find a task or command</span>
         <kbd>Ctrl K</kbd>
       </button>
-      <button className="button primary chrome-create" onClick={createTask}>
+      <button
+        className="button primary chrome-create"
+        aria-keyshortcuts="Control+N"
+        title="New task (Ctrl+N)"
+        onClick={createTask}
+      >
         <Plus size={14} /> New task
       </button>
       {inspectorAvailable && (
