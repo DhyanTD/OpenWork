@@ -290,6 +290,9 @@ pub struct Connection {
     pub project: String,
     pub account: String,
     pub retired: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub local_session: Option<String>,
 }
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, TS)]
 pub struct Allocation {
@@ -713,6 +716,7 @@ pub enum Request {
         format: String,
         date: String,
     },
+    ConnectLocalOzt,
     Ozt {
         connection_id: String,
         operation: String,

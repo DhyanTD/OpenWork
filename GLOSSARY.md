@@ -140,3 +140,7 @@ _Avoid_: Planned duration, remaining effort
 **Current session**:
 The interval being recorded for the task now. Starting again creates another session while retaining the task's total time spent.
 _Avoid_: Lifetime total, planned block
+
+
+**Local OZT connection**:
+A connection to the signed-in OZT session and project already selected on this computer. It lets Open Work browse Zoho tasks and submit reviewed time while keeping its own submission history.

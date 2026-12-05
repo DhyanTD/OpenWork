@@ -282,7 +282,7 @@ Define an internal provider interface for capability checks, connection status, 
 
 Do not add OZT as a mandatory package dependency. Colleagues can install and use the complete tracker without Node, OZT, a Zoho account, Redis or a broker. Connecting OZT requires a user-selected installed executable and its Node 22+ runtime. Do not automatically download a package with `npx` or execute an arbitrary command string.
 
-### Connection and profile lifecycle
+### Isolated connection and profile lifecycle
 
 1. Resolve a trusted absolute executable path, check executable/runtime availability, inspect `--version` and required command help, and validate supported JSON fixtures. Version `0.1.0` alone is not proof of the inspected behavior.
 2. Create a tracker-owned profile under the app data directory, for example `integrations/ozt/{connectionUuid}/`. Bind it to one user-confirmed account label and one immutable portal ID. Portal changes create a new profile. OZT's CLI does not verify account identity through `auth status`; label the account as user-confirmed.
@@ -294,6 +294,10 @@ Do not add OZT as a mandatory package dependency. Colleagues can install and use
 8. Disconnect stops new work but retains local tracking and submission history. Offer logout/revoke only for the isolated profile; distinguish failed revocation from local disconnect.
 
 Use narrow Rust commands such as `ozt_connect`, `ozt_import_tasks`, `ozt_prepare_batch`, `ozt_submit_batch` and `ozt_reconcile`. Never expose `run_command` or a renderer-supplied environment map. This is ordinary process execution controlled by Rust, not a bundled Tauri sidecar. [Tauri's sidecar guide](https://v2.tauri.app/develop/sidecar/) describes a different packaging option, deferred here.
+
+### Existing OZT sign-in
+
+The updated OZT TUI and `ozt app-server` expose the same-user Unix socket. OZT owns credentials and checks the login session, portal, and project on every request. Open Work stores the connection identity and sends explicit reviewed work through its existing submission ledger. Each request posts one time log independently of the terminal queue. Unknown outcomes require manual reconciliation before any replacement.
 
 ### Task import rules
 

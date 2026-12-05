@@ -1159,7 +1159,9 @@ pub fn apply(state: &mut Workspace, action: Action, at: i64) -> AppResult<Option
                         .iter()
                         .any(|id| state.segments.iter().any(|s| s.id == *id && s.superseded))
                     {
-                        allocation.state = "review_required".into();
+                        if allocation.state != "submitting" {
+                            allocation.state = "review_required".into();
+                        }
                         allocation.error = Some(
                             "Source work was superseded. Reconcile before replacing exported work."
                                 .into(),
@@ -1223,7 +1225,9 @@ pub fn apply(state: &mut Workspace, action: Action, at: i64) -> AppResult<Option
                 .iter_mut()
                 .filter(|a| a.segment_ids.contains(&old_id))
             {
-                allocation.state = "review_required".into();
+                if allocation.state != "submitting" {
+                    allocation.state = "review_required".into();
+                }
                 allocation.error = Some(
                     "Source work was corrected. Reconcile any remote log before replacement."
                         .into(),
@@ -1411,6 +1415,7 @@ pub fn apply(state: &mut Workspace, action: Action, at: i64) -> AppResult<Option
                 project,
                 account,
                 retired: false,
+                local_session: None,
             });
         }
         Action::RetireConnection { id } => {
@@ -1515,6 +1520,12 @@ pub fn apply(state: &mut Workspace, action: Action, at: i64) -> AppResult<Option
                 .iter_mut()
                 .find(|a| a.id == id)
                 .ok_or_else(|| AppError::new("validation", "Allocation not found"))?;
+            if a.state == "submitting" {
+                return Err(AppError::new(
+                    "review_required",
+                    "Wait for the submission result before reconciling.",
+                ));
+            }
             a.zoho_id = zoho_id;
             a.state = if a.zoho_id.is_some() {
                 "user_reconciled"

@@ -544,3 +544,9 @@ Ctrl+N opens the New task form for the selected date. The command palette and to
 New Task can browse and search the configured Zoho project's OZT results, including matches beyond the first page. The isolated process adapter validates the portal and project, returns typed task data, and keeps the full record and process output out of the picker. Failed refreshes preserve the last fetched list for the connection. Creating a linked task uses the normal task creation transaction and scheduling controls. The Zoho due date remains source metadata. Existing links reopen the local task, and attempts to save a duplicate roll back.
 
 `pnpm verify` and three focused Chromium workflows passed against private workspaces. Isolated OZT fixtures cover exact large task IDs, wrong project and malformed responses, sign-in recovery, failed refresh, duplicate prevention, and link persistence across reloads. The native desktop binary built successfully. A live Zoho check requires a separate authenticated Open Work connection.
+
+## Running OZT connection
+
+Use running OZT discovers a same-user OZT service and reuses its signed-in project. The isolated connection is still available for separate logins. Open Work sends one entry per reviewed allocation through OZT and keeps the remote ID in its own ledger. A changed project stops submission. A lost response requires reconciliation before replacement work can be sent.
+
+Open Work verification and both Chromium workflows passed, including the isolated profile path, a changed project, a confirmed remote ID, and a lost submission response. OZT's 53 tests and TypeScript check passed. A temporary Open Work workspace connected through the locally installed OZT service and listed 549 live Zoho tasks using the existing sign-in. Reviewed writes were tested with fixtures.

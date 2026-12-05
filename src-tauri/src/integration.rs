@@ -1,4 +1,5 @@
 use crate::{
+    local_ozt,
     model::*,
     store::{private_directory, Store},
 };
@@ -368,9 +369,13 @@ fn submit<A: Access>(
             if let Some(remote) = remote.filter(|q| {
                 q.state == "submitted" && q.zoho_id.as_ref().is_some_and(|s| !s.is_empty())
             }) {
-                a.state = "submitted".into();
+                a.state = if a.error.is_some() {
+                    "review_required"
+                } else {
+                    "submitted"
+                }
+                .into();
                 a.zoho_id = remote.zoho_id.clone();
-                a.error = None;
             } else {
                 a.state = "uncertain".into();
                 a.error = Some(
@@ -440,8 +445,18 @@ fn list_tasks(connection: &Connection, profile: &Path) -> AppResult<ZohoTaskList
         }
     })?;
     verify(connection, profile)?;
-    let invalid = || AppError::new("integration", "OZT returned an invalid task list.");
-    let rows = match serde_json::from_str(&output).map_err(|_| invalid())? {
+    parse_tasks(
+        connection,
+        serde_json::from_str(&output).map_err(|_| invalid_task_list())?,
+    )
+}
+
+fn invalid_task_list() -> AppError {
+    AppError::new("integration", "OZT returned an invalid task list.")
+}
+
+fn parse_tasks(connection: &Connection, response: OztTaskResponse) -> AppResult<ZohoTaskList> {
+    let rows = match response {
         OztTaskResponse::Rows(rows) | OztTaskResponse::Wrapped { tasks: rows } => rows,
     };
     let mut ids = HashSet::new();
@@ -452,7 +467,7 @@ fn list_tasks(connection: &Connection, profile: &Path) -> AppResult<ZohoTaskList
             || !row.id.bytes().all(|c| c.is_ascii_digit())
             || text(&row.name, "Zoho task name").is_err()
         {
-            return Err(invalid());
+            return Err(invalid_task_list());
         }
         if let Some(project) = row.project {
             if project.id != connection.project {
@@ -500,6 +515,9 @@ pub fn operate<A: Access>(
             })?;
         Ok((c, s.directory.clone()))
     })?;
+    if c.local_session.is_some() {
+        return operate_local(access, &c, operation, ids);
+    }
     let profile = dir.join("integrations/ozt").join(&c.id);
     private_directory(&profile)?;
     if operation == "login_status" {
@@ -535,4 +553,189 @@ pub fn operate<A: Access>(
         output: Some(output),
         ..Reply::default()
     })
+}
+
+pub fn connect_local<A: Access>(access: &mut A) -> AppResult<Reply> {
+    let profile = local_ozt::discover(None)?.profile;
+    update(access, "Connected existing OZT", |state| {
+        if let Some(connection) = state.connections.iter_mut().find(|c| {
+            c.local_session.as_ref() == Some(&profile.session)
+                && c.portal == profile.portal
+                && c.project == profile.project
+        }) {
+            connection.retired = false;
+        } else {
+            state.connections.push(Connection {
+                id: id(),
+                executable: String::new(),
+                broker: String::new(),
+                portal: profile.portal,
+                project: profile.project,
+                account: "Existing OZT sign-in".into(),
+                retired: false,
+                local_session: Some(profile.session),
+            });
+        }
+        Ok(())
+    })?;
+    Ok(Reply {
+        output: Some("Connected to OZT".into()),
+        ..Reply::default()
+    })
+}
+
+fn operate_local<A: Access>(
+    access: &mut A,
+    connection: &Connection,
+    operation: &str,
+    ids: &[String],
+) -> AppResult<Reply> {
+    let endpoint = local_ozt::discover(Some(connection))?;
+    let mut reply = Reply::default();
+    match operation {
+        "tasks" => {
+            let response = endpoint.tasks()?;
+            let tasks = response.tasks.ok_or_else(|| {
+                AppError::new(
+                    "integration",
+                    "OZT could not read this project. Check the sign-in and project in OZT.",
+                )
+            })?;
+            reply.zoho_tasks = Some(parse_tasks(
+                connection,
+                serde_json::from_value(tasks).map_err(|_| invalid_task_list())?,
+            )?);
+        }
+        "status" => reply.output = Some("Connected to the running OZT project".into()),
+        "sync" => {
+            submit_local(access, connection, &endpoint, ids)?;
+            reply.output = Some("Reviewed time submitted to Zoho".into());
+        }
+        _ => {
+            return Err(AppError::new(
+                "validation",
+                "Manage this sign-in and terminal queue in OZT.",
+            ))
+        }
+    }
+    Ok(reply)
+}
+
+fn submit_local<A: Access>(
+    access: &mut A,
+    connection: &Connection,
+    endpoint: &local_ozt::Endpoint,
+    ids: &[String],
+) -> AppResult<()> {
+    if ids.is_empty() || ids.len() > 50 || ids.iter().collect::<HashSet<_>>().len() != ids.len() {
+        return Err(AppError::new(
+            "validation",
+            "Select 1–50 distinct reviewed allocations",
+        ));
+    }
+    for allocation_id in ids {
+        let allocation = update(access, "Starting reviewed OZT submission", |state| {
+            if !state
+                .connections
+                .iter()
+                .any(|c| c.id == connection.id && !c.retired)
+            {
+                return Err(AppError::new(
+                    "integration_unavailable",
+                    "This OZT connection was retired.",
+                ));
+            }
+            let allocation = state
+                .allocations
+                .iter_mut()
+                .find(|a| {
+                    a.id == *allocation_id && a.connection_id == connection.id && a.state == "ready"
+                })
+                .ok_or_else(|| {
+                    AppError::new("review_required", "Choose new, reviewed allocations.")
+                })?;
+            allocation.state = "submitting".into();
+            allocation.error = None;
+            Ok(allocation.clone())
+        })?;
+        let result = endpoint.submit(serde_json::json!({
+            "target": allocation.target,
+            "general": allocation.general,
+            "date": allocation.date,
+            "minutes": allocation.minutes,
+            "billing": allocation.billing,
+            "notes": format!("{} [WIT:{}:r1]", allocation.notes, allocation.id),
+        }));
+        finish_local_submission(access, &allocation.id, result)?;
+    }
+    Ok(())
+}
+
+fn finish_local_submission<A: Access>(
+    access: &mut A,
+    allocation_id: &str,
+    result: AppResult<local_ozt::Response>,
+) -> AppResult<()> {
+    let not_sent = result
+        .as_ref()
+        .ok()
+        .and_then(|r| r.error.as_deref())
+        .is_some_and(|code| matches!(code, "setup_required" | "profile_changed"));
+    let invalid_target =
+        result.as_ref().ok().and_then(|r| r.error.as_deref()) == Some("target_unavailable");
+    let remote_id = result
+        .ok()
+        .filter(|r| r.error.is_none())
+        .and_then(|r| r.zoho_id)
+        .filter(|value| !value.trim().is_empty() && value.len() <= 128);
+    let confirmed = remote_id.is_some();
+    let state = update(access, "Recorded Zoho submission result", |state| {
+        let allocation = state
+            .allocations
+            .iter_mut()
+            .find(|a| a.id == allocation_id)
+            .ok_or_else(|| {
+                AppError::new(
+                    "review_required",
+                    "The submission record is unavailable. Check Zoho before retrying.",
+                )
+            })?;
+        let corrected = allocation.error.is_some();
+        allocation.zoho_id = remote_id;
+        allocation.state = if corrected || invalid_target {
+            "review_required"
+        } else if confirmed {
+            "submitted"
+        } else if not_sent {
+            "ready"
+        } else {
+            "uncertain"
+        }
+        .into();
+        if !corrected && !confirmed {
+            allocation.error = Some(if not_sent {
+                "OZT's sign-in or project changed before submission. Restore the connection and submit again."
+            } else if invalid_target {
+                "OZT could not verify this task in the selected project. No time was sent."
+            } else {
+                "Zoho did not confirm this submission. Check the remote log before retrying."
+            }.into());
+        }
+        Ok(allocation.state.clone())
+    })?;
+    match state.as_str() {
+        "submitted" => Ok(()),
+        "ready" => Err(AppError::new(
+            "integration_identity",
+            "OZT's sign-in or project changed before submission.",
+        )),
+        _ if invalid_target => Err(AppError::new(
+            "validation",
+            "OZT could not verify the selected task. No time was sent.",
+        )),
+        _ => Err(AppError::new(
+            "submission_uncertain",
+            "Review the Zoho result before submitting any replacement.",
+        )),
+    }
 }

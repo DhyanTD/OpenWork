@@ -19,6 +19,13 @@ async fn dispatch(
             error: Some(error),
             ..Reply::default()
         }),
+        Request::ConnectLocalOzt => {
+            crate::integration::connect_local(&mut crate::integration::Shared(store))
+                .unwrap_or_else(|error| Reply {
+                    error: Some(error),
+                    ..Reply::default()
+                })
+        }
         Request::Ozt {
             connection_id,
             operation,

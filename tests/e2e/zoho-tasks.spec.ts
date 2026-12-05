@@ -46,7 +46,7 @@ test("Zoho task picker searches the full project and saves one local link", asyn
   await expect(dialog).toHaveCount(0);
 
   await page.getByRole("button", { name: "Integrations", exact: true }).click();
-  await page.getByRole("button", { name: "Connect OZT" }).click();
+  await page.getByRole("button", { name: "Connect isolated profile" }).click();
   await dialog.getByLabel("Absolute path to ozt").fill(fixture);
   await dialog.getByLabel("Trusted broker URL").fill("https://example.test");
   await dialog.getByLabel("Portal ID").fill("7");

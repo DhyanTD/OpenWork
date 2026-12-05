@@ -7,7 +7,6 @@ import {
   FileSpreadsheet,
   Plug,
   Plus,
-  ShieldCheck,
   ArrowUpRight,
   History,
   CheckCircle2,
@@ -425,6 +424,20 @@ export function IntegrationsPage({
   const [prepare, setPrepare] = useState<Connection | null>(null);
   const [busy, setBusy] = useState(false);
   const [taskConnection, setTaskConnection] = useState<Connection | null>(null);
+  async function connectExisting() {
+    setBusy(true);
+    try {
+      await call({ kind: "connect_local_ozt" });
+      refresh();
+      notify("Connected to OZT");
+    } catch (error) {
+      notify(
+        error instanceof Error ? error.message : "Could not connect to OZT",
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
   async function operate(
     connection: Connection,
     operation: string,
@@ -455,21 +468,25 @@ export function IntegrationsPage({
           <Plug size={29} />
         </span>
         <div>
-          <span className="eyebrow">OPTIONAL CONNECTION</span>
-          <h2>Bring your time to Zoho</h2>
-          <p>
-            Keep your local work record here. Use your existing OZT installation
-            to submit reviewed time when you’re ready.
-          </p>
-          <div className="privacy-note">
-            <ShieldCheck size={16} />
-            Separate profile. Separate login. Your usual TUI stays untouched.
-          </div>
+          <h2>Zoho Projects</h2>
+          <p>Browse tasks and submit reviewed time with OZT.</p>
         </div>
-        <button className="button primary" onClick={() => setConnect(true)}>
-          <Plus size={16} />
-          Connect OZT
-        </button>
+        <div className="actions">
+          <button
+            className="button primary"
+            disabled={busy}
+            onClick={() => void connectExisting()}
+          >
+            <Plug size={16} /> Use running OZT
+          </button>
+          <button
+            className="button"
+            disabled={busy}
+            onClick={() => setConnect(true)}
+          >
+            <Plus size={16} /> Connect isolated profile
+          </button>
+        </div>
       </section>
       {snapshot.state.connections
         .filter((c) => !c.retired)
@@ -477,20 +494,23 @@ export function IntegrationsPage({
           <section className="panel padded" key={c.id}>
             <div className="section-heading">
               <div>
-                <span className="eyebrow">
-                  {c.account} · user-confirmed account
-                </span>
+                <span className="eyebrow">{c.account}</span>
                 <h2>OZT · project {c.project}</h2>
               </div>
-              <span className="badge">Optional</span>
+              <span className="badge">
+                {c.local_session ? "Local service" : "Isolated profile"}
+              </span>
             </div>
             <div className="actions">
-              {[
-                ["status", "Check authentication"],
-                ["login", "Device login"],
-                ["login_status", "Show login URL / status"],
-                ["queue", "Inspect local queue"],
-              ].map(([op, label]) => (
+              {(c.local_session
+                ? [["status", "Check connection"]]
+                : [
+                    ["status", "Check authentication"],
+                    ["login", "Device login"],
+                    ["login_status", "Show login URL / status"],
+                    ["queue", "Inspect local queue"],
+                  ]
+              ).map(([op, label]) => (
                 <button
                   className="button"
                   disabled={busy}
@@ -516,11 +536,13 @@ export function IntegrationsPage({
                 Prepare time export
               </button>
             </div>
-            <p className="hint">
-              Portal {c.portal}. All pending entries in this isolated profile
-              are considered by OZT sync. Uncertain results pause further
-              submission.
-            </p>
+            {!c.local_session && (
+              <p className="hint">
+                Portal {c.portal}. All pending entries in this isolated profile
+                are considered by OZT sync. Uncertain results pause further
+                submission.
+              </p>
+            )}
             {snapshot.state.allocations
               .filter((a) => a.connection_id === c.id)
               .map((a) => (
@@ -537,6 +559,7 @@ export function IntegrationsPage({
                   {a.zoho_id && <code>{a.zoho_id}</code>}
                   {a.error && <p className="form-error">{a.error}</p>}
                   {a.state !== "submitted" &&
+                    a.state !== "submitting" &&
                     a.state !== "user_reconciled" &&
                     a.state !== "ready" && (
                       <Reconciliation id={a.id} act={act} />
@@ -573,13 +596,13 @@ export function IntegrationsPage({
                 onClick={() => {
                   if (
                     window.confirm(
-                      "Retire this profile? Its queue and submission history will be preserved.",
+                      "Disconnect from OZT? Open Work will keep the submission history.",
                     )
                   )
                     void act({ kind: "retire_connection", id: c.id });
                 }}
               >
-                Retire profile
+                Disconnect
               </button>
             </div>
           </section>

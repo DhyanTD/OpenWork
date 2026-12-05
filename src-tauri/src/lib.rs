@@ -3,6 +3,7 @@ pub mod auto_start;
 #[cfg(feature = "desktop")]
 pub mod desktop;
 pub mod integration;
+mod local_ozt;
 pub mod model;
 pub mod planner;
 pub mod projects;

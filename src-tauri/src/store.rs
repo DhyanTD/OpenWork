@@ -61,9 +61,27 @@ impl Store {
         store.upgrade_task_pauses()?;
         store.upgrade_break_pauses()?;
         store.upgrade_manual_resumes()?;
-        if actions::active(&store.state).is_some() {
+        let recovering_timer = actions::active(&store.state).is_some();
+        if recovering_timer
+            || store
+                .state
+                .allocations
+                .iter()
+                .any(|a| a.state == "submitting")
+        {
             let previous = store.state.clone();
-            store.state.meta.recovery_required = true;
+            if recovering_timer {
+                store.state.meta.recovery_required = true;
+            }
+            for allocation in store
+                .state
+                .allocations
+                .iter_mut()
+                .filter(|a| a.state == "submitting")
+            {
+                allocation.state = "uncertain".into();
+                allocation.error = Some("Open Work closed before receiving the Zoho result. Check Zoho before retrying.".into());
+            }
             store.persist(&previous, None)?;
         }
         Ok(store)
@@ -722,6 +740,17 @@ impl Store {
         Ok(path.to_string_lossy().into())
     }
     fn restore(&mut self, path: &str) -> AppResult<()> {
+        if self
+            .state
+            .allocations
+            .iter()
+            .any(|a| a.state == "submitting")
+        {
+            return Err(AppError::new(
+                "review_required",
+                "Wait for Zoho submission to finish before restoring a backup.",
+            ));
+        }
         let source = Path::new(path);
         let manifest: serde_json::Value =
             serde_json::from_slice(&std::fs::read(source.with_extension("manifest.json"))?)?;
@@ -901,6 +930,7 @@ impl Store {
                 std::fs::write(&path, content)?;
                 reply.artifact = Some(path.to_string_lossy().into());
             }
+            Request::ConnectLocalOzt => reply = crate::integration::connect_local(self)?,
             Request::Ozt {
                 connection_id,
                 operation,
