@@ -41,6 +41,7 @@ fn create(store: &mut Store, start: Option<i64>) -> Task {
     apply(
         store,
         Action::CreateTask {
+            external: None,
             description: None,
             auto_start: None,
             project_id: store.state.projects[0].id.clone(),

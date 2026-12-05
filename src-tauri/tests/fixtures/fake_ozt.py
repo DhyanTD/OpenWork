@@ -8,6 +8,7 @@ import time
 
 root = pathlib.Path(os.environ["OZT_DATA_DIR"])
 root.mkdir(parents=True, exist_ok=True)
+assert sys.argv[1:3] == ["--json", "--no-input"]
 args = sys.argv[3:]
 mode_file = pathlib.Path(__file__).with_name("fake-mode")
 mode = mode_file.read_text() if mode_file.exists() else "success"
@@ -27,7 +28,28 @@ elif args == ["auth", "status"]:
     if mode == "slow":
         pathlib.Path(__file__).with_name("slow-started").write_text("ready")
         time.sleep(1.5)
-    print('{"authenticated":true}')
+    print(json.dumps({"authenticated": mode != "signed-out"}))
+elif args == ["task", "list"]:
+    if mode in {"signed-out", "task-read-failure"}:
+        print('{"error":"private fixture detail"}')
+        sys.exit(1)
+    tasks = [
+        {
+            "id": str(123456789012345678900 + index),
+            "name": f"Warehouse task {index + 1}",
+            "key": f"OPS-T{index + 1}",
+            "status": {"name": "Open"},
+            "project": {"id": "9", "name": "Warehouse operations"},
+            "due_date": "2027-01-08",
+            "description": "private fixture detail",
+        }
+        for index in range(120)
+    ]
+    if mode == "malformed-task-list":
+        tasks[-1]["id"] = 123456789012345678999
+    if mode == "wrong-project":
+        tasks[-1]["project"]["id"] = "11"
+    print(json.dumps(tasks if mode != "wrapped-task-list" else {"tasks": tasks}))
 elif args == ["auth", "login"]:
     print('{"verificationUrl":"https://accounts.zoho.com/device","userCode":"TEST"}', flush=True)
     print('{"authenticated":true}', flush=True)

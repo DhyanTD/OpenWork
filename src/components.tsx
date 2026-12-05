@@ -8,12 +8,14 @@ import {
 } from "react";
 import { DateTimeField, TimePicker } from "./TimePicker";
 import { projectHours } from "./project-hours";
+import { ZohoTaskPicker } from "./ZohoTasks";
 import { X, Plus, ArrowUpRight, Check, Download } from "lucide-react";
 import type {
   Action,
   Activity,
   Calendar,
   CalendarEvent,
+  ExternalTask,
   Segment,
   Snapshot,
   Task,
@@ -26,11 +28,15 @@ export function Dialog({
   title,
   children,
   close,
+  cancel = close,
+  action,
   wide = false,
 }: {
   title: string;
   children: ReactNode;
   close: () => void;
+  cancel?: () => void;
+  action?: ReactNode;
   wide?: boolean;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
@@ -49,17 +55,35 @@ export function Dialog({
     <dialog
       ref={ref}
       className={wide ? "modal wide" : "modal"}
-      onCancel={close}
+      onCancel={(event) => {
+        event.preventDefault();
+        cancel();
+      }}
+      onKeyDown={(event) => {
+        if (
+          cancel !== close &&
+          event.key === "Escape" &&
+          !event.defaultPrevented
+        ) {
+          // A search input can consume Escape before the browser sends cancel.
+          event.preventDefault();
+          cancel();
+        }
+      }}
     >
       <header>
         <h2>{title}</h2>
-        <button
-          className="icon-button"
-          aria-label="Close dialog"
-          onClick={close}
-        >
-          <X size={19} />
-        </button>
+        <div className="actions">
+          {action}
+          <button
+            type="button"
+            className="icon-button"
+            aria-label="Close dialog"
+            onClick={close}
+          >
+            <X size={19} />
+          </button>
+        </div>
       </header>
       {children}
     </dialog>
@@ -71,6 +95,7 @@ export function Form({
   label = "Save",
   footer,
   disabled = false,
+  hidden,
   className,
 }: {
   children: ReactNode;
@@ -78,6 +103,7 @@ export function Form({
   label?: string;
   footer?: ReactNode;
   disabled?: boolean;
+  hidden?: boolean;
   className?: string;
 }) {
   const [busy, setBusy] = useState(false);
@@ -97,6 +123,7 @@ export function Form({
   return (
     <form
       className={className}
+      hidden={hidden}
       onSubmit={(e) => {
         void save(e);
       }}
@@ -132,17 +159,25 @@ export function TaskForm({
   act,
   close,
   date,
+  openLinkedTask,
 }: {
   snapshot: Snapshot;
   task?: Task;
   act: Act;
   close: () => void;
   date?: string;
+  openLinkedTask: (task: Task) => void;
 }) {
   const forecast = snapshot.forecast.forecasts.find(
     (f) => f.task_id === task?.id,
   );
   const [title, setTitle] = useState(task?.title ?? "");
+  const [pickingZoho, setPickingZoho] = useState(false);
+  const [external, setExternal] = useState<ExternalTask>();
+  const titleField = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (!pickingZoho) titleField.current?.focus();
+  }, [pickingZoho]);
   const [description, setDescription] = useState(task?.description ?? "");
   const [descriptionOpen, setDescriptionOpen] = useState(true);
   const taskNameId = useId();
@@ -308,11 +343,41 @@ export function TaskForm({
   }
   return (
     <Dialog
-      title={task ? "Edit task & remaining work" : "Add a task"}
+      title={
+        pickingZoho
+          ? "Zoho tasks"
+          : task
+            ? "Edit task & remaining work"
+            : "Add a task"
+      }
       close={close}
+      cancel={pickingZoho ? () => setPickingZoho(false) : close}
+      action={
+        !task && (
+          <button
+            type="button"
+            className="button"
+            onClick={() => setPickingZoho(!pickingZoho)}
+          >
+            {pickingZoho ? "Back to task" : "From Zoho"}
+          </button>
+        )
+      }
     >
+      {pickingZoho && (
+        <ZohoTaskPicker
+          snapshot={snapshot}
+          openLinkedTask={openLinkedTask}
+          pick={(name, link) => {
+            setTitle(name);
+            setExternal(link);
+            setPickingZoho(false);
+          }}
+        />
+      )}
       <Form
         className="task-form"
+        hidden={pickingZoho}
         label={task ? "Save revision" : "Create task"}
         disabled={
           timingBusy ||
@@ -366,6 +431,7 @@ export function TaskForm({
                 }
               : {
                   kind: "create_task",
+                  external,
                   project_id: project,
                   title,
                   description: description || undefined,
@@ -381,6 +447,21 @@ export function TaskForm({
           close();
         }}
       >
+        {external && (
+          <div className="zoho-task-source">
+            <span>Zoho {external.key ?? external.task_id}</span>
+            <button
+              type="button"
+              className="text-button"
+              onClick={() => {
+                setExternal(undefined);
+                titleField.current?.focus();
+              }}
+            >
+              Remove link
+            </button>
+          </div>
+        )}
         <div className="task-name-field">
           <div className="task-name-row">
             <label htmlFor={taskNameId}>Task name</label>
@@ -400,6 +481,7 @@ export function TaskForm({
           </div>
           <input
             id={taskNameId}
+            ref={titleField}
             autoFocus
             required
             value={title}

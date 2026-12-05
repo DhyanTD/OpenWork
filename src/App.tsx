@@ -466,17 +466,16 @@ export default function App() {
       date: card.closest<HTMLElement>("[data-task-date]")?.dataset.taskDate,
     });
   }
-  const tasks = state.tasks
-    .filter(
-      (t) =>
-        (!projectFilter || t.project_id === projectFilter) &&
-        t.deleted_at == null &&
-        state.projects.some((p) => p.id === t.project_id && !p.archived) &&
-        t.title.toLowerCase().includes(filter.toLowerCase()),
-    )
-    .slice(0, 100);
+  const matchingTasks = state.tasks.filter(
+    (t) =>
+      (!projectFilter || t.project_id === projectFilter) &&
+      t.deleted_at == null &&
+      state.projects.some((p) => p.id === t.project_id && !p.archived) &&
+      t.title.toLowerCase().includes(filter.toLowerCase()),
+  );
+  const tasks = matchingTasks.slice(0, 100);
   const selected =
-    tasks.find((t) => t.id === selectedId) ??
+    matchingTasks.find((t) => t.id === selectedId) ??
     tasks.find((t) => t.id === snapshot.active?.activity.task_id) ??
     tasks[0] ??
     null;
@@ -1153,6 +1152,12 @@ export default function App() {
           act={act}
           close={() => setModal(null)}
           date={modal.date ?? date}
+          openLinkedTask={(task) => {
+            navigate("Tasks");
+            setFilter("");
+            select(task);
+            setModal(null);
+          }}
         />
       )}
       {modal?.kind === "delete-task" && (

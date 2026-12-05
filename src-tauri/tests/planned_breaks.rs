@@ -37,6 +37,7 @@ fn setup(running: bool) -> (tempfile::TempDir, Store, Block) {
     apply(
         &mut store,
         Action::CreateTask {
+            external: None,
             description: None,
             auto_start: None,
             timer_mode: None,
@@ -294,6 +295,7 @@ fn break_edits_do_not_reserve_backlog_or_carry_expired_work_forward() {
         apply(
             &mut store,
             Action::CreateTask {
+                external: None,
                 description: None,
                 project_id,
                 title: "Unscheduled backlog".into(),
@@ -384,6 +386,7 @@ fn task_duration_edits_adjust_reserved_work_without_accepting_other_backlog() {
     apply(
         &mut store,
         Action::CreateTask {
+            external: None,
             description: None,
             project_id,
             title: "Leave unscheduled".into(),

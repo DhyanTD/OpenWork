@@ -5,6 +5,7 @@ use crate::{
 use serde::Deserialize;
 use serde_json::Value;
 use std::{
+    collections::HashSet,
     io::{BufRead, BufReader, Read},
     path::{Path, PathBuf},
     process::{Command, Stdio},
@@ -387,12 +388,106 @@ fn submit<A: Access>(
     }
     Ok("Submission finished. Each allocation has its own confirmed or uncertain result.".into())
 }
+#[derive(Deserialize)]
+struct OztTask {
+    id: String,
+    key: Option<String>,
+    name: String,
+    status: Option<OztTaskStatus>,
+    project: Option<OztTaskProject>,
+    due_date: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct OztTaskStatus {
+    name: String,
+}
+
+#[derive(Deserialize)]
+struct OztTaskProject {
+    id: String,
+    name: String,
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum OztTaskResponse {
+    Rows(Vec<OztTask>),
+    Wrapped { tasks: Vec<OztTask> },
+}
+
+fn list_tasks(connection: &Connection, profile: &Path) -> AppResult<ZohoTaskList> {
+    let output = run(connection, profile, &["task", "list"]).map_err(|error| {
+        if error.code == "integration_unavailable" {
+            return error;
+        }
+        if error.code == "submission_uncertain" {
+            return AppError::new("integration", "The Zoho task list timed out. Try again.");
+        }
+        let status = run(connection, profile, &["auth", "status"])
+            .ok()
+            .and_then(|output| serde_json::from_str::<Value>(&output).ok());
+        if status.as_ref().and_then(|s| s["authenticated"].as_bool()) == Some(false) {
+            AppError::new(
+                "auth_required",
+                "Sign in to Zoho in Integrations, then retry.",
+            )
+        } else {
+            AppError::new(
+                "integration",
+                "Could not load Zoho tasks. Check the OZT connection in Integrations.",
+            )
+        }
+    })?;
+    verify(connection, profile)?;
+    let invalid = || AppError::new("integration", "OZT returned an invalid task list.");
+    let rows = match serde_json::from_str(&output).map_err(|_| invalid())? {
+        OztTaskResponse::Rows(rows) | OztTaskResponse::Wrapped { tasks: rows } => rows,
+    };
+    let mut ids = HashSet::new();
+    let mut tasks = Vec::new();
+    let mut project_name = None;
+    for row in rows {
+        if row.id.is_empty()
+            || !row.id.bytes().all(|c| c.is_ascii_digit())
+            || text(&row.name, "Zoho task name").is_err()
+        {
+            return Err(invalid());
+        }
+        if let Some(project) = row.project {
+            if project.id != connection.project {
+                return Err(AppError::new(
+                    "integration_identity",
+                    "OZT returned a task from a different Zoho project.",
+                ));
+            }
+            if project_name.is_none() && !project.name.trim().is_empty() {
+                project_name = Some(project.name);
+            }
+        }
+        if ids.insert(row.id.clone()) {
+            tasks.push(ZohoTask {
+                id: row.id,
+                key: row.key.filter(|key| !key.trim().is_empty()),
+                name: row.name,
+                status: row.status.map(|status| status.name),
+                due_date: row.due_date,
+            });
+        }
+    }
+    Ok(ZohoTaskList {
+        tasks,
+        project_name,
+        fetched_at: now(),
+    })
+}
+
 pub fn operate<A: Access>(
     access: &mut A,
     connection_id: &str,
     operation: &str,
     ids: &[String],
-) -> AppResult<String> {
+) -> AppResult<Reply> {
     let (c, dir) = access.access(|s| {
         let c = s
             .state
@@ -408,8 +503,13 @@ pub fn operate<A: Access>(
     let profile = dir.join("integrations/ozt").join(&c.id);
     private_directory(&profile)?;
     if operation == "login_status" {
-        return Ok(std::fs::read_to_string(profile.join("device-status.json"))
-            .unwrap_or_else(|_| "No device login status yet".into()));
+        return Ok(Reply {
+            output: Some(
+                std::fs::read_to_string(profile.join("device-status.json"))
+                    .unwrap_or_else(|_| "No device login status yet".into()),
+            ),
+            ..Reply::default()
+        });
     }
     let guard = lock(&profile)?;
     if !profile.join("config.json").exists() {
@@ -417,13 +517,22 @@ pub fn operate<A: Access>(
     } else {
         verify(&c, &profile)?;
     }
-    match operation {
+    if operation == "tasks" {
+        return Ok(Reply {
+            zoho_tasks: Some(list_tasks(&c, &profile)?),
+            ..Reply::default()
+        });
+    }
+    let output = match operation {
         "status" => run(&c, &profile, &["auth", "status"]),
         "login" => login(&c, &profile, guard),
-        "tasks" => run(&c, &profile, &["task", "list"]),
         "queue" => run(&c, &profile, &["time", "list"]),
         "sync" => submit(access, &c, &profile, ids),
         "logout" => run(&c, &profile, &["auth", "logout"]),
         _ => Err(AppError::new("validation", "Unsupported OZT operation")),
-    }
+    }?;
+    Ok(Reply {
+        output: Some(output),
+        ..Reply::default()
+    })
 }

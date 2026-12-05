@@ -1403,7 +1403,12 @@ export function TaskInspector({
       </div>
       <div className="inspector-scroll">
         <h2>{task.title}</h2>
-        <p className="hint">{project?.name}</p>
+        <p className="hint">
+          {project?.name}
+          {task.external && (
+            <> · Zoho {task.external.key ?? task.external.task_id}</>
+          )}
+        </p>
         <div className="inspector-task-actions">
           {task.status !== "done" && task.status !== "blocked" && (
             <button
@@ -1564,6 +1569,12 @@ export function TaskInspector({
               <dt>Original due</dt>
               <dd>{dateTime(task.original_deadline, timezone)}</dd>
             </div>
+            {task.external?.due_date && (
+              <div>
+                <dt>Zoho due</dt>
+                <dd>{task.external.due_date}</dd>
+              </div>
+            )}
             <div>
               <dt>Working shift</dt>
               <dd>{forecast ? signed(forecast.shift_seconds) : "—"}</dd>

@@ -10,6 +10,43 @@ pub fn active(state: &Workspace) -> Option<&Segment> {
         .map(AsRef::as_ref)
 }
 
+fn validate_task_link(
+    state: &Workspace,
+    mut link: ExternalTask,
+    at: i64,
+) -> AppResult<ExternalTask> {
+    if !state
+        .connections
+        .iter()
+        .any(|c| c.id == link.connection_id && !c.retired)
+    {
+        return Err(AppError::new(
+            "validation",
+            "Choose an active OZT connection",
+        ));
+    }
+    if link.task_id.is_empty() || !link.task_id.bytes().all(|c| c.is_ascii_digit()) {
+        return Err(AppError::new(
+            "validation",
+            "Use the exact numeric Zoho task ID",
+        ));
+    }
+    if state.tasks.iter().any(|task| {
+        task.external.as_ref().is_some_and(|existing| {
+            existing.connection_id == link.connection_id && existing.task_id == link.task_id
+        })
+    }) {
+        return Err(AppError::new(
+            "validation",
+            "This Zoho task is already linked",
+        ));
+    }
+    if link.fetched_at <= 0 || link.fetched_at > at {
+        link.fetched_at = at;
+    }
+    Ok(link)
+}
+
 fn task_description(mut description: String) -> AppResult<String> {
     if description.encode_utf16().count() > 10_000 {
         return Err(AppError::new(
@@ -489,35 +526,16 @@ pub fn apply(state: &mut Workspace, action: Action, at: i64) -> AppResult<Option
             project_id,
             title,
             estimate_seconds,
-            mut external,
+            external,
         } => {
             text(&title, "Imported title")?;
-            if !state.projects.iter().any(|p| p.id == project_id)
-                || !crate::projects::available(state, &project_id)
-                || !state
-                    .connections
-                    .iter()
-                    .any(|c| c.id == external.connection_id && !c.retired)
-                || estimate_seconds <= 0
-                || external.task_id.is_empty()
-                || !external.task_id.chars().all(|c| c.is_ascii_digit())
-            {
+            if !crate::projects::available(state, &project_id) || estimate_seconds <= 0 {
                 return Err(AppError::new(
                     "validation",
-                    "Choose a project, connection, exact remote ID and positive estimate",
+                    "Choose a project and a positive effort estimate",
                 ));
             }
-            if state.tasks.iter().any(|t| {
-                t.external.as_ref().is_some_and(|e| {
-                    e.connection_id == external.connection_id && e.task_id == external.task_id
-                })
-            }) {
-                return Err(AppError::new(
-                    "validation",
-                    "This remote task is already imported",
-                ));
-            }
-            external.fetched_at = at;
+            let external = validate_task_link(state, external, at)?;
             state.tasks.push(Task {
                 id: id(),
                 project_id,
@@ -618,8 +636,12 @@ pub fn apply(state: &mut Workspace, action: Action, at: i64) -> AppResult<Option
             priority,
             timer_mode,
             planned_start,
+            external,
         } => {
             text(&title, "Task title")?;
+            let external = external
+                .map(|link| validate_task_link(state, link, at))
+                .transpose()?;
             let description = task_description(description.unwrap_or_default())?;
             let timer_mode = timer_mode.unwrap_or_default();
             validate_timer_mode(&timer_mode, deadline, at, "open")?;
@@ -663,7 +685,7 @@ pub fn apply(state: &mut Workspace, action: Action, at: i64) -> AppResult<Option
                 status: "open".into(),
                 order: state.tasks.len() as i64,
                 version: 0,
-                external: None,
+                external,
             });
             if let Some(start) = planned_start {
                 let task_id = state.tasks.last().unwrap().id.clone();

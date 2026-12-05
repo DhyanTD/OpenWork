@@ -1372,6 +1372,70 @@ input[type="checkbox"] {
 .task-form .task-date-time {
   margin-top: 10px;
 }
+.zoho-task-picker {
+  display: grid;
+  gap: 10px;
+  justify-items: stretch;
+}
+.zoho-task-picker > label {
+  margin: 0;
+}
+.zoho-task-picker > .button {
+  justify-self: start;
+}
+.zoho-task-search,
+.zoho-task-source {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.zoho-task-source {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  padding: 4px 8px;
+  border-radius: 4px;
+  color: var(--accent);
+  background: var(--bg);
+  font-size: 12px;
+}
+.zoho-task-results {
+  list-style: none;
+  margin: 0;
+  padding: 0 2px;
+  max-height: 50vh;
+  overflow: auto;
+}
+.zoho-task-result {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 48px;
+  border: 0;
+  border-top: 1px solid var(--line);
+  padding: 7px;
+  text-align: left;
+  background: transparent;
+  overflow-wrap: anywhere;
+}
+.zoho-task-result:not(:disabled):hover {
+  background: var(--bg);
+}
+.zoho-task-result:focus-visible {
+  outline-offset: -2px;
+}
+.zoho-task-result small {
+  color: var(--muted);
+}
+.zoho-task-result span small {
+  display: block;
+  color: var(--accent);
+}
+.zoho-task-result > small {
+  max-width: 120px;
+  text-align: right;
+}
 .task-name-field {
   display: grid;
   gap: 6px;

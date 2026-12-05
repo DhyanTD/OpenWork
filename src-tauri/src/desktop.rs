@@ -23,21 +23,16 @@ async fn dispatch(
             connection_id,
             operation,
             allocation_ids,
-        } => match crate::integration::operate(
+        } => crate::integration::operate(
             &mut crate::integration::Shared(store),
             &connection_id,
             &operation,
             &allocation_ids,
-        ) {
-            Ok(output) => Reply {
-                output: Some(output),
-                ..Reply::default()
-            },
-            Err(error) => Reply {
-                error: Some(error),
-                ..Reply::default()
-            },
-        },
+        )
+        .unwrap_or_else(|error| Reply {
+            error: Some(error),
+            ..Reply::default()
+        }),
         other => match store.lock() {
             Ok(mut store) => store.handle(other),
             Err(_) => Reply {

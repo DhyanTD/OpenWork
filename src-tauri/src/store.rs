@@ -906,12 +906,8 @@ impl Store {
                 operation,
                 allocation_ids,
             } => {
-                reply.output = Some(crate::integration::operate(
-                    self,
-                    &connection_id,
-                    &operation,
-                    &allocation_ids,
-                )?)
+                reply =
+                    crate::integration::operate(self, &connection_id, &operation, &allocation_ids)?;
             }
         }
         Ok(reply)
@@ -1017,6 +1013,7 @@ mod timer_tests {
         apply(
             &mut store,
             Action::CreateTask {
+                external: None,
                 description: None,
                 auto_start: Some(true),
                 project_id,

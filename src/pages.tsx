@@ -23,6 +23,7 @@ import type {
 } from "./contracts";
 import { call, clock, duration } from "./api";
 import { timerDisplay } from "./timer-display";
+import { taskLink, useZohoTasks } from "./ZohoTasks";
 import { type Act, Dialog, Empty, Form } from "./components";
 export function ReportsPage({
   snapshot,
@@ -438,7 +439,7 @@ export function IntegrationsPage({
         allocation_ids,
       });
       setOutput(reply.output ?? "Done");
-      setTaskConnection(operation === "tasks" ? connection : null);
+      setTaskConnection(null);
       refresh();
     } catch (e) {
       notify(e instanceof Error ? e.message : "OZT operation failed");
@@ -488,7 +489,6 @@ export function IntegrationsPage({
                 ["status", "Check authentication"],
                 ["login", "Device login"],
                 ["login_status", "Show login URL / status"],
-                ["tasks", "Read project tasks"],
                 ["queue", "Inspect local queue"],
               ].map(([op, label]) => (
                 <button
@@ -502,6 +502,16 @@ export function IntegrationsPage({
                   {label}
                 </button>
               ))}
+              <button
+                className="button"
+                disabled={busy}
+                onClick={() => {
+                  setOutput("");
+                  setTaskConnection(c);
+                }}
+              >
+                Read project tasks
+              </button>
               <button className="button" onClick={() => setPrepare(c)}>
                 Prepare time export
               </button>
@@ -574,15 +584,18 @@ export function IntegrationsPage({
             </div>
           </section>
         ))}
-      {taskConnection && (
-        <RemoteTasks
-          output={output}
-          connection={taskConnection}
-          snapshot={snapshot}
-          act={act}
-          notify={notify}
-        />
-      )}{" "}
+      {taskConnection &&
+        snapshot.state.connections.some(
+          (c) => c.id === taskConnection.id && !c.retired,
+        ) && (
+          <RemoteTasks
+            key={taskConnection.id}
+            connection={taskConnection}
+            snapshot={snapshot}
+            act={act}
+            notify={notify}
+          />
+        )}{" "}
       {output && (
         <section className="panel padded">
           <h2>OZT response</h2>
@@ -883,115 +896,114 @@ function Reconciliation({
   );
 }
 
-interface RemoteTask {
-  id: string;
-  name: string;
-  due_date?: string;
-  status?: { name: string };
-}
 function RemoteTasks({
-  output,
   connection,
   snapshot,
   act,
   notify,
 }: {
-  output: string;
   connection: Connection;
   snapshot: Snapshot;
   act: Act;
   notify: (s: string) => void;
 }) {
-  const [project, setProject] = useState(snapshot.state.projects[0]?.id ?? "");
+  const [project, setProject] = useState(
+    snapshot.state.projects.find((p) => !p.archived)?.id ?? "",
+  );
   const [minutes, setMinutes] = useState("60");
-  let tasks: RemoteTask[] = [];
-  try {
-    const parsed: RemoteTask[] | { tasks: RemoteTask[] } = JSON.parse(output);
-    const rows = Array.isArray(parsed) ? parsed : parsed.tasks;
-    tasks = rows
-      .filter((t) => typeof t.id === "string" && typeof t.name === "string")
-      .slice(0, 100);
-  } catch {
-    return (
-      <p className="form-error">
-        The task response could not be imported safely. Original output is shown
-        below.
-      </p>
-    );
-  }
+  const query = useZohoTasks(connection.id);
+  const packet = query.data;
+  const linked = new Set(
+    snapshot.state.tasks.flatMap((task) =>
+      task.external?.connection_id === connection.id
+        ? [task.external.task_id]
+        : [],
+    ),
+  );
   return (
     <section className="panel padded">
-      <h2>Import project tasks</h2>
-      <p className="hint">
-        Import preserves a remote ID mapping. Estimates and deadlines remain
-        your local decisions. Showing up to 100 task results.
-      </p>
-      <div className="form-row">
-        <label>
-          Local project
-          <select value={project} onChange={(e) => setProject(e.target.value)}>
-            {snapshot.state.projects.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label>
-          Initial remaining estimate · minutes
-          <input
-            type="number"
-            min="1"
-            value={minutes}
-            onChange={(e) => setMinutes(e.target.value)}
-          />
-        </label>
+      <div className="section-heading">
+        <h2>Import project tasks</h2>
+        <button
+          className="button"
+          disabled={query.isFetching}
+          onClick={() => void query.refetch()}
+        >
+          Refresh
+        </button>
       </div>
-      {tasks.map((t) => (
-        <div className="allocation-row" key={t.id}>
-          <span>
-            <strong>{t.name}</strong>
-            <small>
-              {t.id} · {t.status?.name ?? "Status unavailable"} · imported due
-              date: {t.due_date ?? "not set"}
-            </small>
-          </span>
-          <button
-            className="button small"
-            disabled={
-              !project ||
-              snapshot.state.tasks.some(
-                (local) =>
-                  local.external?.connection_id === connection.id &&
-                  local.external.task_id === t.id,
-              )
-            }
-            onClick={() => {
-              void act({
-                kind: "import_task",
-                project_id: project,
-                title: t.name,
-                estimate_seconds: Number(minutes) * 60,
-                external: {
-                  connection_id: connection.id,
-                  task_id: t.id,
-                  due_date: t.due_date ?? null,
-                  status: t.status?.name ?? null,
-                  fetched_at: Date.now(),
-                },
-              })
-                .then(() =>
-                  notify(
-                    "Task imported. Your local commitment has not changed.",
-                  ),
-                )
-                .catch((e: Error) => notify(e.message));
-            }}
-          >
-            Import task
-          </button>
-        </div>
-      ))}
+      {query.isFetching && <p role="status">Loading Zoho tasks…</p>}
+      {query.error && (
+        <p role="alert" className="form-error">
+          {query.error.message}
+          {query.data ? " Showing the last fetched list." : ""}
+        </p>
+      )}
+      {packet && !packet.tasks.length && (
+        <p className="hint">No Zoho tasks in this project.</p>
+      )}
+      {packet && packet.tasks.length > 0 && (
+        <>
+          <div className="form-row">
+            <label>
+              Local project
+              <select
+                value={project}
+                onChange={(e) => setProject(e.target.value)}
+              >
+                {snapshot.state.projects
+                  .filter((p) => !p.archived)
+                  .map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name}
+                    </option>
+                  ))}
+              </select>
+            </label>
+            <label>
+              Initial remaining estimate · minutes
+              <input
+                type="number"
+                min="1"
+                value={minutes}
+                onChange={(e) => setMinutes(e.target.value)}
+              />
+            </label>
+          </div>
+          {packet.tasks.map((t) => (
+            <div className="allocation-row" key={t.id}>
+              <span>
+                <strong>{t.name}</strong>
+                <small>
+                  {t.key ?? t.id} · {t.status ?? "Status unavailable"} ·
+                  imported due date: {t.due_date ?? "not set"}
+                </small>
+              </span>
+              <button
+                className="button small"
+                disabled={
+                  !snapshot.state.projects.some(
+                    (p) => p.id === project && !p.archived,
+                  ) || linked.has(t.id)
+                }
+                onClick={() => {
+                  void act({
+                    kind: "import_task",
+                    project_id: project,
+                    title: t.name,
+                    estimate_seconds: Number(minutes) * 60,
+                    external: taskLink(connection.id, t, packet.fetched_at),
+                  })
+                    .then(() => notify("Task imported"))
+                    .catch((e: Error) => notify(e.message));
+                }}
+              >
+                Import task
+              </button>
+            </div>
+          ))}
+        </>
+      )}
     </section>
   );
 }

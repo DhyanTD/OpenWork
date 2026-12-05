@@ -39,6 +39,7 @@ fn setup() -> (tempfile::TempDir, Store, Task) {
     apply(
         &mut store,
         Action::CreateTask {
+            external: None,
             description: None,
             project_id,
             title: "Continuous task".into(),
@@ -74,6 +75,7 @@ fn resizing_a_new_ticket_keeps_untracked_earlier_reservations_out_of_new_tails()
     apply(
         &mut store,
         Action::CreateTask {
+            external: None,
             description: None,
             project_id: project_id.clone(),
             title: "New ticket".into(),
@@ -90,6 +92,7 @@ fn resizing_a_new_ticket_keeps_untracked_earlier_reservations_out_of_new_tails()
     apply(
         &mut store,
         Action::CreateTask {
+            external: None,
             description: None,
             project_id,
             title: "Tomorrow's accepted work".into(),
@@ -544,6 +547,7 @@ fn reserve_task(store: &mut Store, project_id: &str, title: &str, start: i64) ->
     apply(
         store,
         Action::CreateTask {
+            external: None,
             description: None,
             project_id: project_id.into(),
             title: title.into(),

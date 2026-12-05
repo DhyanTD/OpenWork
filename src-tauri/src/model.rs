@@ -65,8 +65,24 @@ pub struct Task {
 pub struct ExternalTask {
     pub connection_id: String,
     pub task_id: String,
+    #[serde(default)]
+    pub key: Option<String>,
     pub due_date: Option<String>,
     pub status: Option<String>,
+    pub fetched_at: i64,
+}
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+pub struct ZohoTask {
+    pub id: String,
+    pub key: Option<String>,
+    pub name: String,
+    pub status: Option<String>,
+    pub due_date: Option<String>,
+}
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+pub struct ZohoTaskList {
+    pub tasks: Vec<ZohoTask>,
+    pub project_name: Option<String>,
     pub fetched_at: i64,
 }
 impl Task {
@@ -462,6 +478,9 @@ pub enum Action {
         #[serde(default)]
         #[ts(optional)]
         planned_start: Option<i64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        external: Option<ExternalTask>,
     },
     EditTask {
         #[serde(default)]
@@ -702,6 +721,7 @@ pub enum Request {
 }
 #[derive(Debug, Clone, Serialize, Deserialize, Default, TS)]
 pub struct Reply {
+    pub zoho_tasks: Option<ZohoTaskList>,
     pub task_timing: Option<TaskTiming>,
     pub allocation_preview: Option<AllocationPreview>,
     pub snapshot: Option<Snapshot>,
@@ -741,6 +761,8 @@ mod bindings {
             Task::decl(),
             TaskSchedule::decl(),
             ExternalTask::decl(),
+            ZohoTask::decl(),
+            ZohoTaskList::decl(),
             CalendarEvent::decl(),
             PlannedBreak::decl(),
             TimelineEdit::decl(),

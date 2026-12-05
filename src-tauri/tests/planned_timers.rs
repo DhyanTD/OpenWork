@@ -36,6 +36,7 @@ fn setup() -> (tempfile::TempDir, Store, Activity) {
     apply(
         &mut store,
         Action::CreateTask {
+            external: None,
             description: None,
             project_id: project_id.clone(),
             title: "Planned work".into(),

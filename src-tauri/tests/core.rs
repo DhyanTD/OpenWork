@@ -198,6 +198,7 @@ fn setup() -> (tempfile::TempDir, Store, String) {
     apply(
         &mut s,
         Action::CreateTask {
+            external: None,
             description: None,
             auto_start: None,
             timer_mode: None,
@@ -365,6 +366,7 @@ fn rejected_write_leaves_state_and_audit_unchanged() {
             &id(),
             s.state.meta.version,
             Action::CreateTask {
+                external: None,
                 description: None,
                 auto_start: None,
                 timer_mode: None,
@@ -965,6 +967,7 @@ fn explicit_future_start_is_separate_from_due_date_and_persists_on_the_selected_
     apply(
         &mut store,
         Action::CreateTask {
+            external: None,
             description: None,
             auto_start: None,
             timer_mode: None,
@@ -1056,6 +1059,7 @@ fn scheduled_remaining_work_skips_breaks_fixed_events_and_other_manual_reservati
     apply(
         &mut store,
         Action::CreateTask {
+            external: None,
             description: None,
             auto_start: None,
             timer_mode: None,

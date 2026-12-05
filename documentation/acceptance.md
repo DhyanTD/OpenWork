@@ -538,3 +538,9 @@ The core check covers a schema 9 backup, exact original auto-stop, a new segment
 ## New task shortcut
 
 Ctrl+N opens the New task form for the selected date. The command palette and toolbar show the shortcut. The Chromium workday replay checks form focus, opening from the command palette, Escape to close and retention of an open draft. The workday and task start suggestion workflows passed, along with `pnpm verify`.
+
+## Zoho task picker
+
+New Task can browse and search the configured Zoho project's OZT results, including matches beyond the first page. The isolated process adapter validates the portal and project, returns typed task data, and keeps the full record and process output out of the picker. Failed refreshes preserve the last fetched list for the connection. Creating a linked task uses the normal task creation transaction and scheduling controls. The Zoho due date remains source metadata. Existing links reopen the local task, and attempts to save a duplicate roll back.
+
+`pnpm verify` and three focused Chromium workflows passed against private workspaces. Isolated OZT fixtures cover exact large task IDs, wrong project and malformed responses, sign-in recovery, failed refresh, duplicate prevention, and link persistence across reloads. The native desktop binary built successfully. A live Zoho check requires a separate authenticated Open Work connection.
