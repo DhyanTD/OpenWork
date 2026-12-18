@@ -1,0 +1,167 @@
+@font-face {
+  font-family: Planner;
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url("./fonts/Inter-Variable.woff2") format("woff2");
+}
+@font-face {
+  font-family: Inter;
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("./fonts/Inter-Regular.woff") format("woff");
+}
+@font-face {
+  font-family: Inter;
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url("./fonts/Inter-Bold.woff") format("woff");
+}
+@font-face {
+  font-family: "JetBrains Mono";
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url("./fonts/JetBrainsMono-Medium.woff2") format("woff2");
+}
+
+:root {
+  font-family: Planner, Inter, system-ui, sans-serif;
+  font-synthesis: none;
+  color-scheme: light dark;
+  --digits: "JetBrains Mono", monospace;
+  --sheet: light-dark(#f3f4f6, #0c1013);
+  --bg: light-dark(#fff, #12161a);
+  --sidebar: light-dark(#f7f8fa, #16171a);
+  --chrome: light-dark(#fff, #121518);
+  --surface: light-dark(#fff, #151a1e);
+  --panel: light-dark(#fff, rgb(21 26 30 / 63%));
+  --panel-line: light-dark(#e3e5e9, #ffffff12);
+  --hover: light-dark(#edeff3, #20262c);
+  --text: light-dark(#15171c, #edeef3);
+  --secondary: light-dark(#343945, #cdd1da);
+  --sub: light-dark(#535b6a, #adb5c1);
+  --muted: light-dark(#676f7d, #919ba8);
+  --line: light-dark(#e3e5e9, #252c32);
+  --border: light-dark(#d8dbe2, #323a42);
+  --strong: light-dark(#b8bdc8, #47535c);
+  --logo: #f35523;
+  --accent: light-dark(#ce4215, #ff946d);
+  --accent-ink: light-dark(#fff, #23140e);
+  --accent-text: light-dark(#ae350e, #ff946d);
+  --accent-bg: light-dark(#ffede5, #42281f);
+  --accent-line: color-mix(in srgb, var(--accent) 35%, transparent);
+  --accent-hover: color-mix(in srgb, var(--accent) 91%, var(--text));
+  --green: light-dark(#217b60, #72d9b7);
+  --green-bg: light-dark(#dff5ed, #1d3932);
+  --orange: light-dark(#986011, #ffcc74);
+  --orange-bg: light-dark(#fff4dc, #403425);
+  --violet: light-dark(#6654cd, #b1a3ff);
+  --violet-bg: light-dark(#eeedff, #322f4e);
+  --red: light-dark(#b83a2f, #ff9687);
+  --issue: light-dark(#ff846719, #ff8a7a18);
+  --shadow: light-dark(#14142130, #00000066);
+  --track: light-dark(#f9fafb, #181e22);
+  --stripe: light-dark(#f2f4f7, #1d2328);
+  --actual: light-dark(
+    color-mix(in srgb, var(--accent) 14%, var(--surface)),
+    color-mix(in srgb, var(--accent) 20%, var(--surface))
+  );
+  --completed: light-dark(#e5e8ed, #293138);
+  --panel-radius: 12px;
+  --pad: 24px;
+  --gap: 20px;
+  --vertical: 22px;
+  --inner: 18px;
+  --stack: 14px;
+  --heading: 28px;
+  --meta: 0.78rem;
+  --label: 0.875rem;
+  --timeline-pad: 16px;
+  --gutter: 52px;
+  --lane-gap: 8px;
+  accent-color: var(--accent);
+  background: var(--bg);
+  color: var(--text);
+}
+:root[data-appearance="light"] {
+  color-scheme: light;
+}
+:root[data-appearance="dark"] {
+  color-scheme: dark;
+}
+body {
+  font-size: 0.8125rem;
+  letter-spacing: -0.01em;
+}
+* {
+  scrollbar-color: var(--border) transparent;
+  scrollbar-width: thin;
+}
+@media (min-width: 1650px) {
+  :root {
+    font-size: 17px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+}
+@container planner (min-width:1450px) {
+  .day-workspace {
+    --pad: 30px;
+    --gap: 24px;
+    --vertical: 28px;
+  }
+}
+@container planner (max-width:1110px) {
+  .day-workspace,
+  .window-chrome,
+  .statusbar {
+    --pad: 18px;
+    --gap: 16px;
+    --vertical: 18px;
+    --timeline-pad: 13px;
+    --inner: 14px;
+    --meta: 0.75rem;
+    --label: 0.84375rem;
+  }
+}
+@container planner (max-width:950px) {
+  .day-workspace,
+  .window-chrome,
+  .statusbar {
+    --pad: 14px;
+    --gap: 12px;
+    --vertical: 16px;
+    --inner: 12px;
+    --stack: 12px;
+    --heading: 25px;
+    --timeline-pad: 10px;
+    --label: 0.84rem;
+    --gutter: 46px;
+  }
+}
+@container planner (max-width:760px) {
+  .day-workspace {
+    --inner: 16px;
+    --pad: 18px;
+    --timeline-pad: 14px;
+    --label: 0.875rem;
+  }
+}
+@container planner (max-width:590px) {
+  .day-workspace {
+    --pad: 12px;
+    --inner: 13px;
+    --timeline-pad: 10px;
+    --vertical: 12px;
+  }
+}
