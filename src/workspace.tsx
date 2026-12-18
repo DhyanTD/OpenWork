@@ -11,6 +11,11 @@ import {
 } from "react";
 import {
   CalendarDays,
+  Calendar,
+  Clock,
+  ChartNoAxesColumn,
+  CircleCheck,
+  PanelLeft,
   CalendarPlus,
   Check,
   Circle,
@@ -57,9 +62,9 @@ import { projectHours } from "./project-hours";
 import { autoStartDisplay } from "./auto-start-display";
 
 export const navigation = [
-  { name: "Day plan", icon: CalendarDays },
+  { name: "Day plan", icon: Calendar },
   { name: "Tasks", icon: ListTodo },
-  { name: "Reports", icon: FileText },
+  { name: "Reports", icon: ChartNoAxesColumn },
   { name: "Activity", icon: History },
   { name: "Integrations", icon: Plug },
   { name: "Settings", icon: Settings },
@@ -721,6 +726,10 @@ export function DayBoard({
 }
 
 export function Sidebar({
+  toggleSidebar,
+  commands,
+  accountName,
+  saving,
   snapshot,
   now,
   page,
@@ -745,6 +754,10 @@ export function Sidebar({
   snapshot: Snapshot;
   now: number;
   page: Page;
+  toggleSidebar: () => void;
+  commands: () => void;
+  accountName?: string;
+  saving: boolean;
   navigate: (page: Page) => void;
   selected: string | null;
   select: (task: Task) => void;
@@ -897,9 +910,9 @@ export function Sidebar({
           title={
             <>
               {projectFilter === item.id ? (
-                <FolderOpen size={14} style={{ color: item.color }} />
+                <FolderOpen size={17} style={{ color: item.color }} />
               ) : (
-                <Folder size={14} style={{ color: item.color }} />
+                <Folder size={17} style={{ color: item.color }} />
               )}
               <span>{item.name}</span>
               <small>{count}</small>
@@ -982,19 +995,72 @@ export function Sidebar({
       </section>
     );
   };
+  const profile = accountName || "Local workspace";
+  const initials = profile
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((word) => word.charAt(0))
+    .join("")
+    .toUpperCase();
   return (
     <aside className="workspace-sidebar" aria-label="Workspace navigation">
+      <div className="sidebar-brand">
+        <svg
+          width="31"
+          height="31"
+          viewBox="0 0 32 32"
+          fill="var(--logo)"
+          aria-hidden="true"
+        >
+          <path d="M1 18 10 3h7L5 24zM7 27 21 3h7L13 29H8zM17 29l12-21 3 6-9 15z" />
+        </svg>
+        Open Work
+        <button
+          className="icon-button"
+          title="Hide sidebar (Ctrl+B)"
+          aria-label="Hide sidebar"
+          onClick={toggleSidebar}
+        >
+          <PanelLeft size={18} />
+        </button>
+      </div>
+      <div className="sidebar-search">
+        <Search size={16} />
+        <input
+          type="search"
+          aria-label="Find a task"
+          placeholder="Search"
+          value={filter}
+          onChange={(e) => setFilter(e.target.value)}
+        />
+        <button
+          className="command-trigger"
+          aria-label="Find a task or command"
+          title="Find a task or command (Ctrl+K)"
+          onClick={commands}
+        >
+          <kbd>Ctrl K</kbd>
+        </button>
+      </div>
       <nav aria-label="Workspace views">
         {navigation.slice(0, 4).map(({ name, icon: Icon }) => (
           <button
             key={name}
             className={`nav-item ${page === name && !projectFilter ? "selected" : ""}`}
-            aria-label={name === "Day plan" ? "Day plan" : undefined}
+            aria-label={
+              name === "Day plan" || name === "Tasks" ? name : undefined
+            }
             aria-current={page === name && !projectFilter ? "page" : undefined}
             onClick={() => navigate(name)}
           >
-            <Icon size={16} />
-            <span>{name === "Day plan" ? "Today" : name}</span>
+            <Icon size={18} />
+            <span>
+              {name === "Day plan"
+                ? "Today"
+                : name === "Tasks"
+                  ? "All tasks"
+                  : name}
+            </span>
             {name === "Tasks" && (
               <small>
                 {
@@ -1016,7 +1082,7 @@ export function Sidebar({
         <span>Projects</span>
         <div>
           <button
-            className="icon-button"
+            className="icon-button project-manage"
             aria-label="Manage projects"
             title="Manage projects"
             onClick={manageProjects}
@@ -1029,18 +1095,9 @@ export function Sidebar({
             title="Add project"
             onClick={createProject}
           >
-            <Folder size={14} />
+            <Plus size={18} />
           </button>
         </div>
-      </div>
-      <div className="sidebar-search">
-        <Search size={13} />
-        <input
-          aria-label="Find a task"
-          placeholder="Find a task…"
-          value={filter}
-          onChange={(e) => setFilter(e.target.value)}
-        />
       </div>
       <div className="project-tree">
         {state.projects
@@ -1062,89 +1119,96 @@ export function Sidebar({
         )}
       </div>
       <div className="sidebar-history">
-        {(groups.unsettledScheduled.length > 0 ||
-          groups.unsettledUnscheduled.length > 0) && (
-          <section
-            className="settled-section unsettled-section"
-            aria-label="Unsettled tasks"
+        <div className="sidebar-section-title">Time logs</div>
+        <section
+          className="settled-section unsettled-section"
+          aria-label="Unsettled tasks"
+        >
+          <SidebarDisclosure
+            label="Unsettled"
+            preference="history.unsettled"
+            defaultOpen={false}
+            search={query}
+            className="history-disclosure"
+            title={
+              <>
+                <Clock size={18} />
+                <span>Unsettled</span>
+                <small>
+                  {[
+                    ...groups.unsettledScheduled,
+                    ...groups.unsettledUnscheduled,
+                  ].reduce((sum, group) => sum + group.tasks.length, 0)}
+                </small>
+              </>
+            }
           >
-            <SidebarDisclosure
-              label="Unsettled"
-              preference="history.unsettled"
-              defaultOpen={false}
-              search={query}
-              className="history-disclosure"
-              title={
-                <>
-                  <History size={14} />
-                  <span>Unsettled</span>
-                  <small>
-                    {[
-                      ...groups.unsettledScheduled,
-                      ...groups.unsettledUnscheduled,
-                    ].reduce((sum, group) => sum + group.tasks.length, 0)}
-                  </small>
-                </>
-              }
-            >
-              {state.projects
-                .filter((p) => !p.archived)
-                .map((p) =>
-                  projectSection(
-                    p,
-                    groups.unsettledScheduled,
-                    [],
-                    "unsettled",
-                    groups.unsettledUnscheduled,
-                  ),
-                )}
-            </SidebarDisclosure>
-          </section>
-        )}
-        {groups.settled.length > 0 && (
-          <section className="settled-section" aria-label="Settled tasks">
-            <SidebarDisclosure
-              label="Settled"
-              preference="history.settled"
-              defaultOpen={false}
-              search={query}
-              className="history-disclosure"
-              title={
-                <>
-                  <History size={14} />
-                  <span>Settled</span>
-                  <small>{groups.settled.length}</small>
-                </>
-              }
-            >
-              {state.projects
-                .filter((project) => !project.archived)
-                .map((project) =>
-                  projectSection(
-                    project,
-                    groups.settledScheduled,
-                    groups.settledUnscheduled,
-                    "settled",
-                  ),
-                )}
-            </SidebarDisclosure>
-          </section>
-        )}
+            {!unsettledTasks.length && <p>No unsettled tasks</p>}
+            {state.projects
+              .filter((p) => !p.archived)
+              .map((p) =>
+                projectSection(
+                  p,
+                  groups.unsettledScheduled,
+                  [],
+                  "unsettled",
+                  groups.unsettledUnscheduled,
+                ),
+              )}
+          </SidebarDisclosure>
+        </section>
+        <section className="settled-section" aria-label="Settled tasks">
+          <SidebarDisclosure
+            label="Settled"
+            preference="history.settled"
+            defaultOpen={false}
+            search={query}
+            className="history-disclosure"
+            title={
+              <>
+                <CircleCheck size={18} />
+                <span>Settled</span>
+                <small>{groups.settled.length}</small>
+              </>
+            }
+          >
+            {!groups.settled.length && <p>No settled tasks</p>}
+            {state.projects
+              .filter((project) => !project.archived)
+              .map((project) =>
+                projectSection(
+                  project,
+                  groups.settledScheduled,
+                  groups.settledUnscheduled,
+                  "settled",
+                ),
+              )}
+          </SidebarDisclosure>
+        </section>
       </div>
       <nav className="sidebar-utilities" aria-label="Workspace tools">
-        <button
-          className={`nav-item ${page === "Integrations" ? "selected" : ""}`}
-          onClick={() => navigate("Integrations")}
-        >
-          <Plug size={16} />
-          <span>Integrations</span>
-        </button>
         <button
           className={`nav-item ${page === "Settings" ? "selected" : ""}`}
           onClick={() => navigate("Settings")}
         >
-          <Settings size={16} />
+          <Settings size={18} />
           <span>Settings</span>
+        </button>
+        <button
+          className={`sidebar-profile ${page === "Integrations" ? "selected" : ""}`}
+          onClick={() => navigate("Integrations")}
+          title="Integrations"
+          aria-label="Integrations"
+        >
+          <span className="avatar">{initials}</span>
+          <span className="profile-name">
+            <strong>{profile}</strong>
+            <small>
+              <i />
+              {saving ? "Saving…" : "Saved locally"}
+            </small>
+          </span>
+          <Plug size={15} />
         </button>
       </nav>
     </aside>

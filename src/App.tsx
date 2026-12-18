@@ -837,6 +837,9 @@ export default function App() {
       <div className="workspace-body">
         {sidebarOpen && (
           <Sidebar
+            commands={() => setCommandsOpen(true)}
+            toggleSidebar={() => setSidebarOpen(false)}
+            saving={pending > 0}
             now={now}
             snapshot={snapshot}
             page={page}
