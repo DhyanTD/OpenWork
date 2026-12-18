@@ -1,0 +1,382 @@
+.day-calendar {
+  container: calendar / inline-size;
+  border-radius: 14px;
+  padding: 14px var(--timeline-pad) 12px;
+  max-height: 1004px;
+}
+.day-calendar-heading {
+  flex: none;
+  gap: 5px;
+}
+.day-calendar-heading h2 {
+  font-size: 0.96rem;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+.timeline-tools .view-toggle {
+  align-items: center;
+  gap: 0;
+  background: var(--sheet);
+  border-radius: 8px;
+}
+.timeline-tools .view-toggle button {
+  height: 26px;
+  border-radius: 6px;
+  font-size: 0.765625rem;
+  color: var(--sub);
+  padding: 0 10px;
+  font-weight: 500;
+}
+.timeline-tools .view-toggle button.selected {
+  color: var(--accent-text);
+  background: var(--accent-bg);
+  box-shadow: 0 1px 3px #1111;
+}
+.timeline-tools .icon-button,
+.timeline-tools summary {
+  height: 32px;
+  min-height: 0;
+  justify-content: center;
+  background: transparent;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font-size: 0.78rem;
+  padding: 0 10px;
+  color: var(--secondary);
+  font-weight: 500;
+  gap: 6px;
+}
+.timeline-tools .icon-button,
+.timeline-tools summary:not([aria-label="Break"]) {
+  padding: 0;
+  width: 32px;
+  color: var(--sub);
+}
+.timeline-tools .icon-button:hover,
+.timeline-tools summary:hover,
+.timeline-tools details[open] summary {
+  background: var(--hover);
+  border-color: var(--strong);
+}
+.timeline-tools summary:focus-visible {
+  outline: 2px solid var(--accent);
+}
+.day-calendar .schedule-content {
+  margin-top: 13px;
+  scrollbar-width: none;
+  overscroll-behavior: contain;
+  scroll-padding-top: 46px;
+}
+.day-calendar .timeline {
+  --axis-width: calc(var(--gutter) - var(--lane-gap));
+  background: transparent;
+}
+.day-calendar .timeline-labels,
+.day-calendar .time-canvas {
+  gap: var(--lane-gap);
+}
+.day-calendar .timeline-labels {
+  padding-bottom: 10px;
+  background: var(--panel);
+  backdrop-filter: blur(18px);
+  z-index: 5;
+}
+.day-calendar .timeline-labels b {
+  padding: 0;
+  min-height: 23px;
+  white-space: nowrap;
+  color: var(--secondary);
+  font-size: var(--meta);
+  border: 0;
+  font-weight: 550;
+}
+.day-calendar .timeline-labels b svg {
+  display: none;
+}
+.day-calendar .timeline-labels b::before {
+  content: "";
+  width: 10px;
+  height: 10px;
+  box-sizing: border-box;
+  border: 1.5px dashed var(--muted);
+  border-radius: 3px;
+}
+.day-calendar .actual-heading b::before {
+  border: 1px solid var(--accent-line);
+  background: var(--actual);
+}
+.day-calendar .earlier-plan-toggle {
+  margin: 0;
+  gap: 2px;
+  border-radius: 6px;
+  height: 23px;
+  font-size: 0.72rem;
+  color: var(--sub);
+  font-weight: 450;
+  border: 1px solid var(--border);
+  padding: 0 3px 0 7px;
+}
+.day-calendar .earlier-plan-toggle svg {
+  order: 1;
+}
+.day-calendar .time-lane {
+  border: 0;
+}
+.day-calendar .time-lane.planned .hour-line {
+  width: calc(100% + var(--lane-gap));
+}
+.day-calendar .time-axis > span,
+.day-calendar .now-line span {
+  left: 0;
+  right: auto;
+  font: 500 0.71875rem/1.4 var(--digits);
+  letter-spacing: -0.02em;
+}
+.day-calendar .now-line {
+  border: 0;
+}
+.day-calendar .now-line::after {
+  content: "";
+  position: absolute;
+  left: calc(var(--gutter) - 4px);
+  right: 0;
+  top: 0;
+  height: 1.5px;
+  background: var(--accent);
+}
+.day-calendar .now-line span {
+  width: calc(var(--gutter) - 9px);
+  color: var(--accent-ink);
+  background: var(--accent);
+  text-align: center;
+  line-height: 19px;
+  padding: 0;
+  border-radius: 5px;
+}
+.day-calendar
+  :is(.actual-block, .plan-block, .break-chip):not(.interval-callout) {
+  margin-inline: -3px;
+  gap: 2px;
+  border-radius: 8px;
+  padding: 7px 8px 1px;
+  justify-content: flex-start;
+}
+.day-calendar .plan-block:not(.interval-callout, .proposal-block) {
+  background: var(--track);
+  border: 1px dashed var(--strong);
+}
+.day-calendar .plan-block.active-plan:not(.interval-callout) {
+  border-color: var(--accent);
+}
+.day-calendar .break-chip:not(.interval-callout) {
+  background: repeating-linear-gradient(
+    135deg,
+    var(--track) 0 6px,
+    var(--stripe) 6px 12px
+  );
+  border: 1px solid var(--line);
+  color: var(--secondary);
+}
+.day-calendar
+  .actual-block:not(
+    .interval-callout,
+    .short-timer-record,
+    .fixed-event,
+    .break,
+    .recovery
+  ) {
+  background: var(--actual);
+  border: 0;
+}
+.day-calendar .actual-recorded-span {
+  background: var(--actual);
+  border: none;
+}
+.day-calendar .actual-block.recording:not(.interval-callout) {
+  background: var(--accent-bg);
+  outline: 1px dashed var(--accent-line);
+  outline-offset: -1px;
+  box-shadow: inset 0 4px var(--accent);
+}
+.day-calendar .actual-remaining {
+  border-top-color: var(--accent-line);
+  background: repeating-linear-gradient(
+    135deg,
+    transparent 0 7px,
+    color-mix(in srgb, var(--accent) 9%, transparent) 7px 8px
+  );
+}
+.day-calendar .recording-label {
+  color: var(--accent-text);
+  font-size: 0.71875rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.day-calendar .actual-block .block-title > svg {
+  display: none;
+}
+.day-calendar
+  :is(.plan-block, .actual-block, .break-chip):not(.interval-callout)
+  strong {
+  font-size: 0.8125rem;
+  font-weight: 600;
+  line-height: 16px;
+  min-width: 0;
+  gap: 6px;
+}
+.day-calendar .plan-block:not(.short-block) .block-title > span {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.day-calendar
+  :is(.plan-block, .actual-block, .break-chip):not(.interval-callout)
+  :is(small, .block-time, .block-project) {
+  font-size: 0.71875rem;
+  line-height: 14px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--sub);
+  font-weight: 450;
+}
+.day-calendar .actual-block:not(.interval-callout) .block-time {
+  color: var(--secondary);
+}
+.day-calendar .actual-block.recording:not(.interval-callout) .block-time {
+  color: var(--accent-text);
+}
+.day-calendar
+  :is(.short-block, .short-record, .condensed-interval):not(.interval-callout) {
+  gap: 0;
+  padding-block: 0;
+  justify-content: center;
+}
+.day-calendar
+  :is(.short-block, .short-record, .condensed-interval):not(.interval-callout)
+  strong {
+  font-size: 0.765625rem;
+  line-height: 15px;
+}
+.day-calendar .short-record.recording:not(.interval-callout) {
+  padding-top: 4px;
+}
+.day-calendar .recording.short-record:not(.interval-callout) .block-title {
+  display: block;
+}
+.day-calendar
+  .recording.short-record:not(.interval-callout)
+  .block-title
+  > span,
+.day-calendar .recording.short-record:not(.interval-callout) .recording-label {
+  display: block;
+  white-space: nowrap;
+  line-height: 14px;
+}
+.day-calendar .recording.short-record:not(.interval-callout) .block-time {
+  display: none;
+}
+.day-calendar
+  :is(.actual-block, .plan-block, .break-chip):not(.interval-callout):hover {
+  outline: 1px solid var(--accent);
+  outline-offset: -1px;
+}
+.day-calendar :is(.planned-timer-toggle, .move-remaining) {
+  z-index: 1;
+}
+.day-calendar .lane-empty {
+  position: sticky;
+  top: 40px;
+}
+@media (hover: hover) and (pointer: fine) {
+  .day-calendar
+    :is(.plan-block, .break-chip, .actual-block):not(:hover, :focus-within)
+    :is(.planned-timer-toggle, .resize-handle, .move-remaining) {
+    opacity: 0;
+  }
+}
+@container calendar (max-width:407px) {
+  .timeline-tools {
+    gap: 4px;
+  }
+  .timeline-tools .view-toggle button {
+    padding-inline: 8px;
+  }
+  .timeline-tools summary {
+    padding-inline: 7px;
+  }
+  .day-calendar .earlier-plan-toggle {
+    font-size: 0.69rem;
+    padding-inline: 5px 2px;
+    gap: 0;
+  }
+  .day-calendar
+    :is(.plan-block, .actual-block, .break-chip):not(.interval-callout) {
+    padding-inline: 6px;
+  }
+}
+@container calendar (max-width:379px) {
+  .day-calendar .earlier-plan-toggle {
+    width: 21px;
+    height: 21px;
+    padding: 0;
+    justify-content: center;
+  }
+  .day-calendar .earlier-plan-toggle span {
+    display: none;
+  }
+}
+@container calendar (max-width:365px) {
+  .timeline-tools summary[aria-label="Break"] {
+    width: 32px;
+    padding: 0;
+  }
+  .timeline-tools summary[aria-label="Break"] span {
+    display: none;
+  }
+  .day-calendar .timeline {
+    --gutter: 45px;
+    --lane-gap: 5px;
+  }
+  .day-calendar .time-axis > span,
+  .day-calendar .now-line span {
+    font-size: 0.6875rem;
+  }
+  .day-calendar
+    :is(.plan-block, .actual-block, .break-chip):not(.interval-callout)
+    :is(small, .block-time, .block-project) {
+    font-size: 0.6875rem;
+  }
+}
+@container calendar (max-width:317px) {
+  .day-calendar-heading h2 {
+    font-size: 0.875rem;
+  }
+  .timeline-tools .icon-button,
+  .timeline-tools summary[aria-label] {
+    width: 27px;
+    height: 29px;
+  }
+  .timeline-tools .view-toggle button {
+    height: 23px;
+    padding: 0 6px;
+  }
+}
+@container calendar (max-width:285px) {
+  .day-calendar-heading h2 {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .day-calendar .timeline-labels b {
+    font-size: 11px;
+    gap: 3px;
+  }
+  .day-calendar .timeline-labels b:before {
+    display: none;
+  }
+}

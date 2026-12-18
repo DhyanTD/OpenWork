@@ -768,7 +768,7 @@ export default function App() {
           label="Break"
           trigger={
             <>
-              <Coffee size={14} /> Break
+              <Coffee size={15} /> <span>Break</span>
             </>
           }
           actions={breakPresets.map((preset) => ({

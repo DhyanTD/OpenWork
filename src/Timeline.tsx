@@ -226,7 +226,9 @@ export default function Timeline({
     to,
     snapshot.now,
     scale,
-    compact ? 24 : 40,
+    // Short labels use a 24px callout. Keep adjacent full-size reservations
+    // in one lane once there is enough room for that label.
+    24,
   );
   const position = (start: number, end: number) =>
     intervalGeometry(start, end, from, to, scale);

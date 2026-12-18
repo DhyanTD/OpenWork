@@ -7,6 +7,7 @@ import "./style.css";
 import "./sidebar.css";
 import "./shell.css";
 import "./board.css";
+import "./calendar.css";
 const client = new QueryClient({
   defaultOptions: { queries: { retry: 1, refetchOnWindowFocus: true } },
 });

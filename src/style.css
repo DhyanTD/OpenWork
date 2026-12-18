@@ -627,7 +627,7 @@ textarea {
   min-width: 0;
 }
 .actual-heading {
-  color: var(--green);
+  color: var(--accent-text);
 }
 .earlier-plan-toggle,
 .timeline-sessions-trigger {
@@ -814,7 +814,7 @@ textarea {
   flex-shrink: 0;
 }
 .recording-label {
-  color: var(--green);
+  color: var(--accent);
 }
 .plan-block.dragging {
   z-index: 5;
@@ -862,8 +862,8 @@ textarea {
   border-radius: 0;
 }
 .actual-block {
-  background: var(--green-bg);
-  border-left-color: var(--green);
+  background: var(--actual);
+  border-left-color: var(--accent);
   border-left-width: 4px;
   cursor: pointer;
 }
@@ -876,16 +876,16 @@ textarea {
   position: absolute;
   inset: 0 0 auto 0;
   z-index: -1;
-  background: var(--green-bg);
-  border-left: 4px solid var(--green);
+  background: var(--actual);
+  border-left: 4px solid var(--accent);
   pointer-events: none;
 }
 .actual-block.recording {
-  box-shadow: inset 0 0 0 1px var(--green);
+  box-shadow: inset 0 0 0 1px var(--accent);
 }
 .actual-block.scheduled-stop {
   isolation: isolate;
-  outline: 1px solid var(--green);
+  outline: 1px solid var(--accent);
   outline-offset: -1px;
 }
 .actual-remaining {
@@ -894,14 +894,14 @@ textarea {
   bottom: 0;
   z-index: -1;
   pointer-events: none;
-  border-top: 1px dashed var(--green);
+  border-top: 1px dashed var(--accent);
   background:
     repeating-linear-gradient(
       135deg,
       transparent 0 7px,
-      color-mix(in srgb, var(--green) 12%, transparent) 7px 9px
+      color-mix(in srgb, var(--accent) 12%, transparent) 7px 9px
     ),
-    color-mix(in srgb, var(--green-bg) 45%, var(--surface));
+    color-mix(in srgb, var(--actual) 45%, var(--surface));
 }
 .actual-block.paused-record {
   border-left-color: var(--orange);
@@ -948,7 +948,7 @@ textarea {
   position: absolute;
   left: 0;
   right: 0;
-  border-top: 1px solid color-mix(in srgb, var(--red) 74%, transparent);
+  border-top: 1px solid var(--accent);
   pointer-events: none;
   z-index: 1;
 }
@@ -961,8 +961,8 @@ textarea {
   font-weight: 650;
   font-variant-numeric: tabular-nums;
   border-radius: 4px;
-  color: light-dark(white, #252334);
-  background: var(--red);
+  color: var(--accent-ink);
+  background: var(--accent);
   padding: 0 4px;
 }
 .week-grid {
@@ -2003,10 +2003,10 @@ kbd {
 }
 .tracking-status,
 .task-timer-action.is-running {
-  color: var(--green);
+  color: var(--accent-text);
 }
 .task-running-label {
-  color: var(--green);
+  color: var(--accent-text);
   margin-left: auto;
   font-size: 10px;
 }
@@ -2053,8 +2053,6 @@ kbd {
   padding: 8px;
   text-align: left;
   font-size: 12px;
-}
-@media (max-width: 1150px) {
 }
 .toolbar-more > summary {
   margin: 0;
@@ -2306,8 +2304,8 @@ kbd {
   --rail-bg: var(--accent-bg);
 }
 .actual-block.interval-callout {
-  --rail-color: var(--green);
-  --rail-bg: var(--green-bg);
+  --rail-color: var(--accent);
+  --rail-bg: var(--actual);
 }
 .actual-block.interval-callout .actual-remaining {
   width: 7px;
