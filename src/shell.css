@@ -298,7 +298,7 @@ button.timer-description:hover {
   .chrome-actions {
     gap: 4px;
   }
-  .timer-strip .button {
+  .timer-strip .button:not(.task-timer-action) {
     width: 28px;
     padding: 0;
   }

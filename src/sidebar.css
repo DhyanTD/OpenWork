@@ -1,11 +1,4 @@
 .workspace-sidebar {
-  --text: light-dark(#1e2027, #f2f2f4);
-  --sub: light-dark(#666d7c, #b0b3be);
-  --muted: light-dark(#797f8e, #999fac);
-  --line: light-dark(#e8e9ee, #303239);
-  --border: light-dark(#dcdfe6, #3c3e46);
-  --hover: light-dark(#f3f4f7, #27292f);
-  --bg: light-dark(#fff, #1c1d21);
   --nav-height: 41px;
   --nav-gap: 12px;
   --brand-height: 88px;
@@ -181,7 +174,14 @@
   .sidebar-section-title:not(:hover, :focus-within) .project-manage,
   .sidebar-profile:not(:hover, :focus-visible) svg {
     opacity: 0;
-    pointer-events: none;
+  }
+}
+@media (hover: none) {
+  .project-disclosure > .sidebar-disclosure-header .sidebar-disclosure-toggle {
+    padding-right: 60px;
+  }
+  .project-disclosure > .sidebar-disclosure-header small {
+    display: none;
   }
 }
 .sidebar-history .sidebar-section-title {
@@ -197,6 +197,7 @@
   padding-top: 32px;
 }
 .sidebar-profile {
+  position: relative;
   gap: 11px;
   margin-top: 14px;
   border-top: 1px solid var(--line);
@@ -210,8 +211,8 @@
   place-items: center;
   width: 36px;
   height: 36px;
-  background: #e6e2fc;
-  color: #50408b;
+  background: var(--avatar-bg);
+  color: var(--avatar-ink);
   border-radius: 50%;
   font-size: 0.8125rem;
   font-weight: 700;
@@ -275,4 +276,11 @@
     z-index: 11;
     border-radius: 0;
   }
+}
+
+.sidebar-profile > svg {
+  position: absolute;
+  right: 4px;
+  bottom: 11px;
+  color: var(--sub);
 }

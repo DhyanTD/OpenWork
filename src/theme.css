@@ -86,6 +86,17 @@
   background: var(--bg);
   color: var(--text);
 }
+.workspace-sidebar {
+  --text: light-dark(#1e2027, #f2f2f4);
+  --sub: light-dark(#666d7c, #b0b3be);
+  --muted: light-dark(#797f8e, #999fac);
+  --line: light-dark(#e8e9ee, #303239);
+  --border: light-dark(#dcdfe6, #3c3e46);
+  --hover: light-dark(#f3f4f7, #27292f);
+  --bg: light-dark(#fff, #1c1d21);
+  --avatar-bg: #e6e2fc;
+  --avatar-ink: #50408b;
+}
 :root[data-appearance="light"] {
   color-scheme: light;
 }

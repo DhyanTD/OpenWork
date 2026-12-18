@@ -192,10 +192,10 @@ export default function App() {
     windowWidth <= 1230
       ? 201
       : Math.round(Math.min(288, Math.max(218, windowWidth * 0.165)));
+  // Keep all three columns visible at desktop widths without losing the saved width.
+  const sidebarLimit = Math.max(201, Math.min(300, windowWidth - 780));
   const sidebarSize =
-    sidebarWidth > 176
-      ? Math.max(176, Math.min(300, sidebarWidth))
-      : defaultWidth;
+    sidebarWidth > 176 ? Math.min(sidebarLimit, sidebarWidth) : defaultWidth;
   const [inspectorWidth, setInspectorWidth] = usePreference<number>(
     "inspector-width",
     276,
@@ -935,7 +935,7 @@ export default function App() {
           side="sidebar"
           value={sidebarSize}
           min={177}
-          max={300}
+          max={sidebarLimit}
           change={setSidebarWidth}
         />
       )}
