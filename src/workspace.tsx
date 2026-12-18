@@ -742,60 +742,59 @@ export function DayBoard({
               </div>
               {i === 0 && controls}
             </header>
-            <div
-              {...dropZone(
-                day,
-                emptyNext
-                  ? "board-bookings empty-next"
-                  : "board-bookings board-panel",
-              )}
-            >
-              {emptyNext ? (
-                <>
-                  <span className="calendar-well">
-                    <CalendarDays size={17} />
-                  </span>
-                  Nothing planned yet
-                </>
-              ) : (
-                <div className="board-task-list">
-                  {planned.map(({ task, first, seconds }) =>
-                    row(task, first, seconds),
-                  )}
-                  {completed.map((task) => row(task))}
-                </div>
-              )}
-              <button
-                className={emptyNext ? "button" : "text-button board-add"}
-                aria-label={`Add task for ${title}`}
-                onClick={() => create(day)}
-              >
-                <Plus size={14} /> Add task
-              </button>
+            <div {...dropZone(day, "board-bookings")}>
+              <div className={emptyNext ? "empty-next" : "board-panel"}>
+                {emptyNext ? (
+                  <>
+                    <span className="calendar-well">
+                      <CalendarDays size={17} />
+                    </span>
+                    Nothing planned yet
+                  </>
+                ) : (
+                  <div className="board-task-list">
+                    {planned.map(({ task, first, seconds }) =>
+                      row(task, first, seconds),
+                    )}
+                    {completed.map((task) => row(task))}
+                  </div>
+                )}
+                <button
+                  className={emptyNext ? "button" : "text-button board-add"}
+                  aria-label={`Add task for ${title}`}
+                  onClick={() => create(day)}
+                >
+                  <Plus size={14} /> Add task
+                </button>
+              </div>
             </div>
             {i === 0 && (backlog.length > 0 || dragged?.scheduled) && (
               <section className="board-unscheduled" aria-label="Unscheduled">
                 <div {...dropZone(null)}>
-                  <SidebarDisclosure
-                    label={`Unscheduled, ${backlog.length} tasks`}
-                    preference="board.unscheduled"
-                    search=""
-                    title={
-                      <>
-                        <span role="heading" aria-level={2}>
-                          Unscheduled
-                        </span>{" "}
-                        <small>{backlog.length}</small>
-                      </>
-                    }
-                  >
-                    <div className="board-task-list">
-                      {backlog.map((task) => row(task))}
-                    </div>
-                    {backlog.length === 0 && dragged?.scheduled && (
-                      <p className="board-drop-empty">Drop to unschedule</p>
-                    )}
-                  </SidebarDisclosure>
+                  {backlog.length === 0 ? (
+                    <h2 className="board-drop-empty">
+                      Unscheduled
+                      {dragged?.scheduled && <small>Drop to unschedule</small>}
+                    </h2>
+                  ) : (
+                    <SidebarDisclosure
+                      label={`Unscheduled, ${backlog.length} tasks`}
+                      preference="board.unscheduled"
+                      search=""
+                      title={
+                        <>
+                          <span role="heading" aria-level={2}>
+                            Unscheduled
+                          </span>{" "}
+                          <small>{backlog.length}</small>
+                        </>
+                      }
+                    >
+                      <div className="board-task-list">
+                        {backlog.map((task) => row(task))}
+                      </div>
+                    </SidebarDisclosure>
+                  )}
                 </div>
               </section>
             )}
@@ -1108,7 +1107,6 @@ export function Sidebar({
       <div className="sidebar-search">
         <Search size={16} />
         <input
-          type="search"
           aria-label="Find a task"
           placeholder="Search"
           value={filter}

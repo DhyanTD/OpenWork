@@ -10,7 +10,12 @@
   padding: var(--vertical) var(--pad) 20px;
 }
 .day-board {
-  display: contents;
+  display: grid;
+  grid-area: 1/1/2/3;
+  grid-template-columns: subgrid;
+  grid-template-rows: minmax(0, 1fr);
+  min-width: 0;
+  min-height: 0;
 }
 .board-day {
   display: flex;
@@ -23,6 +28,10 @@
 }
 .board-day > * {
   flex: none;
+}
+/* Keep the empty space beneath Tomorrow available as a drop target. */
+.board-bookings:last-child {
+  flex: 1 0 auto;
 }
 .board-day-heading {
   display: flex;
@@ -413,10 +422,22 @@
   background: var(--accent-bg);
   border-radius: var(--panel-radius);
 }
+h2.board-drop-empty {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-weight: 600;
+}
 .board-drop-empty {
   font-size: 0.8125rem;
   padding: 12px var(--inner);
   color: var(--sub);
+}
+@container planner (min-width: 761px) {
+  /* Leave day navigation accessible while inspecting a task or record. */
+  .day-inspector {
+    margin-top: calc(52px + var(--stack));
+  }
 }
 .day-inspector {
   grid-area: 1/1/2/3;
@@ -528,6 +549,12 @@
   .day-workspace:not(.show-timeline) .day-calendar,
   .day-workspace.show-timeline .day-board {
     display: none;
+  }
+  .day-board {
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+    flex: none;
   }
   .board-day {
     overflow: visible;
