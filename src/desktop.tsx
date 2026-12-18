@@ -17,7 +17,11 @@ import {
   Minus,
   PanelLeft,
   PanelRight,
-  PanelsTopLeft,
+  Moon,
+  Sun,
+  RefreshCw,
+  CalendarDays,
+  ListTodo,
   Plus,
   Search,
   X,
@@ -151,8 +155,13 @@ export function WindowChrome({
   inspectorAvailable,
   toggleSidebar,
   toggleInspector,
-  commands,
+  children,
+  dark,
+  toggleTheme,
+  mobileTimeline,
+  switchView,
   createTask,
+  openZoho,
   notify,
 }: {
   sidebarOpen: boolean;
@@ -160,8 +169,13 @@ export function WindowChrome({
   inspectorAvailable: boolean;
   toggleSidebar: () => void;
   toggleInspector: () => void;
-  commands: () => void;
+  children: ReactNode;
+  dark: boolean;
+  toggleTheme: () => void;
+  mobileTimeline: boolean;
+  switchView?: () => void;
   createTask: () => void;
+  openZoho?: () => void;
   notify: (message: string) => void;
 }) {
   const native = isTauri();
@@ -204,70 +218,97 @@ export function WindowChrome({
   }
   return (
     <header className="window-chrome" onMouseDown={drag}>
-      <div className="app-name">
-        <i className="app-mark">
-          <PanelsTopLeft size={15} />
-        </i>
-        <span>Open Work</span>
+      <div className="chrome-session">
+        {!sidebarOpen && (
+          <button
+            className="icon-button"
+            aria-label="Show sidebar"
+            title="Show sidebar (Ctrl+B)"
+            onClick={toggleSidebar}
+          >
+            <PanelLeft size={18} />
+          </button>
+        )}
+        {children}
       </div>
-      <button
-        className="icon-button"
-        aria-label={sidebarOpen ? "Hide sidebar" : "Show sidebar"}
-        title="Toggle sidebar (Ctrl+B)"
-        onClick={toggleSidebar}
-      >
-        <PanelLeft size={16} />
-      </button>
-      <button className="command-trigger" onClick={commands}>
-        <Search size={14} />
-        <span>Find a task or command</span>
-        <kbd>Ctrl K</kbd>
-      </button>
-      <button
-        className="button primary chrome-create"
-        aria-keyshortcuts="Control+N"
-        title="New task (Ctrl+N)"
-        onClick={createTask}
-      >
-        <Plus size={14} /> New task
-      </button>
-      {inspectorAvailable && (
+      <div className="chrome-actions">
+        {switchView && (
+          <button
+            className="icon-button mobile-switch"
+            aria-label={mobileTimeline ? "Show tasks" : "Show timeline"}
+            onClick={switchView}
+          >
+            {mobileTimeline ? (
+              <ListTodo size={18} />
+            ) : (
+              <CalendarDays size={18} />
+            )}
+          </button>
+        )}
+        {inspectorAvailable && (
+          <button
+            className="icon-button inspector-switch"
+            aria-label={
+              inspectorOpen ? "Hide task inspector" : "Show task inspector"
+            }
+            title="Toggle inspector (Ctrl+Shift+B)"
+            onClick={toggleInspector}
+          >
+            <PanelRight size={16} />
+          </button>
+        )}
         <button
-          className="icon-button"
-          aria-label={
-            inspectorOpen ? "Hide task inspector" : "Show task inspector"
-          }
-          title="Toggle inspector (Ctrl+Shift+B)"
-          onClick={toggleInspector}
+          className="chrome-zoho"
+          aria-label="Zoho Projects"
+          aria-haspopup="dialog"
+          title={openZoho ? "Zoho Projects" : "Connect Zoho in Integrations"}
+          disabled={!openZoho}
+          onClick={openZoho}
         >
-          <PanelRight size={16} />
+          <RefreshCw size={15} /> <span>Zoho</span>
         </button>
-      )}
-      {native && (
-        <div className="window-controls">
-          <button
-            className="icon-button"
-            aria-label="Minimize window"
-            onClick={() => windowAction("minimize")}
-          >
-            <Minus size={14} />
-          </button>
-          <button
-            className="icon-button"
-            aria-label={maximized ? "Restore window" : "Maximize window"}
-            onClick={() => windowAction("toggleMaximize")}
-          >
-            {maximized ? <Minimize2 size={13} /> : <Maximize2 size={13} />}
-          </button>
-          <button
-            className="icon-button window-close"
-            aria-label="Close window"
-            onClick={() => windowAction("close")}
-          >
-            <X size={15} />
-          </button>
-        </div>
-      )}
+        <button
+          className="icon-button theme-toggle"
+          aria-label={dark ? "Switch to light mode" : "Switch to dark mode"}
+          title={dark ? "Switch to light mode" : "Switch to dark mode"}
+          onClick={toggleTheme}
+        >
+          {dark ? <Sun size={18} /> : <Moon size={18} />}
+        </button>
+        <button
+          className="button primary chrome-create"
+          aria-keyshortcuts="Control+N"
+          title="New task (Ctrl+N)"
+          onClick={createTask}
+        >
+          <Plus size={16} /> New task
+        </button>
+        {native && (
+          <div className="window-controls">
+            <button
+              className="icon-button"
+              aria-label="Minimize window"
+              onClick={() => windowAction("minimize")}
+            >
+              <Minus size={14} />
+            </button>
+            <button
+              className="icon-button"
+              aria-label={maximized ? "Restore window" : "Maximize window"}
+              onClick={() => windowAction("toggleMaximize")}
+            >
+              {maximized ? <Minimize2 size={13} /> : <Maximize2 size={13} />}
+            </button>
+            <button
+              className="icon-button window-close"
+              aria-label="Close window"
+              onClick={() => windowAction("close")}
+            >
+              <X size={15} />
+            </button>
+          </div>
+        )}
+      </div>
     </header>
   );
 }

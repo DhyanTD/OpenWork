@@ -16,6 +16,8 @@ import {
   ChartNoAxesColumn,
   CircleCheck,
   PanelLeft,
+  Pause,
+  Maximize,
   CalendarPlus,
   Check,
   Circle,
@@ -47,7 +49,7 @@ import type {
   Task,
 } from "./contracts";
 import { clock, duration, localDate } from "./api";
-import { Empty } from "./components";
+import { Dialog, Empty } from "./components";
 import { SidebarDisclosure } from "./SidebarDisclosure";
 import { TaskMenuButton, type TaskMenuAnchor } from "./TaskMenu";
 import { timerDisplay } from "./timer-display";
@@ -1871,129 +1873,227 @@ export function TimerStrip({
   start: (task: Task) => void;
   busy: boolean;
   capture: () => void;
-  run: (action: Action) => void;
+  run: (action: Action, expected?: number) => void;
 }) {
+  const [focus, setFocus] = useState(false);
+  const [paused, setPaused] = useState<
+    { task: string } | { break: string } | null
+  >(null);
   const active = snapshot.active;
+  const { meta, tasks, breaks } = snapshot.state;
   const display = active
     ? timerDisplay(active, snapshot, Math.max(snapshot.now, now))
     : null;
-  const cutoff = display?.cutoff ?? null;
-  const activeTask = snapshot.state.tasks.find(
-    (task) => task.id === active?.activity.task_id,
-  );
+  const activeTask = tasks.find((task) => task.id === active?.activity.task_id);
+  const activeBreak =
+    active?.activity.category === "break"
+      ? breaks.find(
+          (entry) =>
+            active.activity.notes === `Planned break ${entry.id}` &&
+            !entry.archived,
+        )
+      : undefined;
+  const pausedTask =
+    !active &&
+    paused &&
+    "task" in paused &&
+    meta.paused_task_ids.includes(paused.task)
+      ? tasks.find((task) => task.id === paused.task)
+      : undefined;
+  const pausedBreak =
+    !active &&
+    paused &&
+    "break" in paused &&
+    meta.paused_break_ids.includes(paused.break)
+      ? breaks.find((entry) => entry.id === paused.break && !entry.archived)
+      : undefined;
+  const pausedTitle = pausedTask?.title ?? pausedBreak?.title;
   const total = activeTask ? taskTime(activeTask, snapshot, now) : null;
   const elapsed = Math.max(0, (display?.end ?? now) - (active?.start ?? now));
-  return (
-    <section
-      className={`timer-strip ${active ? "active-bar" : ""}`}
-      aria-label="Activity timer"
-    >
-      <span className="timer-icon">
-        {display?.gap ? (
-          <PauseCircle size={17} className="warning-text" />
-        ) : active ? (
-          <CircleDot
-            size={17}
-            className={
-              snapshot.state.meta.recovery_required
-                ? "warning-text"
-                : "tracking-icon"
-            }
-          />
-        ) : (
-          <Circle size={17} />
-        )}
-      </span>
-      <div className="timer-description">
-        <strong>{active?.activity.title ?? "Not tracking"}</strong>
-        <small>
-          {display && !display.running
-            ? display?.label
-            : active?.activity.manual_stop
-              ? "Manual stop"
-              : active
-                ? cutoff === null
-                  ? `Started ${clock(active.start, snapshot.state.meta.calendar.timezone)}`
-                  : `Stops ${clock(cutoff, snapshot.state.meta.calendar.timezone)}`
-                : null}
-        </small>
-      </div>
-      {active ? (
-        <>
-          <div className="timer-clocks">
-            <span>
-              <time className="elapsed" aria-label="Elapsed activity time">
-                {elapsedTime(elapsed)}
-              </time>
-            </span>
-            {total && total.totalMillis > elapsed && (
-              <small>
-                <time aria-label="Active task total time">
-                  {elapsedTime(total.totalMillis)}
-                </time>{" "}
-                total
-              </small>
-            )}
-          </div>
-          {snapshot.state.meta.resume_stack.length > 0 && (
-            <button
-              className="button"
-              disabled={snapshot.state.meta.recovery_required}
-              onClick={() =>
-                run({ kind: "finish", resume: true, recovery: false })
-              }
-            >
-              <Play size={13} />
-              Resume previous
-            </button>
-          )}
-          {active.interruption_id &&
-            active.activity.category !== "recovery" && (
-              <button
-                className="button"
-                disabled={snapshot.state.meta.recovery_required}
-                onClick={() =>
-                  run({ kind: "finish", resume: false, recovery: true })
-                }
-              >
-                <RotateCcw size={13} />
-                Record recovery
-              </button>
-            )}
-          <button
-            className="button timer-interrupt"
-            disabled={snapshot.state.meta.recovery_required}
-            onClick={capture}
-          >
-            <Zap size={13} />
-            Interrupt
-          </button>
-          <button
-            className="icon-button"
-            aria-label="Stop current activity"
-            disabled={snapshot.state.meta.recovery_required}
-            onClick={() => run({ kind: "stop" })}
-          >
-            <Square size={16} />
-          </button>
-        </>
-      ) : (
-        <>
-          {selected && selected.status !== "done" && (
-            <TaskTimerButton
-              snapshot={snapshot}
-              task={selected}
-              start={start}
-              stop={() => run({ kind: "stop" })}
-              busy={busy}
-            />
-          )}
-          <button className="button timer-interrupt" onClick={capture}>
-            <Zap size={13} />
-            Capture interruption
-          </button>
-        </>
+  const disabled = busy || meta.recovery_required;
+  const canPause =
+    active &&
+    (activeBreak ||
+      (activeTask &&
+        active.activity.category === "focus" &&
+        !active.interruption_id));
+  const endLabel = !active
+    ? ""
+    : display && !display.running
+      ? display.label
+      : active.activity.manual_stop
+        ? "Manual stop"
+        : display?.cutoff == null
+          ? `Started ${clock(active.start, meta.calendar.timezone)}`
+          : `Stops ${clock(display.cutoff, meta.calendar.timezone)}`;
+  useEffect(() => {
+    if (active) setPaused(null);
+    else if (!pausedTitle) setFocus(false);
+  }, [active?.id, pausedTitle]);
+  const controls = (
+    <>
+      {active && meta.resume_stack.length > 0 && (
+        <button
+          className="button"
+          disabled={disabled}
+          title="Resume previous"
+          aria-label="Resume previous"
+          onClick={() => run({ kind: "finish", resume: true, recovery: false })}
+        >
+          <Play size={13} />
+          <span>Resume previous</span>
+        </button>
       )}
-    </section>
+      {active?.interruption_id && active.activity.category !== "recovery" && (
+        <button
+          className="button"
+          disabled={disabled}
+          title="Record recovery"
+          aria-label="Record recovery"
+          onClick={() => run({ kind: "finish", resume: false, recovery: true })}
+        >
+          <RotateCcw size={13} />
+          <span>Record recovery</span>
+        </button>
+      )}
+      {!active && !pausedTitle && selected && selected.status !== "done" && (
+        <TaskTimerButton
+          snapshot={snapshot}
+          task={selected}
+          start={start}
+          stop={() => run({ kind: "stop" })}
+          busy={busy}
+        />
+      )}
+      <button
+        className="button timer-interrupt"
+        disabled={disabled}
+        title={active ? "Interrupt" : "Capture interruption"}
+        aria-label={active ? "Interrupt" : "Capture interruption"}
+        onClick={() => {
+          setFocus(false);
+          capture();
+        }}
+      >
+        <Zap size={13} />
+        <span>{active ? "Interrupt" : "Capture interruption"}</span>
+      </button>
+      {canPause && (
+        <button
+          className="timer-round"
+          title="Pause timer"
+          aria-label="Pause timer"
+          disabled={disabled || !display?.running}
+          onClick={() => {
+            if (activeBreak) {
+              setPaused({ break: activeBreak.id });
+              run({ kind: "pause_break", id: activeBreak.id }, meta.version);
+            } else if (activeTask) {
+              setPaused({ task: activeTask.id });
+              run({ kind: "pause_task", segment_id: active.id }, meta.version);
+            }
+          }}
+        >
+          <Pause size={13} fill="currentColor" />
+        </button>
+      )}
+      {pausedTitle && (
+        <button
+          className="timer-round"
+          title="Resume timer"
+          aria-label="Resume timer"
+          disabled={disabled}
+          onClick={() => {
+            if (pausedTask) {
+              setFocus(false);
+              start(pausedTask);
+            }
+            if (pausedBreak)
+              run({ kind: "start_break", id: pausedBreak.id }, meta.version);
+          }}
+        >
+          <Play size={13} fill="currentColor" />
+        </button>
+      )}
+      {active && (
+        <button
+          className="timer-round timer-stop"
+          aria-label="Stop current activity"
+          title="Stop current activity"
+          disabled={disabled}
+          onClick={() => run({ kind: "stop" })}
+        >
+          <Square size={11} fill="currentColor" />
+        </button>
+      )}
+    </>
+  );
+  const title = active?.activity.title ?? pausedTitle;
+  const clocks = active && (
+    <div className="timer-clocks">
+      <time className="elapsed mono" aria-label="Elapsed activity time">
+        {elapsedTime(elapsed)}
+      </time>
+      {total && total.totalMillis > elapsed && (
+        <small>
+          <time aria-label="Active task total time">
+            {elapsedTime(total.totalMillis)}
+          </time>{" "}
+          total
+        </small>
+      )}
+    </div>
+  );
+  return (
+    <>
+      <section
+        className={`timer-strip ${active ? "active-bar" : ""} ${display?.running ? "running" : ""}`}
+        aria-label="Activity timer"
+      >
+        {title ? (
+          <button
+            className="timer-description"
+            aria-label="Open focus view"
+            title={`${title} · Open focus view`}
+            onClick={() => setFocus(true)}
+          >
+            <span className="pulse" />
+            <strong>{title}</strong>
+          </button>
+        ) : (
+          <span className="timer-description">
+            <Circle size={14} />
+            Not tracking
+          </span>
+        )}
+        {clocks}
+        {title && (
+          <small className="timer-end">
+            {pausedTitle ? "Paused" : endLabel}
+          </small>
+        )}
+        {controls}
+      </section>
+      {title && (
+        <button
+          className="icon-button timer-focus"
+          aria-label="Focus mode"
+          title="Focus mode"
+          onClick={() => setFocus(true)}
+        >
+          <Maximize size={15} />
+        </button>
+      )}
+      {focus && title && (
+        <Dialog title="Focus mode" close={() => setFocus(false)} wide>
+          <div className="focus-session">
+            <h1>{title}</h1>
+            <p>{pausedTitle ? "Paused" : endLabel}</p>
+            {clocks}
+            <div className="actions">{controls}</div>
+          </div>
+        </Dialog>
+      )}
+    </>
   );
 }

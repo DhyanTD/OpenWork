@@ -18,6 +18,7 @@ import {
   Check,
   ChevronLeft,
   ChevronRight,
+  TriangleAlert,
   Clock3,
   Coffee,
   LocateFixed,
@@ -33,7 +34,7 @@ import type {
   Task,
   Project,
 } from "./contracts";
-import { call, clock, instant, localDate, mutate } from "./api";
+import { call, clock, duration, instant, localDate, mutate } from "./api";
 import { timerDisplay } from "./timer-display";
 import {
   EventForm,
@@ -119,6 +120,20 @@ function usePreference<T extends string | number | boolean>(
   return [value, set] as const;
 }
 
+function useMedia(query: string) {
+  const [matches, setMatches] = useState(
+    () => window.matchMedia(query).matches,
+  );
+  useEffect(() => {
+    const media = window.matchMedia(query);
+    const update = () => setMatches(media.matches);
+    update();
+    media.addEventListener("change", update);
+    return () => media.removeEventListener("change", update);
+  }, [query]);
+  return matches;
+}
+
 export default function App() {
   const client = useQueryClient();
   const [page, setPage] = useState<Page>("Day plan");
@@ -147,18 +162,40 @@ export default function App() {
     "",
   );
   const [selectedSegment, setSelectedSegment] = useState<Segment | null>(null);
-  const [sidebarOpen, setSidebarOpen] = usePreference<boolean>(
+  const [sidebarVisible, setSidebarVisible] = usePreference<boolean>(
     "sidebar-open",
     true,
   );
+  const narrow = useMedia("(max-width: 990px)");
+  const systemDark = useMedia("(prefers-color-scheme: dark)");
+  const [drawer, setDrawer] = useState(false);
+  const [mobileTimeline, setMobileTimeline] = useState(false);
+  const sidebarOpen = narrow ? drawer : sidebarVisible;
+  const setSidebarOpen = narrow ? setDrawer : setSidebarVisible;
+  const toggleSidebar = () => setSidebarOpen((open) => !open);
+  useEffect(() => setDrawer(false), [narrow, page, modal]);
+  const [windowWidth, setWindowWidth] = useState(window.innerWidth);
+  useEffect(() => {
+    const resized = () => setWindowWidth(window.innerWidth);
+    window.addEventListener("resize", resized);
+    return () => window.removeEventListener("resize", resized);
+  }, []);
   const [inspectorOpen, setInspectorOpen] = usePreference<boolean>(
     "details-open",
     false,
   );
   const [sidebarWidth, setSidebarWidth] = usePreference<number>(
     "sidebar-width",
-    176,
+    0,
   );
+  const defaultWidth =
+    windowWidth <= 1230
+      ? 201
+      : Math.round(Math.min(288, Math.max(218, windowWidth * 0.165)));
+  const sidebarSize =
+    sidebarWidth > 176
+      ? Math.max(176, Math.min(300, sidebarWidth))
+      : defaultWidth;
   const [inspectorWidth, setInspectorWidth] = usePreference<number>(
     "inspector-width",
     276,
@@ -194,6 +231,14 @@ export default function App() {
   );
   useEffect(() => {
     function shortcut(event: KeyboardEvent) {
+      if (
+        event.key === "Escape" &&
+        drawer &&
+        !document.querySelector("dialog[open]")
+      ) {
+        setDrawer(false);
+        return;
+      }
       if (
         event.key === "Escape" &&
         !event.defaultPrevented &&
@@ -244,6 +289,7 @@ export default function App() {
     return () => window.removeEventListener("keydown", shortcut);
   }, [
     closeRequested,
+    drawer,
     commandsOpen,
     createTask,
     inspectorOpen,
@@ -530,6 +576,7 @@ export default function App() {
     run(taskStartAction(task, snapshot), expected);
   };
   const select = (task: Task) => {
+    setDrawer(false);
     setSelectedId(task.id);
     setSelectedSegment(null);
     setInspectorOpen(true);
@@ -539,11 +586,13 @@ export default function App() {
     setInspectorOpen(true);
   };
   const navigate = (next: Page) => {
+    setDrawer(false);
     setPage(next);
     setProjectFilter(null);
     setSelectedSegment(null);
   };
   const chooseProject = (id: string) => {
+    setDrawer(false);
     setProjectFilter(id);
     setFilter("");
     setPage("Tasks");
@@ -793,11 +842,26 @@ export default function App() {
       editProject={(project) => setModal({ kind: "project", project })}
     />
   );
+  const dark = appearance === "dark" || (appearance !== "light" && systemDark);
+  const recorded = state.segments.reduce((sum, segment) => {
+    if (
+      segment.superseded ||
+      !["confirmed", "approximate"].includes(segment.status) ||
+      ["break", "recovery"].includes(segment.activity.category)
+    )
+      return sum;
+    const end = segment.end ?? activeDisplay?.end ?? segment.start;
+    return (
+      sum +
+      Math.max(
+        0,
+        Math.min(end, snapshot.view_end) -
+          Math.max(segment.start, snapshot.view_start),
+      )
+    );
+  }, 0);
   const layout = {
-    "--sidebar-size": sidebarOpen
-      ? `${Math.max(176, Math.min(300, sidebarWidth))}px`
-      : "0px",
-    "--sidebar-divider": sidebarOpen ? "3px" : "0px",
+    "--sidebar-size": sidebarOpen && !narrow ? `${sidebarSize}px` : "0px",
     "--inspector-size":
       showInspector && !isDayBoard ? `${inspectorSize}px` : "0px",
     "--inspector-divider": showInspector && !isDayBoard ? "4px" : "0px",
@@ -824,146 +888,226 @@ export default function App() {
         }
       }}
     >
-      <WindowChrome
-        sidebarOpen={sidebarOpen}
-        inspectorOpen={showInspector}
-        inspectorAvailable={workPage}
-        toggleSidebar={() => setSidebarOpen((open) => !open)}
-        toggleInspector={() => setInspectorOpen((open) => !open)}
-        commands={() => setCommandsOpen(true)}
-        createTask={createTask}
-        notify={notify}
-      />
-      <div className="workspace-body">
-        {sidebarOpen && (
-          <Sidebar
-            commands={() => setCommandsOpen(true)}
-            toggleSidebar={() => setSidebarOpen(false)}
-            saving={pending > 0}
-            now={now}
+      {drawer && narrow && (
+        <button
+          className="sidebar-shade"
+          aria-label="Close sidebar"
+          onClick={toggleSidebar}
+        />
+      )}
+      {sidebarOpen && (
+        <Sidebar
+          commands={() => {
+            setDrawer(false);
+            setCommandsOpen(true);
+          }}
+          toggleSidebar={toggleSidebar}
+          saving={pending > 0}
+          now={now}
+          snapshot={snapshot}
+          page={page}
+          navigate={navigate}
+          selected={selected?.id ?? null}
+          select={select}
+          projectFilter={projectFilter}
+          project={chooseProject}
+          filter={filter}
+          setFilter={setFilter}
+          createProject={() => setModal({ kind: "project" })}
+          manageProjects={() => setModal({ kind: "projects" })}
+          editProject={(project, mode) =>
+            setModal({ kind: "project", project, mode })
+          }
+          start={start}
+          stop={() => run({ kind: "stop" })}
+          busy={pending > 0}
+          demo={() => run({ kind: "demo" })}
+          date={date}
+          menuTaskId={menuTask?.id}
+          showTaskMenu={setTaskMenu}
+        />
+      )}
+      {sidebarOpen && !narrow && (
+        <PaneDivider
+          side="sidebar"
+          value={sidebarSize}
+          min={177}
+          max={300}
+          change={setSidebarWidth}
+        />
+      )}
+      <div className="planner-shell" inert={narrow && drawer}>
+        <WindowChrome
+          sidebarOpen={sidebarOpen}
+          inspectorOpen={showInspector}
+          inspectorAvailable={workPage}
+          toggleSidebar={toggleSidebar}
+          dark={dark}
+          toggleTheme={() => setAppearance(dark ? "light" : "dark")}
+          mobileTimeline={mobileTimeline}
+          switchView={
+            isDayBoard
+              ? () => {
+                  setMobileTimeline(!mobileTimeline);
+                  if (!mobileTimeline) setFocusNow((value) => value + 1);
+                }
+              : undefined
+          }
+          toggleInspector={() => setInspectorOpen((open) => !open)}
+          createTask={createTask}
+          notify={notify}
+        >
+          <TimerStrip
             snapshot={snapshot}
-            page={page}
-            navigate={navigate}
-            selected={selected?.id ?? null}
-            select={select}
-            projectFilter={projectFilter}
-            project={chooseProject}
-            filter={filter}
-            setFilter={setFilter}
-            createProject={() => setModal({ kind: "project" })}
-            manageProjects={() => setModal({ kind: "projects" })}
-            editProject={(project, mode) =>
-              setModal({ kind: "project", project, mode })
-            }
+            now={now}
+            selected={selected}
             start={start}
-            stop={() => run({ kind: "stop" })}
             busy={pending > 0}
-            demo={() => run({ kind: "demo" })}
-            date={date}
-            menuTaskId={menuTask?.id}
-            showTaskMenu={setTaskMenu}
+            capture={() => setModal({ kind: "interrupt" })}
+            run={run}
           />
-        )}
-        {sidebarOpen && (
-          <PaneDivider
-            side="sidebar"
-            value={Math.max(176, Math.min(300, sidebarWidth))}
-            min={176}
-            max={300}
-            change={setSidebarWidth}
-          />
-        )}
-        <main className="workspace-main">
-          {!isDayBoard && (
-            <header className="workspace-toolbar">
-              <h1>{page === "Day plan" ? "Week plan" : page}</h1>
-              {dateControls}
-              <div className="toolbar-spacer" />
-              {timelineTools}
-            </header>
-          )}
-          {state.meta.recovery_required && (
-            <div className="recovery-banner" role="alert">
-              <Clock3 size={17} />
-              <div>
-                <strong>
-                  {activeDisplay?.cutoffReached
-                    ? `${activeDisplay.limitName === "planned finish" ? "Planned finish" : "Deadline"} reached · review the timer gap`
-                    : "Timer paused · review a gap"}
-                </strong>
-                <p>
-                  {snapshot.active?.activity.title}: confirmed through{" "}
-                  {clock(activeDisplay?.end ?? state.meta.heartbeat, timezone)}.
-                  {activeDisplay?.cutoffReached
-                    ? ` Auto-stop ${activeDisplay.limitName} ${clock(activeDisplay.cutoff!, timezone)} has passed. Confirm work up to that limit or discard the gap; nothing later will be recorded.`
-                    : " Time after the last heartbeat is unconfirmed, for example after sleep or closing the app."}
-                </p>
-              </div>
-              <div className="actions">
-                <button
-                  className="button"
-                  onClick={() => run({ kind: "resolve_gap", mode: "stop" })}
-                >
-                  Discard gap & stop
-                </button>
-                <button
-                  className="button"
-                  disabled={activeDisplay?.cutoffReached}
-                  title={
-                    activeDisplay?.cutoffReached
-                      ? "Review the gap, then reschedule or extend the timer limit before restarting"
-                      : undefined
-                  }
-                  onClick={() => run({ kind: "resolve_gap", mode: "split" })}
-                >
-                  Leave gap & resume now
-                </button>
-                <button
-                  className="button"
-                  onClick={() => run({ kind: "resolve_gap", mode: "continue" })}
-                >
-                  {activeDisplay?.cutoffReached
-                    ? `I worked until the ${activeDisplay.limitName}`
-                    : "I worked through it"}
-                </button>
-              </div>
-            </div>
-          )}
-          {isDayBoard && (
-            <div className="day-workspace">
-              <DayBoard
-                snapshot={snapshot}
-                tomorrow={tomorrow.data}
-                date={date}
-                nextDate={nextDate}
-                controls={dateControls}
-                create={createTaskOn}
-                select={select}
-                selected={showInspector ? selected?.id : undefined}
-                start={start}
-                stop={() => run({ kind: "stop" })}
-                busy={pending > 0 || !!proposal}
-                changeSchedule={changeBoardSchedule}
-              />
-              {showInspector && (
-                <div className="day-inspector" style={{ width: inspectorSize }}>
-                  {inspectorDivider}
-                  {inspector}
+        </WindowChrome>
+        <div className="workspace-body">
+          <main className="workspace-main">
+            {!isDayBoard && (
+              <header className="workspace-toolbar">
+                <h1>{page === "Day plan" ? "Week plan" : page}</h1>
+                {dateControls}
+                <div className="toolbar-spacer" />
+                {timelineTools}
+              </header>
+            )}
+            {state.meta.recovery_required && (
+              <div className="recovery-banner" role="alert">
+                <Clock3 size={17} />
+                <div>
+                  <strong>
+                    {activeDisplay?.cutoffReached
+                      ? `${activeDisplay.limitName === "planned finish" ? "Planned finish" : "Deadline"} reached · review the timer gap`
+                      : "Timer paused · review a gap"}
+                  </strong>
+                  <p>
+                    {snapshot.active?.activity.title}: confirmed through{" "}
+                    {clock(
+                      activeDisplay?.end ?? state.meta.heartbeat,
+                      timezone,
+                    )}
+                    .
+                    {activeDisplay?.cutoffReached
+                      ? ` Auto-stop ${activeDisplay.limitName} ${clock(activeDisplay.cutoff!, timezone)} has passed. Confirm work up to that limit or discard the gap; nothing later will be recorded.`
+                      : " Time after the last heartbeat is unconfirmed, for example after sleep or closing the app."}
+                  </p>
                 </div>
-              )}
-              <section className="day-calendar" aria-label="Timeline">
-                <header className="day-calendar-heading">
-                  <h2>Timeline</h2>
-                  {timelineTools}
-                </header>
-                <div className="workspace-content schedule-content">
-                  <Timeline
+                <div className="actions">
+                  <button
+                    className="button"
+                    onClick={() => run({ kind: "resolve_gap", mode: "stop" })}
+                  >
+                    Discard gap & stop
+                  </button>
+                  <button
+                    className="button"
+                    disabled={activeDisplay?.cutoffReached}
+                    title={
+                      activeDisplay?.cutoffReached
+                        ? "Review the gap, then reschedule or extend the timer limit before restarting"
+                        : undefined
+                    }
+                    onClick={() => run({ kind: "resolve_gap", mode: "split" })}
+                  >
+                    Leave gap & resume now
+                  </button>
+                  <button
+                    className="button"
+                    onClick={() =>
+                      run({ kind: "resolve_gap", mode: "continue" })
+                    }
+                  >
+                    {activeDisplay?.cutoffReached
+                      ? `I worked until the ${activeDisplay.limitName}`
+                      : "I worked through it"}
+                  </button>
+                </div>
+              </div>
+            )}
+            {isDayBoard && (
+              <div
+                className={`day-workspace ${mobileTimeline ? "show-timeline" : ""}`}
+              >
+                <DayBoard
+                  snapshot={snapshot}
+                  tomorrow={tomorrow.data}
+                  date={date}
+                  nextDate={nextDate}
+                  controls={dateControls}
+                  create={createTaskOn}
+                  select={select}
+                  selected={showInspector ? selected?.id : undefined}
+                  start={start}
+                  stop={() => run({ kind: "stop" })}
+                  busy={pending > 0 || !!proposal}
+                  changeSchedule={changeBoardSchedule}
+                />
+                {showInspector && (
+                  <div
+                    className="day-inspector"
+                    style={{ width: inspectorSize }}
+                  >
+                    {inspectorDivider}
+                    {inspector}
+                  </div>
+                )}
+                <section className="day-calendar" aria-label="Timeline">
+                  <header className="day-calendar-heading">
+                    <h2>Timeline</h2>
+                    {timelineTools}
+                  </header>
+                  <div className="workspace-content schedule-content">
+                    <Timeline
+                      run={run}
+                      busy={pending > 0}
+                      snapshot={snapshot}
+                      focusNow={focusNow}
+                      proposal={proposal}
+                      editEvent={(event) => setModal({ kind: "event", event })}
+                      propose={propose}
+                      notify={notify}
+                      task={select}
+                      startTask={start}
+                      segment={inspectSegment}
+                      correct={(segment, proposed, expected) =>
+                        setModal({
+                          kind: "manual",
+                          segment,
+                          proposed,
+                          expected,
+                        })
+                      }
+                      selectedTaskId={selected?.id}
+                      schedule={
+                        selected &&
+                        selected.status !== "done" &&
+                        selected.status !== "blocked" &&
+                        !state.meta.recovery_required
+                          ? () => setModal({ kind: "schedule", task: selected })
+                          : undefined
+                      }
+                    />
+                  </div>
+                </section>
+              </div>
+            )}
+            {!isDayBoard && (
+              <div
+                className={`workspace-content ${page === "Day plan" ? "schedule-content" : "document-content"}`}
+              >
+                {page === "Day plan" && (
+                  <Week
                     run={run}
                     busy={pending > 0}
-                    snapshot={snapshot}
+                    date={date}
                     focusNow={focusNow}
                     proposal={proposal}
-                    editEvent={(event) => setModal({ kind: "event", event })}
                     propose={propose}
                     notify={notify}
                     task={select}
@@ -973,156 +1117,120 @@ export default function App() {
                       setModal({ kind: "manual", segment, proposed, expected })
                     }
                     selectedTaskId={selected?.id}
-                    schedule={
-                      selected &&
-                      selected.status !== "done" &&
-                      selected.status !== "blocked" &&
-                      !state.meta.recovery_required
-                        ? () => setModal({ kind: "schedule", task: selected })
-                        : undefined
-                    }
                   />
-                </div>
-              </section>
-            </div>
-          )}
-          {!isDayBoard && (
-            <div
-              className={`workspace-content ${page === "Day plan" ? "schedule-content" : "document-content"}`}
-            >
-              {page === "Day plan" && (
-                <Week
-                  run={run}
-                  busy={pending > 0}
-                  date={date}
-                  focusNow={focusNow}
-                  proposal={proposal}
-                  propose={propose}
-                  notify={notify}
-                  task={select}
-                  startTask={start}
-                  segment={inspectSegment}
-                  correct={(segment, proposed, expected) =>
-                    setModal({ kind: "manual", segment, proposed, expected })
-                  }
-                  selectedTaskId={selected?.id}
-                />
-              )}
-              {page === "Tasks" && (
-                <TaskTable
-                  now={now}
-                  snapshot={snapshot}
-                  tasks={tasks}
-                  selected={selected?.id ?? null}
-                  select={select}
-                  edit={(task) => setModal({ kind: "task", task })}
-                  start={start}
-                  stop={() => run({ kind: "stop" })}
-                  busy={pending > 0}
-                  create={createTask}
-                />
-              )}
-              {page === "Reports" && (
-                <ReportsPage
-                  snapshot={snapshot}
-                  date={date}
-                  act={act}
-                  notify={notify}
-                />
-              )}
-              {page === "Activity" && (
-                <ActivityPage
-                  snapshot={snapshot}
-                  act={act}
-                  correct={(segment) => setModal({ kind: "manual", segment })}
-                />
-              )}
-              {page === "Integrations" && (
-                <IntegrationsPage
-                  snapshot={snapshot}
-                  date={date}
-                  act={act}
-                  notify={notify}
-                  refresh={refresh}
-                />
-              )}
-              {page === "Settings" && (
-                <>
-                  <section className="panel padded appearance-settings">
-                    <h2>Appearance</h2>
-                    <label>
-                      Theme
-                      <select
-                        aria-label="Theme"
-                        value={
-                          ["light", "dark"].includes(appearance)
-                            ? appearance
-                            : "system"
-                        }
-                        onChange={(event) => setAppearance(event.target.value)}
-                      >
-                        <option value="system">Follow system</option>
-                        <option value="light">Light</option>
-                        <option value="dark">Dark</option>
-                      </select>
-                    </label>
-                    <p className="hint">
-                      Pane sizes, visibility and selected task are remembered on
-                      this device.
-                    </p>
-                  </section>
-                  <SettingsPanel
+                )}
+                {page === "Tasks" && (
+                  <TaskTable
+                    now={now}
                     snapshot={snapshot}
+                    tasks={tasks}
+                    selected={selected?.id ?? null}
+                    select={select}
+                    edit={(task) => setModal({ kind: "task", task })}
+                    start={start}
+                    stop={() => run({ kind: "stop" })}
+                    busy={pending > 0}
+                    create={createTask}
+                  />
+                )}
+                {page === "Reports" && (
+                  <ReportsPage
+                    snapshot={snapshot}
+                    date={date}
                     act={act}
                     notify={notify}
-                    manageProjects={() => setModal({ kind: "projects" })}
                   />
-                </>
-              )}
-            </div>
-          )}
-          <div className="timer-dock">
-            <TimerStrip
-              snapshot={snapshot}
-              now={now}
-              selected={selected}
-              start={start}
-              busy={pending > 0}
-              capture={() => setModal({ kind: "interrupt" })}
-              run={run}
-            />
-            {toast && (
-              <div className="toast" role="status">
-                <Check size={16} />
-                <span>{toast}</span>
-                <button
-                  className="icon-button"
-                  aria-label="Dismiss notification"
-                  onClick={() => setToast("")}
-                >
-                  <X size={16} />
-                </button>
+                )}
+                {page === "Activity" && (
+                  <ActivityPage
+                    snapshot={snapshot}
+                    act={act}
+                    correct={(segment) => setModal({ kind: "manual", segment })}
+                  />
+                )}
+                {page === "Integrations" && (
+                  <IntegrationsPage
+                    snapshot={snapshot}
+                    date={date}
+                    act={act}
+                    notify={notify}
+                    refresh={refresh}
+                  />
+                )}
+                {page === "Settings" && (
+                  <>
+                    <section className="panel padded appearance-settings">
+                      <h2>Appearance</h2>
+                      <label>
+                        Theme
+                        <select
+                          aria-label="Theme"
+                          value={
+                            ["light", "dark"].includes(appearance)
+                              ? appearance
+                              : "system"
+                          }
+                          onChange={(event) =>
+                            setAppearance(event.target.value)
+                          }
+                        >
+                          <option value="system">Follow system</option>
+                          <option value="light">Light</option>
+                          <option value="dark">Dark</option>
+                        </select>
+                      </label>
+                      <p className="hint">
+                        Pane sizes, visibility and selected task are remembered
+                        on this device.
+                      </p>
+                    </section>
+                    <SettingsPanel
+                      snapshot={snapshot}
+                      act={act}
+                      notify={notify}
+                      manageProjects={() => setModal({ kind: "projects" })}
+                    />
+                  </>
+                )}
               </div>
             )}
-          </div>
-        </main>
-        {showInspector && !isDayBoard && (
-          <>
-            {inspectorDivider}
-            {inspector}
-          </>
-        )}
+            <div className="timer-dock">
+              {toast && (
+                <div className="toast" role="status">
+                  <Check size={16} />
+                  <span>{toast}</span>
+                  <button
+                    className="icon-button"
+                    aria-label="Dismiss notification"
+                    onClick={() => setToast("")}
+                  >
+                    <X size={16} />
+                  </button>
+                </div>
+              )}
+            </div>
+          </main>
+          {showInspector && !isDayBoard && (
+            <>
+              {inspectorDivider}
+              {inspector}
+            </>
+          )}
+        </div>
+        <footer className="statusbar">
+          {risks > 0 && (
+            <button className="overdue-count" onClick={() => navigate("Tasks")}>
+              <TriangleAlert size={14} />
+              {risks} deadline {risks === 1 ? "risk" : "risks"}
+            </button>
+          )}
+          <button onClick={() => navigate("Reports")} title="View daily report">
+            <Clock3 size={13} />
+            {duration(recorded / 1000)} recorded
+          </button>
+          <span className="statusbar-zone">{timezone}</span>
+        </footer>
       </div>
-      <footer className="statusbar">
-        <span className="local-status">
-          <i />
-          {pending > 0 ? "Saving…" : "Saved locally"}
-        </span>
-        {risks > 0 && (
-          <span className="warning-text">{risks} deadline risks</span>
-        )}
-        <span className="statusbar-zone">{timezone}</span>
-      </footer>
       {taskMenu && menuTask && !menuBusy && (
         <TaskMenu
           anchor={taskMenu}

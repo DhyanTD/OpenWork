@@ -158,52 +158,8 @@ textarea {
 .hint svg {
   vertical-align: middle;
 }
-.app-shell {
-  height: 100%;
-  display: grid;
-  grid-template-rows: 50px minmax(0, 1fr) 23px;
-  background: var(--bg);
-}
-.window-chrome {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  padding: 0 10px;
-  border-bottom: 1px solid var(--line);
-  background: var(--sidebar);
-  user-select: none;
-}
-.app-name {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-weight: 680;
-  white-space: nowrap;
-}
-.app-mark {
-  display: grid;
-  place-items: center;
-  width: 25px;
-  height: 25px;
-  border-radius: 7px;
-  background: var(--accent);
-  color: light-dark(white, #17253b);
-}
-.chrome-create {
-  margin-left: 4px;
-  min-height: 32px;
-}
-.chrome-spacer,
 .toolbar-spacer {
   flex: 1;
-}
-.workspace-body {
-  display: grid;
-  grid-template-columns:
-    var(--sidebar-size) var(--sidebar-divider) minmax(0, 1fr)
-    var(--inspector-divider) var(--inspector-size);
-  min-height: 0;
-  position: relative;
 }
 .sidebar-date-group {
   margin: 2px 0 5px;
@@ -375,11 +331,8 @@ textarea {
   z-index: 3;
   border-right: 1px solid var(--line);
 }
-.pane-divider[aria-label="Resize sidebar"] {
-  grid-column: 2;
-}
 .pane-divider[aria-label="Resize inspector"] {
-  grid-column: 4;
+  grid-column: 2;
   border-right: 0;
   border-left: 1px solid var(--line);
 }
@@ -389,7 +342,7 @@ textarea {
 }
 .workspace-main {
   container-type: inline-size;
-  grid-column: 3;
+  grid-column: 1;
   min-width: 0;
   min-height: 0;
   display: flex;
@@ -458,7 +411,7 @@ textarea {
   padding: 0;
 }
 .task-inspector {
-  grid-column: 5;
+  grid-column: 3;
   background: var(--surface);
   min-width: 0;
   min-height: 0;
@@ -583,76 +536,6 @@ textarea {
 }
 .task-inspector .empty {
   padding: 24px 14px;
-}
-.timer-strip {
-  flex-shrink: 0;
-  min-height: 57px;
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  padding: 9px 12px;
-  border-top: 1px solid var(--line);
-  background: var(--sidebar);
-  flex-wrap: wrap;
-}
-.timer-description {
-  flex: 1;
-  min-width: 90px;
-}
-.timer-description strong {
-  font-size: 13px;
-  font-weight: 650;
-  display: block;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.timer-description small {
-  display: block;
-  font-size: 11px;
-}
-.tracking-icon {
-  color: var(--green);
-}
-.elapsed {
-  font-size: 14px;
-  white-space: nowrap;
-  min-width: 47px;
-  text-align: right;
-  margin-right: 3px;
-}
-.timer-strip .button {
-  font-size: 11px;
-  min-height: 27px;
-  padding: 3px 7px;
-}
-.statusbar {
-  border-top: 1px solid var(--line);
-  display: flex;
-  align-items: center;
-  gap: 17px;
-  padding: 3px 10px;
-  background: var(--sidebar);
-  color: var(--muted);
-  font-size: 11px;
-  overflow: hidden;
-  white-space: nowrap;
-}
-.local-status {
-  display: inline-flex;
-  gap: 6px;
-  align-items: center;
-}
-.local-status i {
-  width: 5px;
-  height: 5px;
-  background: var(--green);
-  border-radius: 50%;
-}
-.statusbar-zone {
-  margin-left: auto;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 .task-table-panel {
   min-width: 0;
@@ -1875,12 +1758,6 @@ pre {
   }
 }
 @media (max-width: 760px) {
-  .workspace-body {
-    grid-template-columns: var(--sidebar-size) var(--sidebar-divider) minmax(
-        0,
-        1fr
-      );
-  }
   .task-inspector {
     position: absolute;
     inset: 0 0 0 auto;
@@ -1893,32 +1770,12 @@ pre {
   .pane-divider[aria-label="Resize inspector"] {
     display: none;
   }
-  .statusbar > span:nth-child(3),
-  .statusbar > span:nth-child(4) {
-    display: none;
-  }
   .task-table th:nth-child(2),
   .task-table td:nth-child(2) {
     display: none;
   }
 }
 @media (max-width: 520px) {
-  .workspace-body {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .workspace-sidebar {
-    position: absolute;
-    inset: 0 auto 0 0;
-    width: min(240px, 80%);
-    z-index: 7;
-    border-right: 1px solid var(--line);
-  }
-  .pane-divider[aria-label="Resize sidebar"] {
-    display: none;
-  }
-  .workspace-main {
-    grid-column: 1;
-  }
   .workspace-toolbar {
     padding: 7px;
   }
@@ -1943,24 +1800,6 @@ pre {
   .document-content {
     padding: 10px;
   }
-}
-.command-trigger {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  justify-content: space-between;
-  padding: 3px 8px;
-  background: var(--bg);
-  border: 1px solid var(--line);
-  border-radius: 5px;
-  color: var(--muted);
-  font-size: 11px;
-  width: min(330px, 40%);
-  margin: 0 auto;
-}
-.command-trigger > span {
-  flex: 1;
-  text-align: left;
 }
 kbd {
   font:
@@ -2059,23 +1898,6 @@ kbd {
 .appearance-settings label {
   max-width: 270px;
 }
-@media (max-width: 760px) {
-  .command-trigger {
-    width: min(330px, 65%);
-  }
-  .command-trigger kbd {
-    display: none;
-  }
-}
-@media (max-width: 520px) {
-  .app-name > span {
-    display: none;
-  }
-  .command-trigger > span {
-    font-size: 11px;
-  }
-}
-
 .actual-block.short-record strong {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -2590,38 +2412,6 @@ kbd {
   font-size: 10px;
   line-height: 1.5;
   margin-bottom: 0;
-}
-.timer-icon {
-  display: grid;
-  place-items: center;
-  width: 31px;
-  height: 31px;
-  border-radius: 7px;
-  color: var(--muted);
-  border: 1px solid var(--line);
-}
-.active-bar .timer-icon {
-  background: var(--green-bg);
-}
-.timer-strip .timer-interrupt {
-  color: var(--orange);
-  border-color: color-mix(in srgb, var(--orange) 45%, var(--line));
-}
-.timer-clocks {
-  display: grid;
-  justify-items: end;
-  gap: 2px;
-  font-variant-numeric: tabular-nums;
-}
-.timer-clocks .elapsed {
-  font-size: 18px;
-  font-weight: 630;
-  line-height: 1.15;
-  margin: 0;
-}
-.timer-clocks small {
-  color: var(--muted);
-  font-size: 10px;
 }
 @container (max-width: 720px) {
   .task-table th:nth-child(2),
