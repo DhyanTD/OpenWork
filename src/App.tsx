@@ -693,6 +693,16 @@ export default function App() {
       })),
   ];
   const isDayBoard = page === "Day plan" && view === "day";
+  const dateInput = (
+    <input
+      aria-label="Timeline date"
+      type="date"
+      value={date}
+      onChange={(e) => {
+        if (e.target.value) setDate(e.target.value);
+      }}
+    />
+  );
   const dateControls = (
     <div
       className="date-controls"
@@ -710,14 +720,7 @@ export default function App() {
       >
         <ChevronLeft size={15} />
       </button>
-      <input
-        aria-label="Timeline date"
-        type="date"
-        value={date}
-        onChange={(e) => {
-          if (e.target.value) setDate(e.target.value);
-        }}
-      />
+      {!isDayBoard && dateInput}
       <button
         className="icon-button"
         aria-label="Next day"
@@ -1035,6 +1038,20 @@ export default function App() {
                 className={`day-workspace ${mobileTimeline ? "show-timeline" : ""}`}
               >
                 <DayBoard
+                  now={now}
+                  dateInput={dateInput}
+                  goTo={setDate}
+                  toggleDone={(task) =>
+                    run({
+                      kind: "update_task",
+                      id: task.id,
+                      status: task.status === "done" ? "open" : "done",
+                      reason:
+                        task.status === "done"
+                          ? "Reopened on the day board"
+                          : "Completed on the day board",
+                    })
+                  }
                   snapshot={snapshot}
                   tomorrow={tomorrow.data}
                   date={date}

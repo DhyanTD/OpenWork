@@ -389,7 +389,15 @@ function SidebarTask({
 
 export const boardTaskDragType = "application/x-open-work-task";
 
+function compactDuration(seconds: number) {
+  return duration(seconds).replace(/ 00m$/, "");
+}
+
 export function DayBoard({
+  now,
+  goTo,
+  toggleDone,
+  dateInput,
   snapshot,
   tomorrow,
   date,
@@ -407,6 +415,10 @@ export function DayBoard({
   tomorrow?: Pick<Snapshot, "view_start" | "view_end">;
   date: string;
   nextDate: string;
+  now: number;
+  goTo: (date: string) => void;
+  toggleDone: (task: Task) => void;
+  dateInput: ReactNode;
   controls: ReactNode;
   create: (date: string) => void;
   select: (task: Task) => void;
@@ -603,6 +615,15 @@ export function DayBoard({
           const late = forecasts.get(task.id)?.late_seconds ?? 0;
           const running = trackingTask(snapshot, task);
           const done = task.status === "done";
+          const time = running ? taskTime(task, snapshot, now) : null;
+          const plannedSeconds =
+            seconds ??
+            forecasts.get(task.id)?.remaining_seconds ??
+            task.estimate_seconds;
+          const progress =
+            time && plannedSeconds > 0
+              ? Math.min(100, time.sessionMillis / (plannedSeconds * 10))
+              : 0;
           const canDrag =
             !busy &&
             !reviewingDrop &&
@@ -632,12 +653,32 @@ export function DayBoard({
               }}
             >
               <button
+                className="board-check"
+                aria-label={`${done ? "Reopen" : "Complete"} ${task.title}`}
+                title={done ? "Reopen task" : "Complete task"}
+                disabled={busy || state.meta.recovery_required}
+                onClick={() => toggleDone(task)}
+              >
+                {done ? (
+                  <Check size={13} />
+                ) : running ? (
+                  <span className="pulse" />
+                ) : null}
+              </button>
+              <button
                 className="board-task-summary"
                 aria-label={`Open ${task.title} details`}
                 aria-pressed={selected === task.id}
                 onClick={() => select(task)}
               >
-                <strong>{task.title}</strong>
+                <strong>
+                  {task.title}
+                  {time && (
+                    <time className="mono">
+                      {elapsedTime(time.sessionMillis)}
+                    </time>
+                  )}
+                </strong>
                 <small>
                   {first && range && (
                     <time>
@@ -648,25 +689,18 @@ export function DayBoard({
                     <i style={{ background: project.color }} />
                     {project.name}
                   </span>
-                  <time>
-                    {duration(
-                      seconds ??
-                        forecasts.get(task.id)?.remaining_seconds ??
-                        task.estimate_seconds,
-                    )}
-                  </time>
+                  <time>{compactDuration(plannedSeconds)}</time>
                   {!done && late > 0 && (
-                    <span className="warning-text">{duration(late)} late</span>
+                    <span className="overdue-badge">{duration(late)} late</span>
                   )}
                 </small>
+                {time && plannedSeconds > 0 && (
+                  <span className="board-progress" aria-hidden="true">
+                    <span style={{ width: `${progress}%` }} />
+                  </span>
+                )}
               </button>
-              {done ? (
-                <Check
-                  className="board-done"
-                  size={14}
-                  aria-label="Completed"
-                />
-              ) : (
+              {!done && (
                 <TaskTimerButton
                   snapshot={snapshot}
                   task={task}
@@ -680,27 +714,59 @@ export function DayBoard({
             </div>
           );
         }
+        const emptyNext =
+          i === 1 && !!range && !planned.length && !completed.length;
         return (
           <section className="board-day" aria-label={title} key={day}>
             <header {...dropZone(day, "board-day-heading")}>
               <div className="board-date-title">
-                <h1>{title}</h1>
-                {i === 0 && controls}
-              </div>
-              <div className="board-date-meta">
-                <time dateTime={day}>{sidebarDateLabel(day, "")}</time>
-                {workload > 0 && <span>{duration(workload)} planned</span>}
-              </div>
-            </header>
-            <div {...dropZone(day)}>
-              <div className="board-task-list">
-                {planned.map(({ task, first, seconds }) =>
-                  row(task, first, seconds),
+                {i === 0 ? (
+                  <h1>{title}</h1>
+                ) : (
+                  <h2>
+                    <button onClick={() => goTo(day)}>{title}</button>
+                  </h2>
                 )}
-                {completed.map((task) => row(task))}
+                <div className="board-date-meta">
+                  <span className="board-date">
+                    <time dateTime={day}>{sidebarDateLabel(day, "")}</time>
+                    {i === 0 && dateInput}
+                  </span>
+                  {workload > 0 && (
+                    <span>
+                      {" "}
+                      · <strong>{compactDuration(workload)} planned</strong>
+                    </span>
+                  )}
+                </div>
               </div>
+              {i === 0 && controls}
+            </header>
+            <div
+              {...dropZone(
+                day,
+                emptyNext
+                  ? "board-bookings empty-next"
+                  : "board-bookings board-panel",
+              )}
+            >
+              {emptyNext ? (
+                <>
+                  <span className="calendar-well">
+                    <CalendarDays size={17} />
+                  </span>
+                  Nothing planned yet
+                </>
+              ) : (
+                <div className="board-task-list">
+                  {planned.map(({ task, first, seconds }) =>
+                    row(task, first, seconds),
+                  )}
+                  {completed.map((task) => row(task))}
+                </div>
+              )}
               <button
-                className="text-button board-add"
+                className={emptyNext ? "button" : "text-button board-add"}
                 aria-label={`Add task for ${title}`}
                 onClick={() => create(day)}
               >
@@ -710,13 +776,26 @@ export function DayBoard({
             {i === 0 && (backlog.length > 0 || dragged?.scheduled) && (
               <section className="board-unscheduled" aria-label="Unscheduled">
                 <div {...dropZone(null)}>
-                  <h2>Unscheduled</h2>
-                  <div className="board-task-list">
-                    {backlog.map((task) => row(task))}
-                  </div>
-                  {backlog.length === 0 && (
-                    <p className="board-drop-empty">Drop to unschedule</p>
-                  )}
+                  <SidebarDisclosure
+                    label={`Unscheduled, ${backlog.length} tasks`}
+                    preference="board.unscheduled"
+                    search=""
+                    title={
+                      <>
+                        <span role="heading" aria-level={2}>
+                          Unscheduled
+                        </span>{" "}
+                        <small>{backlog.length}</small>
+                      </>
+                    }
+                  >
+                    <div className="board-task-list">
+                      {backlog.map((task) => row(task))}
+                    </div>
+                    {backlog.length === 0 && dragged?.scheduled && (
+                      <p className="board-drop-empty">Drop to unschedule</p>
+                    )}
+                  </SidebarDisclosure>
                 </div>
               </section>
             )}
