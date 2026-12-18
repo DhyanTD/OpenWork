@@ -83,6 +83,8 @@ export default function Timeline({
   busy,
 }: Props) {
   const { state, view_start: from, view_end: to } = snapshot;
+  const clockTime = Date.now();
+  const showNow = clockTime > from && clockTime < to;
   const nowLine = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     // Focus once when opening today's view, never on clock ticks or refreshes.
@@ -426,7 +428,17 @@ export default function Timeline({
         <div className="time-canvas" style={{ height }}>
           <div className="time-axis">
             {rows.map((at) => (
-              <span key={at} style={{ top: ((at - from) / 3600000) * scale }}>
+              <span
+                key={at}
+                style={{
+                  top: ((at - from) / 3600000) * scale,
+                  // Leave room for the current-time label near the hour.
+                  visibility:
+                    showNow && (Math.abs(clockTime - at) * scale) / 3600000 < 18
+                      ? "hidden"
+                      : undefined,
+                }}
+              >
                 {at === to ? "24:00" : clock(at, state.meta.calendar.timezone)}
               </span>
             ))}
@@ -820,13 +832,13 @@ export default function Timeline({
               <div className="lane-empty actual-empty">No recorded work</div>
             )}
           </div>
-          {Date.now() > from && Date.now() < to && (
+          {showNow && (
             <div
               ref={nowLine}
               className="now-line"
-              style={{ top: ((Date.now() - from) / 3600000) * scale }}
+              style={{ top: ((clockTime - from) / 3600000) * scale }}
             >
-              <span>{clock(Date.now(), state.meta.calendar.timezone)}</span>
+              <span>{clock(clockTime, state.meta.calendar.timezone)}</span>
             </div>
           )}
         </div>

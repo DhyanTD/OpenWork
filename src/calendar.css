@@ -133,6 +133,8 @@
   letter-spacing: -0.02em;
 }
 .day-calendar .now-line {
+  /* Open with about three fifths of the visible day above the marker. */
+  scroll-margin-top: clamp(0px, 24vh - 66px, 204px);
   border: 0;
 }
 .day-calendar .now-line::after {
