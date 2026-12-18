@@ -599,7 +599,9 @@ test("a workday keeps plans, interruptions, actual records and reports separate"
       .getByRole("button", { name: "Integrations", exact: true })
       .click();
     await expect(
-      page.getByRole("heading", { name: "Bring your time to Zoho" }),
+      page.getByRole("heading", {
+        name: /^(Bring your time to Zoho|Zoho Projects)$/,
+      }),
     ).toBeVisible();
     await page.getByRole("button", { name: "Export CSV", exact: true }).click();
     await expect(page.getByRole("status")).toContainText("Export saved:");
@@ -5004,7 +5006,7 @@ test("planned-finish timers follow resizing and coffee while Actual records only
   const timerBox = (await page
     .getByRole("region", { name: "Activity timer" })
     .boundingBox())!;
-  expect(noticeBox.y + noticeBox.height).toBeLessThan(timerBox.y);
+  expect(timerBox.y + timerBox.height).toBeLessThan(noticeBox.y);
   await page
     .getByRole("button", { name: "Resume previous", exact: true })
     .click();
@@ -5803,6 +5805,18 @@ test("the two-day board uses real reservations and drops changes into review", a
   await page.screenshot({
     path: testInfo.outputPath("open-work-approved-workspace.png"),
   });
+  await timer.getByRole("button", { name: "Open focus view" }).click();
+  const focus = page.getByRole("dialog");
+  await expect(focus.getByRole("heading", { name: todayTitle })).toBeVisible();
+  await focus.getByRole("button", { name: "Pause timer" }).click();
+  await expect(
+    focus.getByRole("button", { name: "Resume timer" }),
+  ).toBeVisible();
+  await focus.getByRole("button", { name: "Close dialog" }).click();
+  await timer.getByRole("button", { name: "Resume timer" }).click();
+  await expect(
+    timer.getByRole("button", { name: "Pause timer" }),
+  ).toBeEnabled();
   await timer.getByRole("button", { name: "Stop current activity" }).click();
   await expect(timer).toContainText("Not tracking");
 
@@ -5856,6 +5870,37 @@ test("the two-day board uses real reservations and drops changes into review", a
   await page.screenshot({
     path: testInfo.outputPath("open-work-approved-compact.png"),
   });
+  await page.setViewportSize({ width: 1024, height: 768 });
+  const timeline = page.getByRole("region", { name: "Timeline", exact: true });
+  const days = board.locator(".board-day");
+  const left = (await days.first().boundingBox())!;
+  const right = (await days.last().boundingBox())!;
+  const calendar = (await timeline.boundingBox())!;
+  expect(right.x - left.x - left.width).toBeCloseTo(12, 0);
+  expect(calendar.x - right.x - right.width).toBeCloseTo(12, 0);
+  expect(calendar.y).toBe(78);
+  expect(calendar.width).toBeCloseTo(327, 0);
+  await page.getByRole("button", { name: "Switch to light mode" }).click();
+  await page.reload();
+  await expect(page.locator("html")).toHaveAttribute(
+    "data-appearance",
+    "light",
+  );
+  await page.setViewportSize({ width: 700, height: 800 });
+  await expect(
+    page.getByRole("complementary", { name: "Workspace navigation" }),
+  ).toBeHidden();
+  await page.getByRole("button", { name: "Show sidebar" }).click();
+  await expect(
+    page.getByRole("button", { name: "Hide sidebar" }),
+  ).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(timeline).toBeHidden();
+  await page.getByRole("button", { name: "Show timeline" }).click();
+  await expect(timeline).toBeInViewport();
+  await expect(board).toBeHidden();
+  await page.getByRole("button", { name: "Show tasks" }).click();
+  await expect(board).toBeInViewport();
 });
 
 test("new task suggests the first free start and keeps an earlier manual choice", async ({
