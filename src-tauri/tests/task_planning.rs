@@ -790,3 +790,134 @@ fn schema_three_completed_backlog_stays_unscheduled_even_when_dated_today() {
     assert!(upgraded.state.meta.plan.is_empty());
     assert!(upgraded.state.segments.is_empty());
 }
+
+#[test]
+fn reviewed_extra_hours_use_the_project_calendar_and_keep_fixed_time_and_history() {
+    let (_dir, mut store) = setup();
+    let task = create(&mut store, None);
+    store.state.projects[0].hours = Some(WorkHours {
+        start_minute: 630,
+        end_minute: 1170,
+        workdays: vec![1, 2, 3, 4, 5],
+        holidays: vec![],
+    });
+    store.state.events.push(CalendarEvent {
+        id: id(),
+        title: "Maintenance".into(),
+        start: at(19, 25),
+        end: at(19, 35),
+        archived: false,
+    });
+    let before = store.state.clone();
+    let edit = |extend_hours| TimelineEdit::TaskSchedule {
+        move_to_day: None,
+        later: None,
+        task_id: task.id.clone(),
+        start: Some(at(19, 15)),
+        exact: None,
+        extend_hours,
+    };
+    let regular = timeline::preview(&store.state, at(19, 0), &edit(None)).unwrap();
+    assert_eq!(regular.blocks[1].start, at(10, 30) + 86_400_000);
+    assert_eq!(regular.outside_hours.unwrap().finish, at(19, 55));
+    let review = timeline::preview(&store.state, at(19, 0), &edit(Some(true))).unwrap();
+    assert_eq!(
+        review
+            .blocks
+            .iter()
+            .map(|b| (b.start, b.end))
+            .collect::<Vec<_>>(),
+        vec![(at(19, 15), at(19, 25)), (at(19, 35), at(19, 55))]
+    );
+    assert!(timeline::schedule_task(&store.state, at(19, 0), &task.id, at(19, 31)).is_err());
+    assert_eq!(store.state, before);
+    apply(
+        &mut store,
+        Action::ApplyTimeline {
+            edit: review.edit.unwrap(),
+            anchor: review.anchor,
+            extend_deadlines: vec![],
+            reason: review.reason,
+        },
+        at(19, 1),
+    );
+    assert_eq!(store.state.meta.plan[1].end, at(19, 55));
+    assert_eq!(store.state.meta.calendar, before.meta.calendar);
+    assert_eq!(store.state.projects, before.projects);
+    assert_eq!(store.state.tasks[0].deadline, task.deadline);
+    assert_eq!(store.state.segments, before.segments);
+    assert!(
+        planner::current(&store.state, at(19, 2), "Accepted exception")
+            .unwrap()
+            .conflicts
+            .is_empty()
+    );
+    let audit_id = store.state.audit.last().unwrap().id.clone();
+    apply(&mut store, Action::UndoPlan { audit_id }, at(19, 3));
+    assert_eq!(store.state.meta.plan, before.meta.plan);
+}
+
+#[test]
+fn creating_after_hours_can_cross_midnight_without_extending_other_tasks() {
+    let (dir, mut store) = setup();
+    let project_id = store.state.projects[0].id.clone();
+    apply(
+        &mut store,
+        Action::CreateTask {
+            project_id,
+            title: "Late shift".into(),
+            estimate_seconds: 1800,
+            deadline: None,
+            warn_if_overdue: None,
+            priority: "normal".into(),
+            timer_mode: Some(TimerMode::Planned),
+            planned_start: Some(at(23, 45)),
+            extend_hours: Some(true),
+            auto_start: Some(true),
+            external: None,
+            description: None,
+        },
+        at(9, 0),
+    );
+    let late = store.state.meta.plan[0].clone();
+    assert_eq!((late.start, late.end), (at(23, 45), at(0, 15) + 86_400_000));
+    assert_eq!(store.state.tasks[0].auto_start_at, Some(late.start));
+    let regular = create(&mut store, Some(at(23, 45)));
+    assert_eq!(store.state.meta.plan[1].task_id, regular.id);
+    assert_eq!(store.state.meta.plan[1].start, at(9, 0) + 86_400_000);
+    drop(store);
+    let reopened = Store::open(dir.path()).unwrap();
+    assert_eq!(reopened.state.meta.plan[0], late);
+    assert!(reopened.state.segments.is_empty());
+}
+
+#[test]
+fn regular_board_slot_survives_an_expired_overtime_alternative() {
+    let (_dir, mut store) = setup();
+    let task = create(&mut store, None);
+    let preview = timeline::preview(
+        &store.state,
+        at(20, 0),
+        &TimelineEdit::TaskSchedule {
+            move_to_day: None,
+            later: None,
+            task_id: task.id,
+            start: Some(at(20, 1)),
+            exact: None,
+            extend_hours: None,
+        },
+    )
+    .unwrap();
+    assert_eq!(preview.outside_hours.unwrap().start, at(20, 1));
+    apply(
+        &mut store,
+        Action::ApplyTimeline {
+            edit: preview.edit.unwrap(),
+            anchor: preview.anchor,
+            extend_deadlines: vec![],
+            reason: preview.reason,
+        },
+        at(20, 3),
+    );
+    assert_eq!(store.state.meta.plan[0].start, at(9, 0) + 86_400_000);
+}
