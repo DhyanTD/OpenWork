@@ -118,8 +118,8 @@ export function elapsedTime(millis: number): string {
     .join(":");
 }
 
-// Rust supplies closed totals across all dates. Only the current session needs
-// a ticking presentation, using the same gap/auto-stop bounds as Actual.
+// Rust supplies closed totals for today and all dates. Only the current
+// session ticks here, using the same gap/auto-stop bounds as Actual.
 export function taskTime(task: Task, snapshot: Snapshot, now: number) {
   const recorded = snapshot.task_times[task.id];
   const active = snapshot.active;
@@ -133,6 +133,11 @@ export function taskTime(task: Task, snapshot: Snapshot, now: number) {
       : null;
   const sessionMillis =
     display && active ? Math.max(0, display.end - active.start) : 0;
+  const todayMillis =
+    (recorded?.today_millis ?? 0) +
+    (display && active
+      ? Math.max(0, display.end - Math.max(snapshot.today_start, active.start))
+      : 0);
   const approximateMillis =
     (recorded?.approximate_millis ?? 0) +
     (display && active?.status === "approximate" ? sessionMillis : 0);
@@ -140,5 +145,11 @@ export function taskTime(task: Task, snapshot: Snapshot, now: number) {
     (recorded?.confirmed_millis ?? 0) +
     (recorded?.approximate_millis ?? 0) +
     sessionMillis;
-  return { totalMillis, approximateMillis, sessionMillis, display };
+  return {
+    totalMillis,
+    todayMillis,
+    approximateMillis,
+    sessionMillis,
+    display,
+  };
 }

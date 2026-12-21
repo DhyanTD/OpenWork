@@ -40,7 +40,14 @@ it("offers the latest closed task recording first and never trims across a gap o
 function snapshot(): Snapshot {
   return {
     now: 101_000,
-    task_times: { task: { confirmed_millis: 600, approximate_millis: 600 } },
+    today_start: 0,
+    task_times: {
+      task: {
+        confirmed_millis: 600,
+        approximate_millis: 600,
+        today_millis: 600,
+      },
+    },
     active: {
       id: "session",
       start: 100_000,
@@ -104,6 +111,39 @@ describe("deadline warnings", () => {
 });
 
 describe("task time presentation", () => {
+  it("continues today's clock on resume without adding older days or the pause", () => {
+    const view = snapshot();
+    view.task_times.task = {
+      confirmed_millis: 6 * 3600_000,
+      approximate_millis: 0,
+      today_millis: 3600_000,
+    };
+    const active = view.active!;
+    view.active = null;
+    expect(taskTime(task, view, 103_900).todayMillis).toBe(3600_000);
+    view.active = active;
+    view.state.meta.plan[0].end = 10_000_000;
+    const time = taskTime(task, view, active.start + 1438_000);
+    expect(elapsedTime(time.todayMillis)).toBe("01:23:58");
+    expect(elapsedTime(time.sessionMillis)).toBe("00:23:58");
+    expect(elapsedTime(time.totalMillis)).toBe("06:23:58");
+  });
+
+  it("only adds the part of an overnight session after workspace midnight", () => {
+    const view = snapshot();
+    view.task_times = {};
+    view.today_start = 102_000;
+    view.now = 103_000;
+    expect(taskTime(task, view, 104_000)).toMatchObject({
+      todayMillis: 2000,
+      sessionMillis: 4000,
+      totalMillis: 4000,
+    });
+    view.state.meta.recovery_required = true;
+    view.state.meta.heartbeat = 101_000;
+    expect(taskTime(task, view, 104_000).todayMillis).toBe(0);
+  });
+
   it("adds the live session once to all-date Rust totals and rounds only the combined clock", () => {
     const state = snapshot();
     expect(taskTime(task, state, 103_900)).toMatchObject({
@@ -123,11 +163,13 @@ describe("task time presentation", () => {
     state.state.meta.recovery_required = true;
     expect(taskTime(task, state, 900_000)).toMatchObject({
       totalMillis: 3200,
+      todayMillis: 2600,
       sessionMillis: 2000,
       display: { gap: true, running: false },
     });
     state.state.meta.recovery_required = false;
     expect(taskTime(task, state, 900_000).totalMillis).toBe(6200);
+    expect(taskTime(task, state, 900_000).todayMillis).toBe(5600);
     state.state.meta.plan[0].end = 150_000;
     expect(taskTime(task, state, 103_000).totalMillis).toBe(4200);
   });
@@ -141,6 +183,7 @@ describe("task time presentation", () => {
       state.active!.activity = { ...state.active!.activity, ...change };
       expect(taskTime(task, state, 900_000)).toMatchObject({
         totalMillis: 1200,
+        todayMillis: 600,
         sessionMillis: 0,
         display: null,
       });

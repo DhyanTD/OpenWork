@@ -289,7 +289,7 @@ function TaskTimeReadout({
           className={time.display.running ? "tracking-status" : "warning-text"}
         >
           {time.display.running
-            ? "Live"
+            ? "Session"
             : time.display.gap
               ? "Gap review"
               : "Stopping"}
@@ -665,14 +665,22 @@ export function DayBoard({
           const overdueBy = first && overdue.get(task.id);
           const running = trackingTask(snapshot, task);
           const done = task.status === "done";
-          const time = running ? taskTime(task, snapshot, now) : null;
+          const pausedToday =
+            day === today &&
+            state.meta.paused_task_ids.includes(task.id) &&
+            (snapshot.task_times[task.id]?.today_millis ?? 0) > 0;
+          const time =
+            running || pausedToday ? taskTime(task, snapshot, now) : null;
           const plannedSeconds =
             seconds ??
             forecasts.get(task.id)?.remaining_seconds ??
             task.estimate_seconds;
           const progress =
             time && plannedSeconds > 0
-              ? Math.min(100, time.sessionMillis / (plannedSeconds * 10))
+              ? Math.min(
+                  100,
+                  (time.todayMillis / (plannedSeconds * 1000)) * 100,
+                )
               : 0;
           const canDrag =
             !busy &&
@@ -727,8 +735,16 @@ export function DayBoard({
                 <strong>
                   {task.title}
                   {time && (
-                    <time className="mono">
-                      {elapsedTime(time.sessionMillis)}
+                    <time
+                      className="mono"
+                      aria-label={`Time today for ${task.title}`}
+                      title={
+                        running
+                          ? `Today · Current session ${elapsedTime(time.sessionMillis)}`
+                          : "Today · Paused"
+                      }
+                    >
+                      {elapsedTime(time.todayMillis)}
                     </time>
                   )}
                 </strong>
@@ -2103,8 +2119,18 @@ export function TimerStrip({
       ? breaks.find((entry) => entry.id === paused.break && !entry.archived)
       : undefined;
   const pausedTitle = pausedTask?.title ?? pausedBreak?.title;
-  const total = activeTask ? taskTime(activeTask, snapshot, now) : null;
-  const elapsed = Math.max(0, (display?.end ?? now) - (active?.start ?? now));
+  const clockTask = activeTask ?? pausedTask;
+  const total = clockTask ? taskTime(clockTask, snapshot, now) : null;
+  const daily =
+    pausedTask ||
+    (total?.display &&
+      active?.activity.category === "focus" &&
+      !active.interruption_id)
+      ? total
+      : null;
+  const elapsed =
+    daily?.todayMillis ??
+    Math.max(0, (display?.end ?? now) - (active?.start ?? now));
   const disabled = busy || meta.recovery_required;
   const canPause =
     active &&
@@ -2224,11 +2250,21 @@ export function TimerStrip({
     </>
   );
   const title = active?.activity.title ?? pausedTitle;
-  const clocks = active && (
-    <div className="timer-clocks">
-      <time className="elapsed mono" aria-label="Elapsed activity time">
-        {elapsedTime(elapsed)}
-      </time>
+  const clocks = (active || pausedTask) && (
+    <div
+      className="timer-clocks"
+      title={
+        daily && active
+          ? `Current session ${elapsedTime(daily.sessionMillis)}`
+          : undefined
+      }
+    >
+      <div>
+        {daily && <small>Today </small>}
+        <time className="elapsed mono" aria-label="Elapsed activity time">
+          {elapsedTime(elapsed)}
+        </time>
+      </div>
       {total && total.totalMillis > elapsed && (
         <small>
           <time aria-label="Active task total time">

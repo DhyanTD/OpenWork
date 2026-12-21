@@ -346,8 +346,11 @@ export default function App() {
       (previousToday.current !== today && date === previousToday.current)
     )
       setDate(today);
+    else if (previousToday.current !== today)
+      // Refresh today's task clocks even when a different date stays selected.
+      void client.invalidateQueries({ queryKey: ["workspace"] });
     previousToday.current = today;
-  }, [now, date, snapshot]);
+  }, [now, date, snapshot, client]);
   if (snapshot) current.current = snapshot;
   const refresh = useCallback(() => {
     void client.invalidateQueries({ queryKey: ["workspace"] });

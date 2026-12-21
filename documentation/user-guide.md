@@ -34,7 +34,9 @@ Fixed events reserve calendar space without logging work. Planning is bounded to
 
 ## Capture the real day
 
-Each task shows **Time spent** in the task list and details. The sidebar shows its clock after tracking begins. Time uses hours, minutes and seconds. The total includes earlier sessions across dates and the live session. **Live** shows the current session separately. The bottom bar shows the live session and adds the task total when earlier work is recorded.
+The top timer, Focus mode and the running task card show **Today**. Pausing freezes the clock. Resuming adds to the time already worked on that task today, excluding the pause. The daily clock resets at midnight in your workspace time zone.
+
+The smaller **total** includes earlier days. Hover over the running clock to see the current session. The task list, sidebar and task details also show **Time spent** across all dates and **Session** for the current stretch of work.
 
 If you forgot to start a timer, select **Log time** in Task details or **Log time…** in the task menu. Confirm when you worked and select **Save time**. The entry appears in Actual and adds to the task's Time spent. If a timer is running, the form suggests an end at or before its start. If the range overlaps a closed recording, select **Replace overlapping recorded time** to assign that portion to this task. Work outside the overlap still counts for the original activity.
 

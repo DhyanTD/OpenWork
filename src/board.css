@@ -287,6 +287,9 @@
   font-size: 0.8125rem;
   font-weight: 500;
 }
+.board-task:not(.tracking) .board-task-summary .mono {
+  color: var(--sub);
+}
 .done .board-task-summary strong {
   text-decoration: line-through;
 }
@@ -356,6 +359,9 @@
 }
 .board-progress span {
   background: var(--accent);
+}
+.board-task:not(.tracking) .board-progress span {
+  background: var(--muted);
 }
 .board-task .task-timer-action {
   width: 30px;
