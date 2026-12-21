@@ -26,6 +26,38 @@ function segment(id: string, start: number, end: number): Segment {
   };
 }
 describe("short actual records", () => {
+  it("keeps a split timer and its manual edit together only for continuous work on the same task", () => {
+    const minute = 60_000;
+    const part = (id: string, start: number, end: number, manual = false) => {
+      const record = segment(id, start * minute, end * minute);
+      return {
+        ...record,
+        source: manual ? "manual" : "timer",
+        supersedes: manual ? null : "original",
+        activity: { ...record.activity, task_id: "ticket", category: "focus" },
+      };
+    };
+    const records = [
+      part("first", 0, 35),
+      part("edit", 35, 39, true),
+      part("last", 39, 65),
+    ];
+    const layout = () =>
+      arrangeSegments(records, 0, 90 * minute, 90 * minute, 70, 40);
+    expect(layout()).toHaveLength(1);
+    expect(layout()[0].item).toMatchObject({
+      joined: true,
+      start: 0,
+      end: 65 * minute,
+      sessions: records,
+    });
+    records.pop();
+    expect(layout()[0].item.end).toBe(39 * minute);
+    records[1].activity.task_id = "different";
+    expect(layout()).toHaveLength(2);
+    records[1] = part("gap", 36, 39, true);
+    expect(layout()).toHaveLength(2);
+  });
   it("groups nearby focus timer sessions without merging records or absorbing breaks and live work", () => {
     const minute = 60_000;
     const focus = (id: string, start: number, end: number) => {

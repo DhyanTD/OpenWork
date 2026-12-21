@@ -83,17 +83,23 @@ export function arrangeSegments(
   pixelsPerHour: number,
   minimumHeight: number,
 ) {
-  const entries: { start: number; end: number | null; sessions: Segment[] }[] =
-    [];
-  const shortFocus = (segment: Segment) =>
+  const entries: {
+    start: number;
+    end: number | null;
+    sessions: Segment[];
+    joined: boolean;
+  }[] = [];
+  const closedFocus = (segment: Segment) =>
     segment.end !== null &&
     segment.start >= from &&
     segment.end <= to &&
-    segment.end - segment.start <= 10 * 60_000 &&
-    segment.source === "timer" &&
     segment.status === "confirmed" &&
     segment.interruption_id === null &&
     segment.activity.category === "focus";
+  const shortFocus = (segment: Segment) =>
+    closedFocus(segment) &&
+    segment.end! - segment.start <= 10 * 60_000 &&
+    segment.source === "timer";
   const visible = segments
     .filter(
       (segment) =>
@@ -102,16 +108,33 @@ export function arrangeSegments(
     .sort((a, b) => a.start - b.start);
   for (const segment of visible) {
     const previous = entries.at(-1);
-    if (
+    const last = previous?.sessions.at(-1);
+    // A manual edit inside a timer can leave matching fragments on either
+    // side. Draw a single span, keeping each original available for review.
+    const joinsSplit =
       previous &&
-      previous.end !== null &&
-      shortFocus(previous.sessions[0]) &&
-      shortFocus(segment) &&
-      segment.start >= previous.end &&
-      segment.start - previous.end <= 5 * 60_000 &&
-      intervalGeometry(previous.start, segment.start, from, to, pixelsPerHour)
-        .height < minimumHeight
+      last &&
+      (previous.joined || previous.sessions.length === 1) &&
+      last.end === segment.start &&
+      closedFocus(last) &&
+      closedFocus(segment) &&
+      !!segment.activity.task_id &&
+      last.activity.task_id === segment.activity.task_id &&
+      ((last.supersedes && segment.source === "manual") ||
+        (segment.supersedes && last.source === "manual"));
+    if (
+      joinsSplit ||
+      (previous &&
+        !previous.joined &&
+        previous.end !== null &&
+        shortFocus(previous.sessions[0]) &&
+        shortFocus(segment) &&
+        segment.start >= previous.end &&
+        segment.start - previous.end <= 5 * 60_000 &&
+        intervalGeometry(previous.start, segment.start, from, to, pixelsPerHour)
+          .height < minimumHeight)
     ) {
+      previous.joined = !!joinsSplit;
       previous.sessions.push(segment);
       previous.end = segment.end;
     } else {
@@ -119,6 +142,7 @@ export function arrangeSegments(
         start: segment.start,
         end: segment.end,
         sessions: [segment],
+        joined: false,
       });
     }
   }

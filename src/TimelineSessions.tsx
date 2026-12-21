@@ -6,12 +6,14 @@ import type { IntervalPosition } from "./timeline-layout";
 
 export function TimelineSessions({
   sessions,
+  joined,
   position,
   timezone,
   inspect,
   edit,
 }: {
   sessions: Segment[];
+  joined: boolean;
   position: Omit<IntervalPosition<unknown>, "item">;
   timezone: string;
   inspect: (segment: Segment) => void;
@@ -34,7 +36,11 @@ export function TimelineSessions({
       >
         <button
           type="button"
-          className="timeline-sessions-trigger"
+          className={
+            joined ? "actual-block joined-record" : "timeline-sessions-trigger"
+          }
+          data-task-id={joined ? sessions[0].activity.task_id : undefined}
+          style={joined ? { height: position.height } : undefined}
           popoverTarget={id}
           title={range}
           onClick={(event) => {
@@ -55,9 +61,24 @@ export function TimelineSessions({
             });
           }}
         >
-          <ChevronRight size={12} aria-hidden="true" />
-          <span>{sessions.length} sessions</span>
-          <time className="timeline-sessions-range">{range}</time>
+          {joined ? (
+            <>
+              <strong className="block-title">
+                <span>{sessions[0].activity.title}</span>
+                <ChevronRight size={12} aria-hidden="true" />
+              </strong>
+              <time className="block-time">
+                {range} ·{" "}
+                {sessionDuration(sessions.at(-1)!.end! - sessions[0].start)}
+              </time>
+            </>
+          ) : (
+            <>
+              <ChevronRight size={12} aria-hidden="true" />
+              <span>{sessions.length} sessions</span>
+              <time className="timeline-sessions-range">{range}</time>
+            </>
+          )}
         </button>
       </div>
       <div

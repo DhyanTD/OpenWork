@@ -216,6 +216,13 @@
 .day-calendar .actual-block .block-title > svg {
   display: none;
 }
+.timeline-sessions .joined-record {
+  inset: 0 0 auto;
+  width: calc(100% + 6px);
+}
+.day-calendar .joined-record .block-title > svg {
+  display: block;
+}
 .day-calendar
   :is(.plan-block, .actual-block, .break-chip):not(.interval-callout)
   strong {

@@ -744,7 +744,8 @@ export default function Timeline({
                 style={{ top: ((at - from) / 3600000) * scale }}
               />
             ))}
-            {actualPositions.map(({ item: { sessions }, ...placement }) => {
+            {actualPositions.map(({ item: entry, ...placement }) => {
+              const { sessions, joined } = entry;
               const inspect = (segment: Segment) => {
                 if (inspectSegment) inspectSegment(segment);
                 else {
@@ -759,6 +760,7 @@ export default function Timeline({
                   <TimelineSessions
                     key={sessions[0].id}
                     sessions={sessions}
+                    joined={joined}
                     position={placement}
                     timezone={state.meta.calendar.timezone}
                     inspect={inspect}
