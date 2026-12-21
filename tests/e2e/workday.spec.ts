@@ -7505,3 +7505,171 @@ test("task actions log missed time while the timer keeps running", async ({
   await dialog.getByRole("button", { name: "Close dialog" }).click();
   expect((await get(workDate)).state.segments).toEqual(recorded.state.segments);
 });
+
+test("outside working hours is a one-time choice on the board, in the task form and for exact starts", async ({
+  page,
+}, testInfo) => {
+  await page.emulateMedia({ colorScheme: "dark" });
+  const now = Date.now();
+  const offset = 12 - new Date(now).getUTCHours();
+  const zone =
+    offset === 0
+      ? "UTC"
+      : `Etc/GMT${offset > 0 ? "-" : "+"}${Math.abs(offset)}`;
+  const date = localDate(now, zone);
+  const request = async (body: Request): Promise<Reply> => {
+    const reply: Reply = await (
+      await page.request.post("/__openwork", { data: body })
+    ).json();
+    expect(reply.error).toBeNull();
+    return reply;
+  };
+  const get = async () => (await request({ kind: "snapshot", date })).snapshot!;
+  const execute = async (
+    action: Extract<Request, { kind: "execute" }>["action"],
+  ) =>
+    request({
+      kind: "execute",
+      operation: randomUUID(),
+      expected: (await get()).state.meta.version,
+      action,
+    });
+  await execute({ kind: "stop" });
+  await execute({
+    kind: "save_calendar",
+    calendar: {
+      ...(await get()).state.meta.calendar,
+      timezone: zone,
+      accepted: true,
+      workdays: [1, 2, 3, 4, 5, 6, 7],
+      start_minute: 540,
+      end_minute: 660,
+      break_start: 0,
+      break_end: 0,
+      holidays: [],
+    },
+  });
+  await execute({
+    kind: "create_project",
+    name: "After-hours project",
+    color: "#729ce7",
+  });
+  const project = (await get()).state.projects.find(
+    (item) => item.name === "After-hours project",
+  )!;
+
+  const instant = async (time: string) =>
+    Number(
+      (await request({ kind: "local_instant", value: date + "T" + time }))
+        .output,
+    );
+  await execute({
+    kind: "save_event",
+    id: null,
+    title: "Busy until 14:10",
+    start: await instant("11:00"),
+    end: await instant("14:10"),
+    archived: false,
+    reason: "Fixed meeting",
+  });
+  const title = "Evening deployment";
+  await execute({
+    kind: "create_task",
+    title,
+    project_id: project.id,
+    estimate_seconds: 3600,
+    deadline: null,
+    priority: "normal",
+    auto_start: false,
+  });
+  const before = await get();
+  const task = before.state.tasks.find((t) => t.title === title)!;
+  await page.goto("/");
+  const board = page.getByRole("region", { name: "Tasks by day" });
+  const card = board.getByRole("button", {
+    name: "Open " + title + " details",
+    exact: true,
+  });
+  const today = board.getByRole("heading", { name: "Today", exact: true });
+  const dialog = page.getByRole("dialog");
+  const choice = dialog.getByRole("checkbox", {
+    name: "Allow for this task only",
+  });
+  const warning = dialog.getByText("Outside working hours", { exact: true });
+  await card.dragTo(today);
+  await expect(dialog.getByText(/Scheduled start .*09:00/)).toBeVisible();
+  await expect(warning).toBeVisible();
+  await expect(choice).not.toBeChecked();
+  await expect(dialog.locator(".hours-notice")).toContainText("14:10");
+  await dialog.screenshot({
+    path: testInfo.outputPath("after-hours-review.png"),
+  });
+  await choice.check();
+  await expect(dialog.getByText("Scheduled start 14:10")).toBeVisible();
+  await expect(dialog.getByRole("cell", { name: "15:10" })).toBeVisible();
+  await choice.uncheck();
+  await expect(dialog.getByText(/Scheduled start .*09:00/)).toBeVisible();
+  await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
+  expect((await get()).state.meta.plan).toEqual(before.state.meta.plan);
+  await card.dragTo(today);
+  await choice.check();
+  await expect(dialog.getByText("Scheduled start 14:10")).toBeVisible();
+  await applyReviewedSchedule(page);
+  await expect(dialog).toHaveCount(0);
+  const saved = await get();
+  expect(
+    saved.state.meta.plan.find((b) => b.task_id === task.id),
+  ).toMatchObject({
+    start: await instant("14:10"),
+    end: await instant("15:10"),
+  });
+  await page.getByRole("button", { name: "New task", exact: true }).click();
+  const name = "After hours follow-up";
+  await dialog.getByLabel("Task name", { exact: true }).fill(name);
+  await dialog.getByLabel("Project", { exact: true }).selectOption(project.id);
+  await taskDateTime(dialog, "Start").expectValue(
+    localDate(now + 86400000, zone) + "T09:00",
+  );
+  await dialog
+    .getByRole("button", { name: /15:10.*outside working hours/i })
+    .click();
+  await taskDateTime(dialog, "Start").expectValue(date + "T15:10");
+  await taskDateTime(dialog, "Due").expectValue(date + "T16:10");
+  await expect(choice).toBeChecked();
+  await dialog.getByLabel("Auto-start timer").uncheck();
+  await dialog.screenshot({ path: testInfo.outputPath("after-hours-add.png") });
+  await dialog
+    .getByRole("button", { name: "Create task", exact: true })
+    .click();
+  await expect(dialog).toHaveCount(0);
+  await page.reload();
+  const created = await get();
+  const newTask = created.state.tasks.find((t) => t.title === name)!;
+  expect(
+    created.state.meta.plan.find((b) => b.task_id === newTask.id),
+  ).toMatchObject({
+    start: await instant("15:10"),
+    end: await instant("16:10"),
+  });
+  await card.click();
+  await page
+    .getByRole("button", { name: "Schedule task", exact: true })
+    .click();
+  await taskDateTime(dialog, "Start").fill(date + "T18:00");
+  await dialog.getByRole("button", { name: "Preview schedule" }).click();
+  await expect(warning).toBeVisible();
+  await expect(dialog.getByText("Scheduled start 18:00")).toBeVisible();
+  await expect(choice).toHaveCount(0);
+  await applyReviewedSchedule(page);
+  await expect(dialog).toHaveCount(0);
+  const after = await get();
+  expect(
+    after.state.meta.plan.find((b) => b.task_id === task.id),
+  ).toMatchObject({
+    start: await instant("18:00"),
+    end: await instant("19:00"),
+  });
+  expect(after.state.meta.calendar).toEqual(before.state.meta.calendar);
+  expect(after.state.projects).toEqual(before.state.projects);
+  expect(after.state.segments).toEqual(before.state.segments);
+});

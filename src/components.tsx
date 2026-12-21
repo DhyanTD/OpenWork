@@ -26,6 +26,7 @@ import {
   Check,
   Download,
   ImagePlus,
+  AlertTriangle,
 } from "lucide-react";
 import type {
   Action,
@@ -33,6 +34,7 @@ import type {
   Calendar,
   CalendarEvent,
   ExternalTask,
+  OutsideHours,
   Segment,
   Snapshot,
   Task,
@@ -176,6 +178,59 @@ function completeDateTime(value: string) {
   return Boolean(date && time);
 }
 
+export function OutsideHoursNotice({
+  slot,
+  timezone,
+  checked,
+  disabled,
+  onChange,
+}: {
+  slot: OutsideHours;
+  timezone: string;
+  checked: boolean;
+  disabled: boolean;
+  onChange?: (checked: boolean) => void;
+}) {
+  const dayTime = new Intl.DateTimeFormat("en", {
+    timeZone: timezone,
+    month: "short",
+    day: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  });
+  const sameDay =
+    localDate(slot.start, timezone) === localDate(slot.finish, timezone);
+  return (
+    <div className="hours-notice">
+      <div role="status">
+        <strong>
+          <AlertTriangle size={15} aria-hidden="true" /> Outside working hours
+        </strong>
+        <div className="hours-time">
+          {dayTime.format(slot.start)} →{" "}
+          {sameDay
+            ? localInput(slot.finish, timezone).slice(11)
+            : dayTime.format(slot.finish)}
+        </div>
+      </div>
+      {onChange ? (
+        <label className="checkbox">
+          <input
+            type="checkbox"
+            checked={checked}
+            disabled={disabled}
+            onChange={(e) => onChange(e.target.checked)}
+          />
+          Allow for this task only
+        </label>
+      ) : (
+        <span>Regular hours stay unchanged.</span>
+      )}
+    </div>
+  );
+}
+
 export function TaskForm({
   snapshot,
   task,
@@ -315,6 +370,15 @@ export function TaskForm({
   const followsSuggestion = useRef(!task);
   const [suggestingStart, setSuggestingStart] = useState(!task);
   const [startNote, setStartNote] = useState("");
+  const [alternative, setAlternative] = useState<string | null>(null);
+  const [outsideHours, setOutsideHours] = useState<OutsideHours | null>(null);
+  const [extendHours, setExtendHours] = useState(false);
+  const hoursChoice =
+    scheduled &&
+    (task?.planned_start == null ||
+      start !== localInput(task.planned_start, timezone))
+      ? outsideHours
+      : null;
   const [timerMode, setTimerMode] = useState<TimerMode>(
     task?.timer_mode ?? "planned",
   );
@@ -329,7 +393,8 @@ export function TaskForm({
   const [timingError, setTimingError] = useState("");
   function updateTiming(
     fields: Partial<typeof draft.current>,
-    source: "effort" | "deadline" = "effort",
+    source: "effort" | "deadline" | "project" = "effort",
+    projectId = project,
   ) {
     const current = { ...draft.current, ...fields };
     draft.current = current;
@@ -348,7 +413,7 @@ export function TaskForm({
         if (current.scheduled && !completeDateTime(current.start)) return;
         const effort = Number(current.minutes);
         if (
-          source === "effort" &&
+          source !== "deadline" &&
           (!current.minutes ||
             !Number.isInteger(effort) ||
             effort < 0 ||
@@ -360,6 +425,8 @@ export function TaskForm({
         }
         const reply = await call({
           kind: "task_timing",
+          project_id: projectId,
+          task_id: task?.id,
           start: current.scheduled ? current.start : null,
           change:
             source === "deadline"
@@ -370,10 +437,12 @@ export function TaskForm({
         if (!reply.task_timing)
           throw new Error("Could not calculate task timing.");
         const result = reply.task_timing;
+        setOutsideHours(result.outside_hours);
+        if (!result.outside_hours) setExtendHours(false);
         if (source === "deadline") {
           draft.current.minutes = String(result.remaining_seconds / 60);
           setMinutes(draft.current.minutes);
-        } else {
+        } else if (source === "effort") {
           draft.current.deadline = result.deadline;
           setDeadline(result.deadline);
         }
@@ -394,8 +463,10 @@ export function TaskForm({
     let ignore = false;
     setSuggestingStart(true);
     setStartNote("");
-    function showSuggestion(value: string | null) {
+    function showSuggestion(value: string | null, extra: string | null = null) {
       if (ignore || !followsSuggestion.current) return;
+      setAlternative(value && value !== extra ? extra : null);
+      setExtendHours(false);
       setSuggestingStart(false);
       if (!value) setStartNote("Choose a start date and time.");
       updateTiming({ start: value ?? "" });
@@ -405,7 +476,12 @@ export function TaskForm({
       project_id: project,
       date: targetDate,
     })
-      .then((reply) => showSuggestion(reply.output))
+      .then((reply) =>
+        showSuggestion(
+          reply.output ?? reply.outside_hours_start,
+          reply.outside_hours_start,
+        ),
+      )
       .catch(() => showSuggestion(null));
     return () => {
       ignore = true;
@@ -421,6 +497,8 @@ export function TaskForm({
 
   function chooseTiming(fields: { start: string } | { deadline: string }) {
     followsSuggestion.current = false;
+    setAlternative(null);
+    if ("start" in fields) setExtendHours(false);
     setSuggestingStart(false);
     setStartNote("");
     updateTiming(fields, "deadline" in fields ? "deadline" : "effort");
@@ -505,6 +583,7 @@ export function TaskForm({
               ? task.planned_start
               : await instant(start)
             : undefined;
+          const extend_hours = hoursChoice && extendHours ? true : undefined;
           const scheduleChanged =
             task &&
             (scheduled !== (task.planned_start != null) ||
@@ -536,7 +615,7 @@ export function TaskForm({
                   schedule: scheduleChanged
                     ? plannedStart === undefined
                       ? { kind: "backlog" }
-                      : { kind: "start", at: plannedStart }
+                      : { kind: "start", at: plannedStart, extend_hours }
                     : undefined,
                 }
               : {
@@ -551,6 +630,7 @@ export function TaskForm({
                   timer_mode: timerMode,
                   auto_start: scheduled && autoStart,
                   planned_start: plannedStart,
+                  extend_hours,
                 },
             task ? version.current : undefined,
             imageDraft,
@@ -714,8 +794,12 @@ export function TaskForm({
             aria-label="Project"
             value={project}
             onChange={(e) => {
+              if (e.target.value === project) return;
+              setExtendHours(false);
+              setAlternative(null);
               if (scheduled && followsSuggestion.current)
                 setSuggestingStart(true);
+              else if (scheduled) updateTiming({}, "project", e.target.value);
               setProject(e.target.value);
             }}
             disabled={!!task}
@@ -755,6 +839,31 @@ export function TaskForm({
               onChange={(value) => chooseTiming({ start: value })}
             />
             {startNote && <p className="hint">{startNote}</p>}
+            {alternative && !suggestingStart && (
+              <button
+                type="button"
+                className="text-button"
+                onClick={() => {
+                  chooseTiming({ start: alternative });
+                  setExtendHours(true);
+                }}
+              >
+                Use{" "}
+                {targetDate === localDate(snapshot.now, timezone)
+                  ? "today"
+                  : targetDate}{" "}
+                at {alternative.slice(11)} outside working hours
+              </button>
+            )}
+            {hoursChoice && !suggestingStart && (
+              <OutsideHoursNotice
+                slot={hoursChoice}
+                timezone={timezone}
+                checked={extendHours}
+                disabled={timingBusy}
+                onChange={setExtendHours}
+              />
+            )}
           </>
         )}
         <label className="checkbox">

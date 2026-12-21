@@ -31,7 +31,7 @@ import type {
   TimelineEdit,
 } from "./contracts";
 import { call, clock, duration, instant, localDate, localInput } from "./api";
-import { Dialog, Form } from "./components";
+import { Dialog, Form, OutsideHoursNotice } from "./components";
 import { DateTimeField } from "./TimePicker";
 import {
   arrangeSegments,
@@ -1092,6 +1092,7 @@ export function ScheduleReview({
   const [extend, setExtend] = useState<string[]>([]);
   const [keepBlockedDeadlines, setKeepBlockedDeadlines] = useState(false);
   const [updating, setUpdating] = useState(false);
+  const [pendingHours, setPendingHours] = useState<boolean>();
   const [timeDraft, setTimeDraft] = useState<{ start?: string; end?: string }>(
     {},
   );
@@ -1141,10 +1142,9 @@ export function ScheduleReview({
     );
   });
   const editedTask = preview.edit?.kind === "task_time" ? preview.edit : null;
-  const taskSchedule =
-    preview.edit?.kind === "task_schedule"
-      ? preview.task_changes[0]
-      : undefined;
+  const scheduleEdit =
+    preview.edit?.kind === "task_schedule" ? preview.edit : null;
+  const taskSchedule = scheduleEdit ? preview.task_changes[0] : undefined;
   const editedBlocks = editedTask
     ? preview.blocks.filter(
         (block) => block.task_id === editedTask.block.task_id,
@@ -1211,6 +1211,7 @@ export function ScheduleReview({
       setKeepBlockedDeadlines(false);
     } finally {
       setUpdating(false);
+      setPendingHours(undefined);
     }
   };
   function recheckOption(edit: TimelineEdit) {
@@ -1318,6 +1319,26 @@ export function ScheduleReview({
               ? "Move to Unscheduled"
               : `Scheduled start ${shortTime(taskSchedule.planned_start)}`}
           </p>
+        )}
+        {preview.outside_hours && !timeChanged && (
+          <OutsideHoursNotice
+            slot={preview.outside_hours}
+            timezone={zone}
+            checked={pendingHours ?? !!scheduleEdit?.extend_hours}
+            disabled={updating}
+            onChange={
+              scheduleEdit && preview.offer_hours_extension
+                ? (extend_hours) => {
+                    setPendingHours(extend_hours);
+                    recheckOption({
+                      ...scheduleEdit,
+                      start: preview.outside_hours?.start ?? scheduleEdit.start,
+                      extend_hours,
+                    });
+                  }
+                : undefined
+            }
+          />
         )}
         {movedRemainder && (
           <p>

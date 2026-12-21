@@ -2479,6 +2479,32 @@ kbd {
   }
 }
 
+.hours-notice {
+  margin: 10px 0;
+  padding: 10px 12px;
+  border-left: 3px solid var(--orange);
+  border-radius: 4px;
+  background: var(--orange-bg);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.hours-notice strong {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--orange);
+  font-weight: 600;
+}
+.hours-notice .checkbox {
+  margin: 6px 0 0;
+  color: inherit;
+  cursor: pointer;
+}
+.hours-notice .hours-time {
+  font-variant-numeric: tabular-nums;
+  margin-top: 3px;
+}
+
 /* Keep schedule review focused on the decision. */
 .schedule-review .review-conflicts {
   display: flex;
