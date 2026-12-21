@@ -33,8 +33,10 @@ else if (mode === "browser" || mode === "browser-test") {
   );
   if (!code) {
     env.OPEN_WORK_BROWSER_DEV = "1";
-    if (mode === "browser-test")
+    if (mode === "browser-test") {
       env.OPEN_WORK_DEV_DATA = `.dev-data/tests-${Date.now()}`;
+      env.OPEN_WORK_TEST_ZOHO = "1";
+    }
     code = await run("pnpm", [
       "exec",
       "vite",

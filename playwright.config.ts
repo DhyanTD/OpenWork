@@ -1,12 +1,4 @@
 import { defineConfig } from "@playwright/test";
-import { randomUUID } from "node:crypto";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-
-const oztRuntime = (process.env.OPEN_WORK_TEST_OZT_RUNTIME ??= join(
-  tmpdir(),
-  "ow-ozt-" + randomUUID().slice(0, 12),
-));
 export default defineConfig({
   testDir: "tests/e2e",
   workers: 1,
@@ -19,7 +11,6 @@ export default defineConfig({
     trace: "retain-on-failure",
   },
   webServer: {
-    env: { XDG_RUNTIME_DIR: oztRuntime },
     command: "node scripts/tool.mjs browser-test",
     url: "http://127.0.0.1:1421",
     reuseExistingServer: false,
