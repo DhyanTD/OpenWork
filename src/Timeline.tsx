@@ -340,16 +340,19 @@ export default function Timeline({
           300000;
       start = Math.max(start, earliest);
       if (start >= to) throw new Error("Choose a future time on the timeline.");
-      if (blockId) {
-        const block = acceptedBlocks.find(
-          (entry) => entry.id === blockId && entry.task_id === taskId,
-        );
-        if (
-          !block ||
-          block.pinned ||
-          block.start <= Math.max(snapshot.now, Date.now())
-        )
-          throw new Error("This planned block can no longer be moved.");
+      const block = blockId
+        ? acceptedBlocks.find(
+            (entry) => entry.id === blockId && entry.task_id === taskId,
+          )
+        : undefined;
+      if (blockId && (!block || block.pinned))
+        throw new Error("This planned block can no longer be moved.");
+      // A started card moves the remaining effort, never the elapsed block.
+      if (
+        block &&
+        block.start > Math.max(snapshot.now, Date.now()) &&
+        active?.activity.task_id !== taskId
+      ) {
         if (block.start !== start)
           await preview({
             ...block,
@@ -1149,6 +1152,10 @@ export function ScheduleReview({
   const scheduleEdit =
     preview.edit?.kind === "task_schedule" ? preview.edit : null;
   const taskSchedule = scheduleEdit ? preview.task_changes[0] : undefined;
+  const pauseOnMove =
+    !!taskSchedule &&
+    taskSchedule.id === snapshot.active?.activity.task_id &&
+    taskSchedule.planned_start !== null;
   const editedBlocks = editedTask
     ? preview.blocks.filter(
         (block) => block.task_id === editedTask.block.task_id,
@@ -1250,7 +1257,13 @@ export function ScheduleReview({
     <Dialog title="Review changes" close={close} wide>
       <Form
         className="schedule-review"
-        label={timeChanged ? "Update preview" : "Apply"}
+        label={
+          timeChanged
+            ? "Update preview"
+            : pauseOnMove
+              ? "Pause and move"
+              : "Apply"
+        }
         disabled={
           updating ||
           (!timeChanged &&
@@ -1319,9 +1332,17 @@ export function ScheduleReview({
         )}
         {taskSchedule && (
           <p>
-            {taskSchedule.planned_start === null
-              ? "Move to Unscheduled"
-              : `Scheduled start ${shortTime(taskSchedule.planned_start)}`}
+            {taskSchedule.later
+              ? `Move “${taskSchedule.title}” to Later and release its remaining scheduled time.`
+              : taskSchedule.planned_start === null
+                ? "Move to Unscheduled"
+                : `Scheduled start ${shortTime(taskSchedule.planned_start)}`}
+          </p>
+        )}
+        {pauseOnMove && (
+          <p className="warning-text">
+            The timer keeps running until you confirm. Recorded time stays on
+            its original day.
           </p>
         )}
         {preview.outside_hours && !timeChanged && (

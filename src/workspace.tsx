@@ -26,6 +26,7 @@ import {
   FileText,
   Folder,
   FolderOpen,
+  Forward,
   History,
   ListTodo,
   MoreHorizontal,
@@ -390,6 +391,8 @@ function SidebarTask({
 
 export const boardTaskDragType = "application/x-open-work-task";
 
+export type BoardDestination = "backlog" | "later" | { day: string };
+
 function compactDuration(seconds: number) {
   return duration(seconds).replace(/ 00m$/, "");
 }
@@ -411,7 +414,7 @@ export function DayBoard({
   start,
   stop,
   busy,
-  changeSchedule,
+  moveTask,
 }: {
   snapshot: Snapshot;
   overdue: ReadonlyMap<string, string>;
@@ -429,14 +432,14 @@ export function DayBoard({
   start: (task: Task) => void;
   stop: () => void;
   busy: boolean;
-  changeSchedule: (task: Task, day: string | null) => Promise<void>;
+  moveTask: (task: Task, destination: BoardDestination) => Promise<void>;
 }) {
   const { state } = snapshot;
   const timezone = state.meta.calendar.timezone;
   const today = localDate(snapshot.now, timezone);
   const [dragged, setDragged] = useState<{
     task: Task;
-    scheduled: boolean;
+    sourceDay: string | null;
   } | null>(null);
   const [dropTarget, setDropTarget] = useState<string | null>(null);
   const [reviewingDrop, setReviewingDrop] = useState(false);
@@ -476,12 +479,14 @@ export function DayBoard({
         .sort(taskOrder),
     [blocksByTask, projects, snapshot.now, state.tasks],
   );
-  const backlog = unbooked.filter((task) => {
+  const visibleUnbooked = unbooked.filter((task) => {
     const workAt = taskWorkTimestamp(task);
     return task.planned_start === null
       ? workAt < snapshot.view_end
       : workAt >= snapshot.view_start;
   });
+  const backlog = visibleUnbooked.filter((task) => !task.later);
+  const later = visibleUnbooked.filter((task) => task.later);
   const days = useMemo(() => {
     const unbookedIds = new Set(unbooked.map((task) => task.id));
     const dateFormat = new Intl.DateTimeFormat("en-CA", {
@@ -495,6 +500,7 @@ export function DayBoard({
       { date: nextDate, range: tomorrow },
     ].map(({ date: day, range }) => {
       const planned: { task: Task; first: Block; seconds: number }[] = [];
+      const moved: { task: Task; start: number; destination: string }[] = [];
       const completed: Task[] = [];
       for (const task of state.tasks) {
         if (
@@ -504,12 +510,42 @@ export function DayBoard({
         )
           continue;
         const blocks = blocksByTask.get(task.id) ?? [];
-        const within = range
+        const plannedStart = task.planned_start;
+        const dayBlocks = range
           ? blocks.filter(
               (block) =>
                 block.start < range.view_end && block.end > range.view_start,
             )
           : [];
+        // A cross-day move leaves elapsed bookings in the plan. Show one
+        // reference on the source day without booking the time a second time.
+        if (
+          range &&
+          plannedStart !== null &&
+          plannedStart >= range.view_end &&
+          dayBlocks.length &&
+          dayBlocks.every((block) => block.end <= snapshot.now)
+        ) {
+          moved.push({
+            task,
+            start: Math.max(
+              range.view_start,
+              Math.min(...dayBlocks.map((block) => block.start)),
+            ),
+            destination: dateFormat.format(plannedStart),
+          });
+          continue;
+        }
+        const historyEnd =
+          task.status !== "done" &&
+          plannedStart !== null &&
+          blocks.some((block) => block.start >= plannedStart)
+            ? Math.min(plannedStart, snapshot.now)
+            : null;
+        const within =
+          historyEnd === null
+            ? dayBlocks
+            : dayBlocks.filter((block) => block.end > historyEnd);
         const first = within.reduce<Block | undefined>(
           (earlier, block) =>
             !earlier || block.start < earlier.start ? block : earlier,
@@ -541,6 +577,7 @@ export function DayBoard({
           a.first.start - b.first.start ||
           taskOrder(a.task, b.task),
       );
+      moved.sort((a, b) => a.start - b.start);
       const workload = planned
         .filter(({ task }) => task.status !== "done")
         .reduce((sum, { seconds }) => sum + seconds, 0);
@@ -548,6 +585,7 @@ export function DayBoard({
         day,
         range,
         planned,
+        moved,
         completed,
         workload,
       };
@@ -563,13 +601,22 @@ export function DayBoard({
     timezone,
     tomorrow,
   ]);
-  function dropZone(day: string | null, className = "") {
-    const key = day ?? "backlog";
+  const canUnschedule =
+    dragged?.sourceDay && !trackingTask(snapshot, dragged.task);
+  function dropZone(destination: BoardDestination, className = "") {
+    const key = typeof destination === "string" ? destination : destination.day;
     const canDrop =
       dragged &&
-      dragged.scheduled === (day === null) &&
       !busy &&
-      !reviewingDrop;
+      !reviewingDrop &&
+      (typeof destination === "string"
+        ? !trackingTask(snapshot, dragged.task) &&
+          (destination === "later"
+            ? !dragged.task.later
+            : dragged.sourceDay !== null || dragged.task.later)
+        : destination.day >= today &&
+          destination.day !== dragged.sourceDay &&
+          dragged.task.status !== "blocked");
     const accepts = (event: DragEvent<HTMLElement>) =>
       canDrop && event.dataTransfer.types.includes(boardTaskDragType);
     return {
@@ -594,7 +641,7 @@ export function DayBoard({
         setDropTarget(null);
         setDragged(null);
         setReviewingDrop(true);
-        void changeSchedule(dragged.task, day).finally(() =>
+        void moveTask(dragged.task, destination).finally(() =>
           setReviewingDrop(false),
         );
       },
@@ -602,7 +649,7 @@ export function DayBoard({
   }
   return (
     <section className="day-board" aria-label="Tasks by day">
-      {days.map(({ day, range, planned, completed, workload }, i) => {
+      {days.map(({ day, range, planned, moved, completed, workload }, i) => {
         const dayLabel = new Intl.DateTimeFormat("en", {
           weekday: "long",
           timeZone: "UTC",
@@ -631,10 +678,13 @@ export function DayBoard({
             !busy &&
             !reviewingDrop &&
             !state.meta.recovery_required &&
-            !running &&
+            (!running ||
+              (snapshot.active?.activity.category === "focus" &&
+                snapshot.active.interruption_id === null)) &&
             !done &&
             task.settled_at === null &&
-            task.status !== "blocked";
+            (task.status !== "blocked" ||
+              (!first && task.planned_start === null));
           return (
             <div
               key={task.id}
@@ -648,7 +698,7 @@ export function DayBoard({
                   JSON.stringify({ taskId: task.id, blockId: first?.id }),
                 );
                 event.dataTransfer.effectAllowed = "move";
-                setDragged({ task, scheduled: !!first });
+                setDragged({ task, sourceDay: first ? day : null });
               }}
               onDragEnd={() => {
                 setDragged(null);
@@ -718,10 +768,14 @@ export function DayBoard({
           );
         }
         const emptyNext =
-          i === 1 && !!range && !planned.length && !completed.length;
+          i === 1 &&
+          !!range &&
+          !planned.length &&
+          !moved.length &&
+          !completed.length;
         return (
           <section className="board-day" aria-label={title} key={day}>
-            <header {...dropZone(day, "board-day-heading")}>
+            <header {...dropZone({ day }, "board-day-heading")}>
               <div className="board-date-title">
                 {i === 0 ? (
                   <h1>{title}</h1>
@@ -745,7 +799,7 @@ export function DayBoard({
               </div>
               {i === 0 && controls}
             </header>
-            <div {...dropZone(day, "board-bookings")}>
+            <div {...dropZone({ day }, "board-bookings")}>
               <div className={emptyNext ? "empty-next" : "board-panel"}>
                 {emptyNext ? (
                   <>
@@ -759,6 +813,31 @@ export function DayBoard({
                     {planned.map(({ task, first, seconds }) =>
                       row(task, first, seconds),
                     )}
+                    {moved.map(({ task, start, destination }) => {
+                      const label = `Moved to ${sidebarDateLabel(destination, "")}`;
+                      return (
+                        <button
+                          key={task.id}
+                          className="board-task board-moved"
+                          data-task-id={task.id}
+                          data-moved-from={day}
+                          aria-label={`Open ${task.title} details, ${label}`}
+                          onClick={() => select(task)}
+                        >
+                          <span className="board-check" aria-hidden="true" />
+                          <span className="board-task-summary">
+                            <strong>{task.title}</strong>
+                            <small>
+                              <time>{clock(start, timezone)}</time>
+                              <span className="board-move-label">
+                                <Forward size={12} aria-hidden="true" />
+                                <time dateTime={destination}>{label}</time>
+                              </span>
+                            </small>
+                          </span>
+                        </button>
+                      );
+                    })}
                     {completed.map((task) => row(task))}
                   </div>
                 )}
@@ -771,34 +850,60 @@ export function DayBoard({
                 </button>
               </div>
             </div>
-            {i === 0 && (backlog.length > 0 || dragged?.scheduled) && (
-              <section className="board-unscheduled" aria-label="Unscheduled">
-                <div {...dropZone(null)}>
-                  {backlog.length === 0 ? (
-                    <h2 className="board-drop-empty">
-                      Unscheduled
-                      {dragged?.scheduled && <small>Drop to unschedule</small>}
-                    </h2>
+            {i === 0 &&
+              (backlog.length > 0 || later.length > 0 || canUnschedule) && (
+                <section className="board-unscheduled" aria-label="Unscheduled">
+                  <div {...dropZone("backlog")}>
+                    {backlog.length === 0 ? (
+                      <h2 className="board-drop-empty">
+                        Unscheduled
+                        {canUnschedule && <small>Drop to unschedule</small>}
+                      </h2>
+                    ) : (
+                      <SidebarDisclosure
+                        label={`Unscheduled, ${backlog.length} tasks`}
+                        preference="board.unscheduled"
+                        search=""
+                        title={
+                          <>
+                            <span role="heading" aria-level={2}>
+                              Unscheduled
+                            </span>{" "}
+                            <small>{backlog.length}</small>
+                          </>
+                        }
+                      >
+                        <div className="board-task-list">
+                          {backlog.map((task) => row(task))}
+                        </div>
+                      </SidebarDisclosure>
+                    )}
+                  </div>
+                </section>
+              )}
+            {i === 0 && (
+              <section {...dropZone("later", "board-later")} aria-label="Later">
+                <SidebarDisclosure
+                  label={`Later, ${later.length} ${later.length === 1 ? "task" : "tasks"}`}
+                  preference="board.later"
+                  defaultOpen={false}
+                  search=""
+                  title={
+                    <>
+                      Later <small>{later.length}</small>
+                    </>
+                  }
+                >
+                  {later.length ? (
+                    <div className="board-task-list">
+                      {later.map((task) => row(task))}
+                    </div>
                   ) : (
-                    <SidebarDisclosure
-                      label={`Unscheduled, ${backlog.length} tasks`}
-                      preference="board.unscheduled"
-                      search=""
-                      title={
-                        <>
-                          <span role="heading" aria-level={2}>
-                            Unscheduled
-                          </span>{" "}
-                          <small>{backlog.length}</small>
-                        </>
-                      }
-                    >
-                      <div className="board-task-list">
-                        {backlog.map((task) => row(task))}
-                      </div>
-                    </SidebarDisclosure>
+                    <p className="board-drop-empty">
+                      Drag tasks here to set them aside.
+                    </p>
                   )}
-                </div>
+                </SidebarDisclosure>
               </section>
             )}
           </section>

@@ -36,7 +36,7 @@ import type {
   TaskImage,
   Project,
 } from "./contracts";
-import { call, clock, duration, instant, localDate, mutate } from "./api";
+import { call, clock, localDate, mutate, duration } from "./api";
 import { timerDisplay } from "./timer-display";
 import {
   EventForm,
@@ -69,6 +69,7 @@ import type { ZohoSyncError } from "./useZohoPublication";
 import { ZohoTimeReview, ZohoWorkspace } from "./ZohoWorkspace";
 import {
   DayBoard,
+  type BoardDestination,
   PaneDivider,
   Sidebar,
   TaskInspector,
@@ -102,6 +103,7 @@ type Modal =
   | { kind: "break"; preset: string }
   | { kind: "event"; event?: CalendarEvent }
   | { kind: "schedule"; task: Task; date?: string }
+  | { kind: "move-day"; task: Task; sourceDay?: string }
   | { kind: "resume-manually"; task: Task };
 function addDays(date: string, days: number): string {
   const day = new Date(`${date}T12:00:00Z`);
@@ -359,6 +361,7 @@ export default function App() {
       try {
         const reply = await mutate(action, latest, expected, images);
         if (action.kind === "correct_segment") setSelectedSegment(null);
+        if (action.kind === "undo_task_move") setToast("Move undone");
         if (reply.snapshot) {
           const today = localDate(
             reply.snapshot.now,
@@ -533,6 +536,7 @@ export default function App() {
     setTaskMenu({
       taskId,
       source,
+      movedFrom: card.dataset.movedFrom,
       left: point?.left ?? rect.left,
       top: point?.top ?? rect.bottom,
       date: card.closest<HTMLElement>("[data-task-date]")?.dataset.taskDate,
@@ -562,30 +566,22 @@ export default function App() {
   const showInspector =
     inspectorOpen &&
     (workPage || (page === "Activity" && inspectedSegment !== null));
-  async function changeBoardSchedule(task: Task, day: string | null) {
+  const hasSchedule = (task: Task) =>
+    task.planned_start !== null ||
+    state.meta.plan.some(
+      (block) => block.task_id === task.id && block.end > snapshot.now,
+    );
+  async function moveBoardTask(task: Task, destination: BoardDestination) {
     try {
-      let start = null;
-      if (day) {
-        const { output } = await call({
-          kind: "suggest_task_start",
-          date: day,
-          project_id: task.project_id,
+      if (typeof destination === "string" && !hasSchedule(task)) {
+        await act({
+          kind: "set_task_later",
+          task_id: task.id,
+          later: destination === "later",
         });
-        if (!output)
-          throw new Error("No free time within the planning horizon.");
-        start = await instant(output);
+        return;
       }
-      const { preview } = await call({
-        kind: "preview_timeline",
-        edit: { kind: "task_schedule", task_id: task.id, start },
-      });
-      if (!preview) return;
-      const first = preview.task_changes[0]?.planned_start;
-      const bookedDay = first != null ? localDate(first, timezone) : null;
-      propose(
-        preview,
-        bookedDay === date || bookedDay === nextDate ? null : bookedDay,
-      );
+      propose(await previewBoardMove(task, destination));
     } catch (error) {
       notify(
         error instanceof Error
@@ -1098,7 +1094,7 @@ export default function App() {
                   start={start}
                   stop={() => run({ kind: "stop" })}
                   busy={pending > 0 || !!proposal}
-                  changeSchedule={changeBoardSchedule}
+                  moveTask={moveBoardTask}
                 />
                 {showInspector && (
                   <div
@@ -1292,7 +1288,29 @@ export default function App() {
           schedule={() =>
             setModal({ kind: "schedule", task: menuTask, date: taskMenu.date })
           }
+          moveDay={() =>
+            setModal({
+              kind: "move-day",
+              task: menuTask,
+              sourceDay: taskMenu.date,
+            })
+          }
           recordTime={() => setModal({ kind: "manual", task: menuTask })}
+          moveLater={
+            menuTask.status !== "done" &&
+            menuTask.settled_at === null &&
+            (menuTask.status !== "blocked" || !hasSchedule(menuTask)) &&
+            snapshot.active?.activity.task_id !== menuTask.id &&
+            state.projects.some(
+              (p) => p.id === menuTask.project_id && !p.archived,
+            )
+              ? () =>
+                  void moveBoardTask(
+                    menuTask,
+                    menuTask.later ? "backlog" : "later",
+                  )
+              : undefined
+          }
           update={run}
           remove={() => setModal({ kind: "delete-task", task: menuTask })}
           publish={
@@ -1339,6 +1357,23 @@ export default function App() {
           account={zohoAccount}
           close={() => setModal(null)}
           notify={notify}
+        />
+      )}
+      {modal?.kind === "move-day" && (
+        <MoveDayForm
+          task={modal.task}
+          today={localDate(snapshot.now, timezone)}
+          sourceDay={
+            modal.sourceDay ??
+            (modal.task.planned_start === null
+              ? undefined
+              : localDate(modal.task.planned_start, timezone))
+          }
+          close={() => setModal(null)}
+          review={(preview, day) => {
+            setModal(null);
+            propose(preview, day);
+          }}
         />
       )}
       {modal?.kind === "schedule" && (
@@ -1504,8 +1539,18 @@ export default function App() {
                   },
               proposal.version,
             );
-            if (proposalDate) {
-              setDate(proposalDate);
+            const boardStart =
+              proposal.edit?.kind === "task_schedule" && !proposal.edit.exact
+                ? proposal.task_changes[0]?.planned_start
+                : null;
+            const bookedDay =
+              boardStart != null ? localDate(boardStart, timezone) : null;
+            const reveal =
+              bookedDay && bookedDay !== date && bookedDay !== nextDate
+                ? bookedDay
+                : proposalDate;
+            if (reveal) {
+              setDate(reveal);
               setPage("Day plan");
               setView("day");
               setSelectedSegment(null);
@@ -1538,6 +1583,84 @@ export default function App() {
         />
       )}
     </div>
+  );
+}
+
+async function previewBoardMove(task: Task, destination: BoardDestination) {
+  const { preview } = await call({
+    kind: "preview_timeline",
+    edit: {
+      kind: "task_schedule",
+      task_id: task.id,
+      later: destination === "later" ? true : undefined,
+      move_to_day:
+        typeof destination === "string" ? undefined : destination.day,
+      start: null,
+    },
+  });
+  if (!preview) throw new Error("Could not preview the move.");
+  return preview;
+}
+
+function MoveDayForm({
+  task,
+  today,
+  sourceDay,
+  close,
+  review,
+}: {
+  task: Task;
+  today: string;
+  sourceDay?: string;
+  close: () => void;
+  review: (preview: Preview, day: string) => void;
+}) {
+  const firstDay =
+    sourceDay && sourceDay < today ? today : addDays(sourceDay ?? today, 1);
+  const [day, setDay] = useState(firstDay);
+  return (
+    <Dialog title="Move to future day" close={close}>
+      <Form
+        label="Preview move"
+        submit={async () => review(await previewBoardMove(task, { day }), day)}
+      >
+        <h3>{task.title}</h3>
+        <label>
+          Move to
+          <input
+            type="date"
+            min={firstDay}
+            max={addDays(today, 89)}
+            required
+            value={day}
+            onChange={(event) => setDay(event.target.value)}
+          />
+        </label>
+        <div className="actions move-day-shortcuts">
+          {Object.entries({ Today: 0, Tomorrow: 1, "In a week": 7 }).map(
+            ([label, days]) => {
+              const value = addDays(today, days);
+              return (
+                value >= firstDay && (
+                  <button
+                    key={label}
+                    type="button"
+                    className="button small"
+                    aria-pressed={day === value}
+                    onClick={() => setDay(value)}
+                  >
+                    {label}
+                  </button>
+                )
+              );
+            },
+          )}
+        </div>
+        <p className="hint">
+          Remaining work moves to the first available slot.
+        </p>
+      </Form>
+    </Dialog>
   );
 }
 

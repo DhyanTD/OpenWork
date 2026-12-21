@@ -2633,6 +2633,15 @@ kbd {
 .schedule-review > footer {
   margin-top: 16px;
 }
+
+.move-day-shortcuts {
+  margin-top: 8px;
+}
+.move-day-shortcuts button[aria-pressed="true"] {
+  background: var(--accent-bg);
+  border-color: var(--accent);
+  color: var(--accent);
+}
 .zoho-project-fields {
   display: grid;
   gap: 8px;

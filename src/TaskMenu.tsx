@@ -1,10 +1,11 @@
 import { ContextMenu, type ContextMenuAnchor } from "./ContextMenu";
-import { MoreHorizontal } from "lucide-react";
+import { MoreHorizontal, Undo2 } from "lucide-react";
 import type { Action, Task } from "./contracts";
 
 export type TaskMenuAnchor = ContextMenuAnchor & {
   taskId: string;
   date?: string;
+  movedFrom?: string;
 };
 
 export function TaskMenuButton({
@@ -57,6 +58,8 @@ export function TaskMenu({
   dismiss,
   edit,
   schedule,
+  moveDay,
+  moveLater,
   recordTime,
   update,
   remove,
@@ -68,12 +71,15 @@ export function TaskMenu({
   dismiss: () => void;
   edit: () => void;
   schedule: () => void;
+  moveDay: () => void;
+  moveLater?: () => void;
   recordTime: () => void;
   update: (action: Action) => void;
   remove: () => void;
   publish?: () => void;
   logTime?: () => void;
 }) {
+  const { movedFrom } = anchor;
   const change = (
     values: { status?: string; priority?: string },
     reason: string,
@@ -84,6 +90,23 @@ export function TaskMenu({
       label={`Actions for ${task.title}`}
       dismiss={dismiss}
     >
+      {movedFrom && task.status !== "done" && task.status !== "blocked" && (
+        <>
+          <button
+            role="menuitem"
+            onClick={() =>
+              update({
+                kind: "undo_task_move",
+                task_id: task.id,
+                source_day: movedFrom,
+              })
+            }
+          >
+            Undo move <Undo2 size={13} aria-hidden="true" />
+          </button>
+          <div role="separator" />
+        </>
+      )}
       <button role="menuitem" onClick={edit}>
         Edit task…
       </button>
@@ -94,6 +117,18 @@ export function TaskMenu({
       >
         Reschedule…
       </button>
+      {task.status !== "done" &&
+        task.status !== "blocked" &&
+        task.settled_at === null && (
+          <button role="menuitem" onClick={moveDay}>
+            Move to future day…
+          </button>
+        )}
+      {moveLater && (
+        <button role="menuitem" onClick={moveLater}>
+          {task.later ? "Move to Unscheduled" : "Move to Later"}
+        </button>
+      )}
       <button role="menuitem" onClick={recordTime}>
         Log time…
       </button>
