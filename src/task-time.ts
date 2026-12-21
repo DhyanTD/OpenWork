@@ -1,7 +1,31 @@
-import type { Action, Snapshot, Task } from "./contracts";
+import type { Action, Segment, Snapshot, Task } from "./contracts";
 import { duration } from "./api";
 import { timerDisplay } from "./timer-display";
 import { timerLimit } from "./timer-limit";
+
+// A manual replacement can divide a single timer into adjacent pieces.
+// Keep gaps, interruptions and other tasks outside the proposed correction.
+export function taskRecordings(segments: Segment[], taskId: string) {
+  const recordings: { start: number; end: number }[] = [];
+  const closed = segments
+    .filter(
+      (s) =>
+        !s.superseded &&
+        s.end !== null &&
+        s.end > s.start &&
+        s.activity.task_id === taskId &&
+        s.activity.category === "focus" &&
+        s.interruption_id === null &&
+        (s.status === "confirmed" || s.status === "approximate"),
+    )
+    .sort((a, b) => a.start - b.start);
+  for (const segment of closed) {
+    const previous = recordings.at(-1);
+    if (previous && previous.end === segment.start) previous.end = segment.end!;
+    else recordings.push({ start: segment.start, end: segment.end! });
+  }
+  return recordings.reverse();
+}
 
 export function deadlineDuration(seconds: number) {
   const days = Math.floor(seconds / 86400);

@@ -1,13 +1,42 @@
 import { describe, expect, it } from "vitest";
-import type { Snapshot, Task } from "../../src/contracts";
+import type { Segment, Snapshot, Task } from "../../src/contracts";
 import {
   deadlineDuration,
   elapsedTime,
   overdueTasks,
+  taskRecordings,
   taskTime,
 } from "../../src/task-time";
 
 const task = { id: "task", timer_mode: "planned", deadline: 200_000 } as Task;
+it("offers the latest closed task recording first and never trims across a gap or interruption", () => {
+  const part = (start: number, end: number | null) =>
+    ({
+      ...snapshot().active!,
+      start,
+      end,
+      interruption_id: null,
+    }) as Segment;
+  expect(
+    taskRecordings(
+      [
+        part(110, 120),
+        part(0, 50),
+        { ...part(50, 60), interruption_id: "support" },
+        part(60, 80),
+        { ...part(80, 110), superseded: true },
+        part(120, 130),
+        part(130, null),
+      ],
+      task.id,
+    ),
+  ).toEqual([
+    { start: 110, end: 130 },
+    { start: 60, end: 80 },
+    { start: 0, end: 50 },
+  ]);
+});
+
 function snapshot(): Snapshot {
   return {
     now: 101_000,

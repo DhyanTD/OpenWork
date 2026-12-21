@@ -38,6 +38,8 @@ Each task shows **Time spent** in the task list and details. The sidebar shows i
 
 If you forgot to start a timer, select **Log time** in Task details or **Log time…** in the task menu. Confirm when you worked and select **Save time**. The entry appears in Actual and adds to the task's Time spent. If a timer is running, the form suggests an end at or before its start. If the range overlaps a closed recording, select **Replace overlapping recorded time** to assign that portion to this task. Work outside the overlap still counts for the original activity.
 
+If you forgot to pause, open the day you recorded the work. Right-click the task and choose **Log time… → Fix end time**. Select the session, set **Stopped at** and review the time to remove. **Save correction** shortens the recording and updates the task total. The original stays in history. If the timer is still running, pause it first.
+
 Use the task's Start/Stop button to control its timer. Starting again adds a session to the same task total. Interrupting it pauses its clock; **Resume previous** continues in a new session. Breaks, recovery and unreviewed gaps do not count toward task time. Approximate work is labelled within the total. Correcting recorded work updates the total while retaining the earlier record. Moving or resizing a plan does not add work.
 
 On today's Planned cards, select **Pause** to end the live session in Actual. When the timer is free, select **Resume** on any ticket you've worked on or **Start** on a new one. You can return to a paused ticket later, within its existing timer limit. Each switch begins a new session. Paused time stays untracked, and the pause survives reopening the app.

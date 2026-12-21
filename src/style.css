@@ -397,6 +397,20 @@ textarea {
 .view-toggle button.selected {
   background: var(--hover);
 }
+.task-log-mode {
+  border-radius: 8px;
+}
+.task-log-mode button {
+  flex: 1;
+  min-height: 30px;
+  font-size: 12px;
+  border-radius: 6px;
+  color: var(--sub);
+}
+.task-log-mode button[aria-pressed="true"] {
+  background: var(--accent-bg);
+  color: var(--accent-text);
+}
 .workspace-content {
   flex: 1;
   overflow: auto;

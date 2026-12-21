@@ -42,7 +42,8 @@ import type {
   TimerMode,
   ZohoAccount,
 } from "./contracts";
-import { instant, localInput, localDate, duration, call } from "./api";
+import { clock, instant, localInput, localDate, duration, call } from "./api";
+import { taskRecordings } from "./task-time";
 import type { TimeRange } from "./timeline-gestures";
 export type Act = (
   action: Action,
@@ -1227,6 +1228,128 @@ export function ManualForm({
   const [reason, setReason] = useState("");
   const [approx, setApprox] = useState(segment?.status === "approximate");
   const [replace, setReplace] = useState(false);
+  // Keep the ranges and the version being reviewed together even if a timer ticks.
+  const [recordings] = useState(() => {
+    if (!targetTask) return [];
+    const day = localDate(snapshot.view_start, tz);
+    const label = (at: number) =>
+      (localDate(at, tz) === day ? "" : localDate(at, tz) + " ") +
+      clock(at, tz, true);
+    return taskRecordings(snapshot.state.segments, targetTask.id).map(
+      (range) => ({
+        ...range,
+        from: localInput(range.start, tz),
+        to: localInput(range.end, tz),
+        label: label(range.start) + "–" + label(range.end),
+        stop: label(range.end),
+      }),
+    );
+  });
+  type Recording = (typeof recordings)[number];
+  const [correction, setCorrection] = useState<{
+    session: Recording;
+    end: string;
+  } | null>(null);
+  const shorter =
+    completeDateTime(start) && completeDateTime(end) && start < end
+      ? recordings.find((r) => r.from <= start && end < r.to)
+      : undefined;
+  function fixEnd(session: Recording, value = session.to) {
+    setCorrection({ session, end: value });
+  }
+  const taskHeader = targetTask && (
+    <>
+      <p>
+        <strong>{targetTask.title}</strong>
+      </p>
+      {recordings.length > 0 && (
+        <div
+          className="view-toggle task-log-mode"
+          role="group"
+          aria-label="Time entry"
+        >
+          <button
+            type="button"
+            aria-pressed={!correction}
+            onClick={() => setCorrection(null)}
+          >
+            Add time
+          </button>
+          <button
+            type="button"
+            aria-pressed={!!correction}
+            onClick={() => {
+              if (!correction)
+                fixEnd(shorter ?? recordings[0], shorter ? end : undefined);
+            }}
+          >
+            Fix end time
+          </button>
+        </div>
+      )}
+    </>
+  );
+  if (correction && targetTask) {
+    const { session, end: stop } = correction;
+    const review =
+      completeDateTime(stop) && stop > session.from && stop < session.to;
+    return (
+      <Dialog title="Log task time" close={close}>
+        {taskHeader}
+        <Form
+          key="trim"
+          label="Save correction"
+          disabled={!review}
+          submit={async () => {
+            await act(
+              {
+                kind: "trim_task_time",
+                task_id: targetTask.id,
+                start: session.start,
+                recorded_end: session.end,
+                end: await instant(stop),
+              },
+              version.current,
+            );
+            close();
+          }}
+        >
+          <label>
+            Recorded session
+            <select
+              value={session.start}
+              onChange={(event) =>
+                fixEnd(recordings[event.target.selectedIndex])
+              }
+            >
+              {recordings.map((r) => (
+                <option key={r.start} value={r.start}>
+                  {r.label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <DateTimeField
+            title={`Stopped at · ${tz}`}
+            name="End"
+            required
+            value={stop}
+            onChange={(value) => fixEnd(session, value)}
+          />
+          <p className="hint" role="status">
+            {review ? (
+              <>
+                Remove {stop.slice(11)}–{session.stop} from Actual and time
+                spent.
+              </>
+            ) : (
+              "Choose an earlier end within this recording."
+            )}
+          </p>
+        </Form>
+      </Dialog>
+    );
+  }
   return (
     <Dialog
       title={
@@ -1238,12 +1361,24 @@ export function ManualForm({
       }
       close={close}
     >
+      {taskHeader}
       <Form
+        key="record"
         label={
-          targetTask ? "Save time" : segment ? "Save correction" : "Save record"
+          shorter
+            ? "Review end time"
+            : targetTask
+              ? "Save time"
+              : segment
+                ? "Save correction"
+                : "Save record"
         }
         disabled={!completeDateTime(start) || !completeDateTime(end)}
         submit={async () => {
+          if (shorter) {
+            fixEnd(shorter, end);
+            return;
+          }
           const activity: Activity = {
             title: targetTask?.title ?? title,
             category,
@@ -1306,11 +1441,7 @@ export function ManualForm({
             </p>
           </section>
         )}
-        {targetTask ? (
-          <p>
-            <strong>{targetTask.title}</strong>
-          </p>
-        ) : (
+        {!targetTask && (
           <label>
             Activity
             <input
@@ -1365,30 +1496,40 @@ export function ManualForm({
             </label>
           </>
         )}
-        <label className="checkbox">
-          <input
-            type="checkbox"
-            checked={approx}
-            onChange={(e) => setApprox(e.target.checked)}
-          />
-          Times are approximate
-        </label>
-        {!segment && (
-          <label className="checkbox">
-            <input
-              type="checkbox"
-              checked={replace}
-              onChange={(e) => setReplace(e.target.checked)}
-            />
-            {targetTask
-              ? "Replace overlapping recorded time"
-              : "Split and supersede overlapping closed records"}
-          </label>
-        )}
-        {targetTask && replace && (
-          <p className="hint">
-            The overlap moves to this task. The original stays in history.
+        {shorter ? (
+          <p className="hint" role="status">
+            Already recorded through {shorter.stop}. Review the earlier stop at{" "}
+            {end.slice(11)}.
           </p>
+        ) : (
+          <>
+            <label className="checkbox">
+              <input
+                type="checkbox"
+                checked={approx}
+                onChange={(e) => setApprox(e.target.checked)}
+              />
+              Times are approximate
+            </label>
+            {!segment && (
+              <label className="checkbox">
+                <input
+                  type="checkbox"
+                  checked={replace}
+                  onChange={(e) => setReplace(e.target.checked)}
+                />
+                {targetTask
+                  ? "Replace overlapping recorded time"
+                  : "Split and supersede overlapping closed records"}
+              </label>
+            )}
+            {targetTask && replace && (
+              <p className="hint">
+                Only the overlap moves to this task. Time before and after it
+                still counts.
+              </p>
+            )}
+          </>
         )}
         {!targetTask && (
           <p className="hint">

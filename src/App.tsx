@@ -360,7 +360,13 @@ export default function App() {
       setPending((n) => n + 1);
       try {
         const reply = await mutate(action, latest, expected, images);
-        if (action.kind === "correct_segment") setSelectedSegment(null);
+        if (
+          action.kind === "correct_segment" ||
+          action.kind === "trim_task_time"
+        )
+          setSelectedSegment(null);
+        if (action.kind === "trim_task_time")
+          setToast("Recorded time corrected");
         if (action.kind === "undo_task_move") setToast("Move undone");
         if (reply.snapshot) {
           const today = localDate(
