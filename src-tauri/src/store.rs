@@ -10,6 +10,12 @@ use std::{
 pub fn hash(input: &str) -> String {
     format!("{:x}", Sha256::digest(input.as_bytes()))
 }
+fn backup_checksum(path: &Path) -> AppResult<String> {
+    let mut file = std::fs::File::open(path)?;
+    let mut digest = Sha256::new();
+    std::io::copy(&mut file, &mut digest)?;
+    Ok(format!("{:x}", digest.finalize()))
+}
 pub fn private_directory(path: &Path) -> AppResult<()> {
     std::fs::create_dir_all(path)?;
     #[cfg(unix)]
@@ -729,8 +735,7 @@ impl Store {
         private_directory(&dir)?;
         let path = dir.join(format!("open-work-{}-{}.sqlite", now(), id()));
         self.conn.backup(rusqlite::MAIN_DB, &path, None)?;
-        let bytes = std::fs::read(&path)?;
-        let checksum = format!("{:x}", Sha256::digest(&bytes));
+        let checksum = backup_checksum(&path)?;
         std::fs::write(
             path.with_extension("manifest.json"),
             serde_json::to_vec_pretty(
@@ -754,11 +759,8 @@ impl Store {
         let source = Path::new(path);
         let manifest: serde_json::Value =
             serde_json::from_slice(&std::fs::read(source.with_extension("manifest.json"))?)?;
-        let bytes = std::fs::read(source)?;
-        if bytes.len() > 512 * 1024 * 1024
-            || manifest["format"] != 1
-            || manifest["checksum"].as_str()
-                != Some(format!("{:x}", Sha256::digest(&bytes)).as_str())
+        if manifest["format"] != 1
+            || manifest["checksum"].as_str() != Some(backup_checksum(source)?.as_str())
         {
             return Err(AppError::new(
                 "validation",
