@@ -2608,6 +2608,122 @@ kbd {
   margin: 0 0 12px;
 }
 
+.zoho-workspace,
+.zoho-time-review {
+  display: grid;
+  gap: 12px;
+  justify-items: start;
+}
+.zoho-workspace-toolbar,
+.zoho-workspace-filters,
+.zoho-time-history-row {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 8px;
+}
+.zoho-workspace-toolbar,
+.zoho-time-history-row {
+  justify-content: space-between;
+}
+.zoho-workspace-filters {
+  flex-wrap: wrap;
+}
+.zoho-workspace-filters input {
+  flex: 1 1 180px;
+  min-width: 0;
+}
+.zoho-workspace-results {
+  width: 100%;
+  max-height: min(52vh, 480px);
+  overflow: auto;
+  border-block: 1px solid var(--line);
+}
+.zoho-workspace-results table {
+  width: 100%;
+  min-width: 385px;
+  table-layout: fixed;
+  text-align: left;
+  border-spacing: 0;
+}
+.zoho-workspace-results th,
+.zoho-workspace-results td {
+  padding: 8px;
+  border-bottom: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.zoho-workspace-results thead th {
+  position: sticky;
+  top: 0;
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+}
+.zoho-workspace-results th:nth-child(2) {
+  width: 27%;
+}
+.zoho-workspace-results th:nth-child(3) {
+  width: 132px;
+}
+.zoho-workspace-results small {
+  display: block;
+  color: var(--muted);
+  font-weight: 400;
+}
+.zoho-workspace-results select {
+  width: 100%;
+}
+.zoho-workspace-row-action {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.zoho-time-review h3,
+.zoho-time-review h4,
+.zoho-time-review p {
+  margin: 0;
+}
+.zoho-time-review > label,
+.zoho-time-review > .zoho-project-fields,
+.zoho-time-review form,
+.zoho-time-history {
+  width: 100%;
+}
+.zoho-time-history {
+  display: grid;
+  gap: 4px;
+}
+.zoho-time-history-row {
+  border-bottom: 1px solid var(--line);
+  padding-block: 6px;
+}
+
+.zoho-time-history-row small {
+  display: block;
+  color: var(--muted);
+}
+
+.zoho-sync-count {
+  margin-inline-start: 4px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.zoho-sync-actions {
+  display: grid;
+  justify-items: start;
+  gap: 5px;
+}
+.zoho-sync-review {
+  width: 100%;
+}
+.zoho-workspace-results .zoho-diff th:nth-child(2),
+.zoho-workspace-results .zoho-diff th:nth-child(3) {
+  width: 42%;
+}
+.zoho-diff td {
+  white-space: pre-wrap;
+}
+
 .task-description-editor {
   display: grid;
   gap: 7px;
