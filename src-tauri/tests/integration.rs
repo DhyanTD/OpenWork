@@ -122,3 +122,86 @@ fn linked_task_creation_is_atomic_and_keeps_remote_metadata_separate() {
     assert_eq!(task.estimate_seconds, 1800);
     assert!(task.deadline.is_none() && store.state.segments.is_empty());
 }
+
+#[test]
+fn retires_legacy_connector_without_losing_receipts_or_local_links() {
+    let (_root, mut store, connection) = setup();
+    execute(
+        &mut store,
+        Action::CreateProject {
+            name: "Old local project".into(),
+            color: "#123456".into(),
+        },
+    );
+    let project_id = store.state.projects[0].id.clone();
+    let link = ExternalTask {
+        connection_id: connection.clone(),
+        task_id: "31".into(),
+        key: None,
+        due_date: None,
+        status: None,
+        fetched_at: now(),
+        published: None,
+        zoho_synced: None,
+    };
+    execute(
+        &mut store,
+        Action::ImportTask {
+            project_id,
+            title: "Existing linked task".into(),
+            estimate_seconds: 600,
+            external: link.clone(),
+        },
+    );
+    prepare(&mut store, &connection);
+    let previous = store.state.clone();
+    store.state.allocations[0].state = "submitted".into();
+    store.state.allocations[0].zoho_id = Some("32913500000000000331".into());
+    store.persist(&previous, None).unwrap();
+    let original_allocation = store.state.allocations[0].clone();
+
+    let legacy = serde_json::json!({
+        "id": connection, "portal": "7", "project": "9", "account": "Previous account",
+        "retired": false, "executable": "/obsolete/ozt", "broker": "https://example.test",
+        "local_session": "old session"
+    });
+    store
+        .conn
+        .execute(
+            "UPDATE entities SET data=?1 WHERE id=?2",
+            (legacy.to_string(), &connection),
+        )
+        .unwrap();
+    store
+        .conn
+        .execute("DELETE FROM schema_versions WHERE version>=12", [])
+        .unwrap();
+    let directory = store.directory.clone();
+    drop(store);
+
+    let mut upgraded = Store::open(&directory).unwrap();
+    assert!(upgraded.state.connections[0].retired);
+    assert_eq!(upgraded.state.tasks[0].external.as_ref(), Some(&link));
+    assert_eq!(upgraded.state.allocations[0], original_allocation);
+    let raw: String = upgraded
+        .conn
+        .query_row(
+            "SELECT data FROM entities WHERE id=?1",
+            [&connection],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert!(
+        !raw.contains("executable") && !raw.contains("broker") && !raw.contains("local_session")
+    );
+    let reply = upgraded.handle(Request::Integration {
+        connection_id: connection,
+        operation: "tasks".into(),
+        allocation_ids: vec![],
+    });
+    assert_eq!(reply.error.unwrap().code, "integration_unavailable");
+    assert!(std::fs::read_dir(directory.join("backups"))
+        .unwrap()
+        .flatten()
+        .any(|entry| entry.path().extension().is_some_and(|ext| ext == "sqlite")));
+}
