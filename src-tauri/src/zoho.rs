@@ -797,6 +797,278 @@ fn receipt(body: &Value) -> Option<String> {
         .or_else(|| value_id(&body["timelogs"]["tasklogs"][0]["id"]))
         .or_else(|| value_id(&body["timelogs"]["generallogs"][0]["id"]))
 }
+
+fn session<A: Access>(access: &mut A) -> AppResult<(Arc<Mutex<Session>>, PathBuf)> {
+    access.access(|store| Ok((store.zoho.clone(), store.directory.clone())))
+}
+
+pub(crate) fn dispatch<A: Access>(access: &mut A, command: ZohoCommand) -> AppResult<Reply> {
+    let (session, directory) = session(access)?;
+    let mut service = session
+        .lock()
+        .map_err(|_| err("integration", "Zoho is unavailable."))?;
+    let mut reply = Reply::default();
+    match command {
+        ZohoCommand::Begin { broker, remember } => {
+            reply.zoho_login = Some(service.begin(&directory, &broker, remember)?);
+        }
+        ZohoCommand::Poll { id } => return service.poll(&id),
+        ZohoCommand::OpenVerification { id } => {
+            let login = service
+                .pending
+                .as_ref()
+                .map(|p| &p.login)
+                .filter(|login| login.id == id && login.expires_at > now())
+                .ok_or_else(|| err("auth_required", "Start a new Zoho sign-in."))?;
+            open_verification(&login.url)?;
+        }
+        ZohoCommand::Cancel { id } => {
+            if service.pending.as_ref().is_some_and(|p| p.login.id == id) {
+                service.pending = None;
+            }
+        }
+        ZohoCommand::Disconnect => service.disconnect(&directory)?,
+        command => {
+            service.load(&directory)?;
+            match command {
+                ZohoCommand::Account => {
+                    reply.zoho_account = service.credentials.as_ref().map(|c| c.account.clone())
+                }
+                ZohoCommand::Portals => reply.zoho_choices = Some(service.portals()?),
+                ZohoCommand::Projects { portal } => {
+                    reply.zoho_choices = Some(service.projects(&portal)?)
+                }
+                ZohoCommand::SelectProject { portal, project } => {
+                    reply.zoho_project =
+                        Some(select_project(access, &mut service, portal, project)?);
+                }
+                ZohoCommand::TaskLists {
+                    connection_id,
+                    include_closed,
+                } => {
+                    let connection = access.access(|store| {
+                        integration::active_connection(&store.state, &connection_id)
+                    })?;
+                    service.verify_connection(&connection)?;
+                    reply.zoho_choices =
+                        Some(service.task_lists(&connection, include_closed.unwrap_or(false))?);
+                }
+                ZohoCommand::TaskStatuses { connection_id } => {
+                    let connection = access.access(|store| {
+                        integration::active_connection(&store.state, &connection_id)
+                    })?;
+                    service.verify_connection(&connection)?;
+                    let rows = service.pages(
+                        &format!(
+                            "/api/v3/portal/{}/settings/global-statuses?module=tasks",
+                            connection.portal
+                        ),
+                        "statuses",
+                    )?;
+                    reply.zoho_choices = Some(names(&rows, &["name"])?);
+                }
+                ZohoCommand::SetTaskStatus {
+                    connection_id,
+                    task_id,
+                    status_id,
+                } => {
+                    let connection = access.access(|store| {
+                        integration::active_connection(&store.state, &connection_id)
+                    })?;
+                    service.verify_connection(&connection)?;
+                    reply.zoho_tasks = Some(set_task_status(
+                        access,
+                        &mut service,
+                        &connection,
+                        &task_id,
+                        &status_id,
+                    )?);
+                }
+                ZohoCommand::TaskTimeSummary => {
+                    let account = service.account()?;
+                    reply.zoho_time_summary = Some(access.access(|store| {
+                        integration::task_time_summary(&store.state, &account.id, now())
+                    })?);
+                }
+                ZohoCommand::TaskChanges { task_id } => {
+                    let (task, connection, target) = linked_task(access, &task_id)?;
+                    service.verify_connection(&connection)?;
+                    let path = format!("{}/tasks/{target}", task_path(&connection)?);
+                    let remote = read_task(&mut service, &connection, &path, &target)?;
+                    reply.zoho_task_changes = Some(task_changes(&task, &remote));
+                }
+                ZohoCommand::UpdateTaskDetails {
+                    task_id,
+                    version,
+                    changes,
+                } => {
+                    update_task_details(access, &mut service, &task_id, version, &changes)?;
+                }
+                ZohoCommand::TaskTime { task_id } => {
+                    service.account()?;
+                    reply.zoho_time = Some(access.access(|store| {
+                        time_task(&store.state, &task_id)?;
+                        integration::task_time_days(&store.state, &task_id, now())
+                    })?);
+                }
+                ZohoCommand::UploadTaskTime {
+                    task_id,
+                    date,
+                    segment_ids,
+                    minutes,
+                    billing,
+                    general,
+                } => {
+                    let (connection, target) = access.access(|store| {
+                        time_destination(&store.state, &task_id, general.as_ref())
+                    })?;
+                    service.verify_connection(&connection)?;
+                    let path = task_path(&connection)?;
+                    let allocation_id =
+                        integration::update(access, "Reviewed task time for Zoho", |state| {
+                            if time_destination(state, &task_id, general.as_ref())?
+                                != (connection.clone(), target.clone())
+                            {
+                                return Err(err(
+                                    "conflict",
+                                    "The Zoho destination changed. Review it again.",
+                                ));
+                            }
+                            let at = now();
+                            if segment_ids.iter().any(|id| {
+                                !state.segments.iter().any(|s| {
+                                    s.id == *id
+                                        && s.activity.task_id.as_deref() == Some(task_id.as_str())
+                                        && integration::closed_task_record(s, at)
+                                })
+                            }) {
+                                return Err(err(
+                                    "validation",
+                                    "Choose confirmed recordings for this task.",
+                                ));
+                            }
+                            prepare_allocation(
+                                state,
+                                ExportDraft {
+                                    source_task_id: Some(task_id),
+                                    connection_id: connection.id.clone(),
+                                    segment_ids,
+                                    target,
+                                    general: general.is_some(),
+                                    date,
+                                    billing,
+                                    notes: String::new(),
+                                },
+                                Some(minutes),
+                            )
+                        })?;
+                    integration::submit_reviewed(
+                        access,
+                        &connection,
+                        &[allocation_id],
+                        |allocation| service.submit(&connection, &path, allocation),
+                    )?;
+                }
+                ZohoCommand::PublishTask {
+                    task_id,
+                    version,
+                    connection_id,
+                    tasklist,
+                } => {
+                    publish_task(
+                        access,
+                        &mut service,
+                        &task_id,
+                        version,
+                        &connection_id,
+                        tasklist,
+                    )?;
+                }
+                ZohoCommand::ReviewTaskPublication { task_id, remote_id } => {
+                    review_publication(access, &mut service, &task_id, remote_id.as_deref())?;
+                }
+                _ => unreachable!(),
+            }
+        }
+    }
+    Ok(reply)
+}
+
+#[cfg(feature = "desktop")]
+fn open_verification(url: &str) -> AppResult<()> {
+    tauri_plugin_opener::open_url(url, None::<&str>)
+        .map_err(|_| err("integration", "Could not open Zoho sign-in in the browser."))
+}
+
+#[cfg(not(feature = "desktop"))]
+fn open_verification(_: &str) -> AppResult<()> {
+    Err(err(
+        "integration",
+        "Open the Zoho sign-in link in your browser.",
+    ))
+}
+
+fn select_project<A: Access>(
+    access: &mut A,
+    service: &mut Session,
+    portal: String,
+    project: String,
+) -> AppResult<Connection> {
+    let account = service.account()?.clone();
+    let name = service
+        .projects(&portal)?
+        .into_iter()
+        .find(|entry| entry.id == project)
+        .ok_or_else(|| {
+            err(
+                "validation",
+                "Zoho did not list that project for this account.",
+            )
+        })?
+        .name;
+    let existing = access.access(|store| {
+        Ok(store
+            .state
+            .connections
+            .iter()
+            .find(|c| {
+                c.portal == portal
+                    && c.project == project
+                    && c.direct_zoho
+                        .as_ref()
+                        .is_some_and(|direct| direct.account_id == account.id)
+            })
+            .cloned())
+    })?;
+    if let Some(existing) = existing.as_ref().filter(|c| {
+        !c.retired
+            && c.direct_zoho
+                .as_ref()
+                .is_some_and(|d| d.project_name == name)
+    }) {
+        return Ok(existing.clone());
+    }
+    let connection = Connection {
+        id: existing.as_ref().map_or_else(id, |c| c.id.clone()),
+        portal,
+        project,
+        account: account.name,
+        direct_zoho: Some(DirectZoho {
+            account_id: account.id,
+            project_name: name,
+        }),
+        retired: false,
+    };
+    integration::update(access, "Selected a direct Zoho project", |state| {
+        if let Some(existing) = state.connections.iter_mut().find(|c| c.id == connection.id) {
+            *existing = connection.clone();
+        } else {
+            state.connections.push(connection.clone());
+        }
+        Ok(connection)
+    })
+}
+
 fn publish_task<A: Access>(
     access: &mut A,
     service: &mut Session,
@@ -1274,4 +1546,107 @@ fn set_task_status<A: Access>(
         })?;
     }
     Ok(tasks)
+}
+
+pub(crate) fn operate<A: Access>(
+    access: &mut A,
+    connection: &Connection,
+    operation: &str,
+    ids: &[String],
+) -> AppResult<Reply> {
+    let (session, directory) = session(access)?;
+    let mut service = session
+        .lock()
+        .map_err(|_| err("integration", "Zoho is unavailable."))?;
+    service.load(&directory)?;
+    service.verify_connection(connection)?;
+    let mut reply = Reply::default();
+    match operation {
+        "tasks" => reply.zoho_tasks = Some(service.tasks(connection)?),
+        "status" => {
+            service.projects(&connection.portal)?;
+            reply.output = Some("Connected to Zoho Projects".into())
+        }
+        "sync" => {
+            let path = task_path(connection)?;
+            integration::submit_reviewed(access, connection, ids, |allocation| {
+                service.submit(connection, &path, allocation)
+            })?;
+            reply.output = Some("Reviewed time submitted to Zoho".into());
+        }
+        _ => return Err(err("validation", "Unsupported Zoho operation.")),
+    }
+    Ok(reply)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn broker_and_zoho_origins_are_checked_separately() {
+        assert!(broker_origin("http://127.0.0.1:8787").is_ok());
+        assert!(broker_origin("https://broker.example.test").is_ok());
+        for invalid in [
+            "http://localhost:8787",
+            "http://192.168.0.1:8787",
+            "https://user@broker.example.test",
+            "https://broker.example.test/auth",
+            "https://broker.example.test/?auth=secret",
+        ] {
+            assert!(broker_origin(invalid).is_err());
+        }
+        assert!(zoho_origin("https://projectsapi.zoho.in", "projectsapi").is_ok());
+        assert!(zoho_origin("https://projectsapi.zoho.in.example.test", "projectsapi").is_err());
+        assert!(verification_url("https://accounts.zoho.in/device").is_ok());
+        assert!(verification_url("https://accounts.zoho.in@other.example/device").is_err());
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn opens_dedicated_wallet_only_when_no_default_exists_and_keeps_existing_entries() {
+        let mock = || {
+            keyring::Entry::new_with_credential(Box::new(keyring::mock::MockCredential::default()))
+        };
+        let unavailable = || {
+            let entry = mock();
+            entry
+                .get_credential()
+                .downcast_ref::<keyring::mock::MockCredential>()
+                .unwrap()
+                .set_error(keyring::Error::NoStorageAccess(Box::new(
+                    std::io::Error::other("unavailable"),
+                )));
+            entry
+        };
+        let dedicated = mock();
+        let dedicated_backend = dedicated.get_credential() as *const _;
+        let (selected, value) = linux_vault(unavailable(), dedicated, || true).unwrap();
+        assert!(value.is_none());
+        assert!(std::ptr::eq(selected.get_credential(), dedicated_backend));
+        selected
+            .set_password("fixture dedicated credential")
+            .unwrap();
+        let (selected, value) = linux_vault(mock(), selected, || false).unwrap();
+        assert_eq!(value.as_deref(), Some("fixture dedicated credential"));
+        assert!(std::ptr::eq(selected.get_credential(), dedicated_backend));
+        let default = mock();
+        default.set_password("fixture default credential").unwrap();
+        assert_eq!(
+            linux_vault(default, mock(), || true).unwrap().1.as_deref(),
+            Some("fixture default credential")
+        );
+        assert!(linux_vault(unavailable(), mock(), || false).is_err());
+    }
+
+    #[test]
+    fn only_a_real_zoho_receipt_can_confirm_time() {
+        let id = "32913500000000000318";
+        assert_eq!(
+            receipt(&json!({"time_logs":[{"log_details":[{"id":id}]}]})).as_deref(),
+            Some(id)
+        );
+        assert!(receipt(&json!({"ok": true})).is_none());
+        assert!(receipt(&json!({"id":id,"error":{"message":"bad"}})).is_none());
+    }
 }
