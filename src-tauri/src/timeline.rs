@@ -60,6 +60,132 @@ pub fn snapshot(state: &Workspace, task_ids: &[String]) -> TimelineSnapshot {
     }
 }
 
+/// Restore just the selected task's booking. Other task edits and timer
+/// activity may have advanced the workspace version since the move.
+pub(crate) fn undo_task_move(
+    state: &mut Workspace,
+    task_id: &str,
+    source_day: &str,
+    at: i64,
+) -> AppResult<()> {
+    let stale = || {
+        AppError::new(
+            "stale_version",
+            "This booking has changed. Use Reschedule to choose a new time.",
+        )
+    };
+    let (from, to) = planner::day_bounds(source_day, &state.meta.calendar)?;
+    let task = state
+        .tasks
+        .iter()
+        .find(|t| t.id == task_id && t.plannable() && projects::available(state, &t.project_id))
+        .ok_or_else(stale)?;
+    if actions::active(state).is_some_and(|s| s.activity.task_id.as_deref() == Some(task_id)) {
+        return Err(AppError::new(
+            "validation",
+            "Pause this task before undoing its move.",
+        ));
+    }
+    let start = task.planned_start.filter(|s| *s >= to).ok_or_else(stale)?;
+    let current: Vec<_> = state
+        .meta
+        .plan
+        .iter()
+        .filter(|b| b.task_id == task_id)
+        .collect();
+    let source = current
+        .iter()
+        .find(|b| b.start < to && b.end > from && b.end <= at)
+        .ok_or_else(stale)?;
+    let destination = current
+        .iter()
+        .find(|b| b.start == start)
+        .ok_or_else(stale)?;
+
+    // A reviewed move gives the destination a new reservation ID. Find the
+    // revision that introduced it, then compare the full task reservation set.
+    let revision = state
+        .audit
+        .iter()
+        .rev()
+        .find(|entry| {
+            entry.kind == "apply_timeline"
+                && entry.after.contains(&destination.id)
+                && !entry.before.contains(&destination.id)
+        })
+        .ok_or_else(stale)?;
+    let before: TimelineSnapshot = serde_json::from_str(&revision.before)?;
+    let after: TimelineSnapshot = serde_json::from_str(&revision.after)?;
+    let previous = before
+        .tasks
+        .iter()
+        .find(|t| t.id == task_id)
+        .ok_or_else(stale)?;
+    let moved = after
+        .tasks
+        .iter()
+        .find(|t| t.id == task_id)
+        .ok_or_else(stale)?;
+    let original: Vec<_> = before
+        .plan
+        .into_iter()
+        .filter(|b| b.task_id == task_id)
+        .collect();
+    if moved.planned_start != Some(start)
+        || !previous.planned_start.is_some_and(|old| old < start)
+        || !original.iter().any(|b| b.id == source.id)
+        || !after
+            .plan
+            .iter()
+            .filter(|b| b.task_id == task_id)
+            .eq(current)
+    {
+        return Err(stale());
+    }
+
+    // Never displace newer work to make room for a restored block.
+    for block in &original {
+        if state.meta.plan.contains(block) {
+            continue;
+        }
+        let overlaps = |s, e| s < block.end && e > block.start;
+        if state
+            .meta
+            .plan
+            .iter()
+            .any(|b| b.task_id != task_id && overlaps(b.start, b.end))
+            || state
+                .breaks
+                .iter()
+                .any(|b| !b.archived && overlaps(b.start, b.end))
+            || state
+                .events
+                .iter()
+                .any(|e| !e.archived && overlaps(e.start, e.end))
+        {
+            return Err(AppError::new(
+                "schedule_conflict",
+                "The original slot is occupied. Use Reschedule to pick another time.",
+            ));
+        }
+    }
+
+    let task = state.tasks.iter_mut().find(|t| t.id == task_id).unwrap();
+    task.planned_start = previous.planned_start;
+    if task.deadline == moved.deadline && task.warn_if_overdue == moved.warn_if_overdue {
+        task.deadline = previous.deadline;
+        task.warn_if_overdue = previous.warn_if_overdue;
+    }
+    task.auto_start_at = previous.auto_start_at.filter(|start| {
+        *start > at && task.auto_start && !state.meta.paused_task_ids.contains(&task.id)
+    });
+    task.version += 1;
+    state.meta.plan.retain(|b| b.task_id != task_id);
+    state.meta.plan.extend(original);
+    state.meta.plan.sort_by_key(|b| b.start);
+    Ok(())
+}
+
 fn reflow(
     state: &Workspace,
     at: i64,

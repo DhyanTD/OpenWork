@@ -252,6 +252,103 @@ fn paused_yesterday_moves_only_unworked_effort_to_the_next_free_slot() {
     assert_eq!(store.state.segments, before.segments);
 }
 
+fn undo_move(task: &Task) -> Action {
+    Action::UndoTaskMove {
+        task_id: task.id.clone(),
+        source_day: "2026-11-16".into(),
+    }
+}
+
+#[test]
+fn undo_one_move_preserves_newer_task_edits_other_bookings_and_timer_after_reload() {
+    let (dir, mut store) = setup();
+    let task = create(&mut store, Some(at(10, 0)));
+    let other = create(&mut store, Some(at(11, 0)));
+    let original = store.state.meta.plan[0].clone();
+    apply(&mut store, start(&task), at(10, 0));
+    let move_task =
+        timeline::preview(&store.state, at(10, 5), &move_day(&task, "2026-11-17")).unwrap();
+    apply(&mut store, confirm_move(move_task), at(10, 6));
+    let move_other =
+        timeline::preview(&store.state, at(10, 7), &move_day(&other, "2026-11-17")).unwrap();
+    apply(&mut store, confirm_move(move_other), at(10, 8));
+    apply(
+        &mut store,
+        Action::UpdateTask {
+            id: task.id.clone(),
+            status: None,
+            priority: Some("high".into()),
+            deleted: None,
+            reason: "New priority".into(),
+        },
+        at(10, 9),
+    );
+    drop(store);
+    let mut store = Store::open(dir.path()).unwrap();
+    apply(&mut store, start(&other), at(10, 10));
+    let before = store.state.clone();
+    apply(&mut store, undo_move(&task), at(10, 11));
+    assert_eq!(store.state.segments, before.segments);
+    assert_eq!(
+        store.state.meta.paused_task_ids,
+        before.meta.paused_task_ids
+    );
+    assert_eq!(store.state.tasks[0].planned_start, task.planned_start);
+    assert_eq!(store.state.tasks[0].priority, "high");
+    assert_eq!(store.state.tasks[0].auto_start_at, None);
+    assert_eq!(store.state.tasks[1], before.tasks[1]);
+    assert_eq!(
+        store.state.meta.plan,
+        vec![original, before.meta.plan.last().unwrap().clone()]
+    );
+    assert_eq!(store.state.audit.last().unwrap().kind, "undo_task_move");
+    let restored = store.state.clone();
+    assert!(store
+        .execute_at(&id(), restored.meta.version, undo_move(&task), at(10, 12))
+        .is_err());
+    assert_eq!(store.state, restored);
+}
+
+#[test]
+fn undo_move_refuses_an_occupied_original_slot_without_displacing_work() {
+    let (_dir, mut store) = setup();
+    let task = create(&mut store, Some(at(10, 0)));
+    let moved = timeline::preview(&store.state, at(10, 5), &move_day(&task, "2026-11-17")).unwrap();
+    apply(&mut store, confirm_move(moved), at(10, 6));
+    create(&mut store, Some(at(10, 15)));
+    let before = store.state.clone();
+    let error = store
+        .execute_at(&id(), before.meta.version, undo_move(&task), at(10, 10))
+        .unwrap_err();
+    assert_eq!(error.code, "schedule_conflict");
+    assert_eq!(store.state, before);
+}
+
+#[test]
+fn live_move_pauses_at_confirmation_and_undo_never_rewrites_actuals() {
+    let (_dir, mut store) = setup();
+    let task = create(&mut store, Some(at(10, 0)));
+    apply(&mut store, start(&task), at(10, 0));
+    let before = store.state.clone();
+    let preview =
+        timeline::preview(&store.state, at(10, 10), &move_day(&task, "2026-11-17")).unwrap();
+    assert_eq!(store.state, before);
+    let later = at(9, 0) + 86_400_000;
+    assert_eq!(preview.blocks.last().unwrap().end, later + 20 * 60_000);
+    let confirmed = at(10, 12) + 1500;
+    apply(&mut store, confirm_move(preview), confirmed);
+    assert!(actions::active(&store.state).is_none());
+    assert_eq!(store.state.meta.paused_task_ids, vec![task.id.clone()]);
+    assert_eq!(store.state.segments[0].end, Some(confirmed));
+    assert_eq!(store.state.meta.plan[0].end, confirmed);
+    assert_eq!(store.state.meta.plan[1].end, later + 18 * 60_000 - 1500);
+    let audit_id = store.state.audit.last().unwrap().id.clone();
+    apply(&mut store, Action::UndoPlan { audit_id }, at(10, 13));
+    assert_eq!(store.state.meta.plan, before.meta.plan);
+    assert_eq!(store.state.segments[0].end, Some(confirmed));
+    assert!(store.state.meta.paused_task_ids.contains(&task.id));
+}
+
 #[test]
 fn moving_reuses_own_split_slots_but_respects_pins_and_another_timer() {
     let (_dir, mut store) = setup();

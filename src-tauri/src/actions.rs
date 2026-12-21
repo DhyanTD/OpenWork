@@ -500,13 +500,14 @@ fn extend_deadlines(
 pub fn apply(state: &mut Workspace, action: Action, at: i64) -> AppResult<Option<Preview>> {
     let (kind, reason) = label(&action);
     let changed_tasks: Vec<String> = match &action {
+        Action::UndoTaskMove { task_id, .. } => vec![task_id.clone()],
         Action::ApplyPlan { .. } | Action::ApplyTimeline { .. } => {
             state.tasks.iter().map(|t| t.id.clone()).collect()
         }
         _ => vec![],
     };
     let before = match &action {
-        Action::ApplyPlan { .. } | Action::ApplyTimeline { .. } => {
+        Action::ApplyPlan { .. } | Action::ApplyTimeline { .. } | Action::UndoTaskMove { .. } => {
             serde_json::to_string(&timeline::snapshot(state, &changed_tasks))?
         }
         Action::SaveCalendar { .. } => serde_json::to_string(&state.meta.calendar)?,
@@ -1439,6 +1440,12 @@ pub fn apply(state: &mut Workspace, action: Action, at: i64) -> AppResult<Option
                 crate::projects::remember_baseline(state);
             }
         }
+        Action::UndoTaskMove {
+            task_id,
+            source_day,
+        } => {
+            timeline::undo_task_move(state, &task_id, &source_day, at)?;
+        }
         Action::UndoPlan { audit_id } => {
             let old = state
                 .audit
@@ -1580,7 +1587,7 @@ pub fn apply(state: &mut Workspace, action: Action, at: i64) -> AppResult<Option
             "save_calendar" => serde_json::to_string(&state.meta.calendar)?,
             "save_project" => serde_json::to_string(&serde_json::json!({"projects": state.projects, "plan": state.meta.plan, "tasks": state.tasks}))?,
             "save_event" => serde_json::to_string(&state.events)?,
-            "apply_plan" | "apply_timeline" => {
+            "apply_plan" | "apply_timeline" | "undo_task_move" => {
                 serde_json::to_string(&timeline::snapshot(state, &changed_tasks))?
             }
             "undo_plan" | "demo" => serde_json::to_string(&state.meta.plan)?,

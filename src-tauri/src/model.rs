@@ -798,6 +798,10 @@ pub enum Action {
     UndoPlan {
         audit_id: String,
     },
+    UndoTaskMove {
+        task_id: String,
+        source_day: String,
+    },
     SaveReport {
         report: Report,
     },
