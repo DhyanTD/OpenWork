@@ -48,6 +48,7 @@ fn create(store: &mut Store, start: Option<i64>) -> Task {
             title: format!("Work {}", store.state.tasks.len()),
             estimate_seconds: 1800,
             deadline: Some(at(17, 0)),
+            warn_if_overdue: None,
             priority: "normal".into(),
             timer_mode: None,
             planned_start: start,
@@ -76,6 +77,37 @@ fn start(task: &Task) -> Action {
             manual_stop: None,
         },
     }
+}
+
+#[test]
+fn existing_due_times_survive_upgrade_without_assuming_a_deadline_warning() {
+    let (dir, mut store) = setup();
+    let task = create(&mut store, Some(at(12, 0)));
+    let plan = store.state.meta.plan.clone();
+    store
+        .conn
+        .execute_batch(
+            "DELETE FROM schema_versions WHERE version=15;
+         UPDATE entities SET data=json_remove(data, '$.warn_if_overdue') WHERE kind='task';",
+        )
+        .unwrap();
+    drop(store);
+    let store = Store::open(dir.path()).unwrap();
+    let version = |db: &rusqlite::Connection| {
+        db.query_row("SELECT max(version) FROM schema_versions", [], |row| {
+            row.get::<_, i64>(0)
+        })
+        .unwrap()
+    };
+    assert_eq!(version(&store.conn), 15);
+    assert!(std::fs::read_dir(dir.path().join("backups"))
+        .unwrap()
+        .flatten()
+        .filter(|entry| entry.path().extension().is_some_and(|ext| ext == "sqlite"))
+        .any(|entry| version(&rusqlite::Connection::open(entry.path()).unwrap()) == 14));
+    assert_eq!(store.state.tasks[0], task);
+    assert!(!store.state.tasks[0].warn_if_overdue);
+    assert_eq!(store.state.meta.plan, plan);
 }
 
 #[test]

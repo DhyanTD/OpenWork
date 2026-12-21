@@ -185,6 +185,7 @@ fn start_suggestion_skips_the_live_cutoff_and_chained_bookings() {
                 title: "Running".into(),
                 estimate_seconds: 7200,
                 deadline: Some(instant("2026-11-16T10:00")),
+                warn_if_overdue: None,
                 priority: "normal".into(),
                 timer_mode: Some(TimerMode::Deadline),
                 planned_start: None,

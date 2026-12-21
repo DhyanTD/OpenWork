@@ -28,6 +28,7 @@ fn setup() -> (tempfile::TempDir, Store, Activity) {
             title: "Measured task".into(),
             estimate_seconds: 3600,
             deadline: None,
+            warn_if_overdue: None,
             priority: "normal".into(),
             timer_mode: Some(TimerMode::Manual),
             auto_start: Some(false),

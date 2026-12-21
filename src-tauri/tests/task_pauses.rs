@@ -47,6 +47,7 @@ fn setup() -> (tempfile::TempDir, Store, Task) {
             title: "Review project".into(),
             estimate_seconds: 3600,
             deadline: Some(at(55)),
+            warn_if_overdue: None,
             priority: "normal".into(),
             timer_mode: Some(TimerMode::Deadline),
             planned_start: Some(at(0)),

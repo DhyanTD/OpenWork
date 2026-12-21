@@ -102,6 +102,7 @@ fn linked_task_creation_is_atomic_and_keeps_remote_metadata_separate() {
         project_id: store.state.projects[0].id.clone(),
         estimate_seconds: 1800,
         deadline: None,
+        warn_if_overdue: None,
         priority: "normal".into(),
         timer_mode: Some(TimerMode::Manual),
         planned_start: None,

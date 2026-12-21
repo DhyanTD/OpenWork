@@ -466,6 +466,7 @@ fn extend_deadlines(
             .find(|t| &t.id == task_id)
             .ok_or_else(|| AppError::new("validation", "Task no longer exists"))?;
         task.deadline = Some(option.after);
+        task.warn_if_overdue = true;
         task.version += 1;
     }
     Ok(())
@@ -553,6 +554,7 @@ pub fn apply(state: &mut Workspace, action: Action, at: i64) -> AppResult<Option
                 high_seconds: None,
                 original_deadline: None,
                 deadline: None,
+                warn_if_overdue: false,
                 timer_mode: TimerMode::Manual,
                 auto_start: false,
                 auto_start_at: None,
@@ -639,6 +641,7 @@ pub fn apply(state: &mut Workspace, action: Action, at: i64) -> AppResult<Option
             description,
             estimate_seconds,
             deadline,
+            warn_if_overdue,
             priority,
             timer_mode,
             planned_start,
@@ -680,6 +683,7 @@ pub fn apply(state: &mut Workspace, action: Action, at: i64) -> AppResult<Option
                 high_seconds: None,
                 original_deadline: deadline,
                 deadline,
+                warn_if_overdue: deadline.is_some() && warn_if_overdue.unwrap_or(false),
                 timer_mode,
                 auto_start,
                 auto_start_at: None,
@@ -708,6 +712,7 @@ pub fn apply(state: &mut Workspace, action: Action, at: i64) -> AppResult<Option
             low_seconds,
             high_seconds,
             deadline,
+            warn_if_overdue,
             status,
             reason,
             timer_mode,
@@ -758,6 +763,8 @@ pub fn apply(state: &mut Workspace, action: Action, at: i64) -> AppResult<Option
                     TaskSchedule::Start { at } => Some(*at),
                 };
             }
+            task.warn_if_overdue = deadline.is_some()
+                && warn_if_overdue.unwrap_or(task.deadline == deadline && task.warn_if_overdue);
             task.deadline = deadline;
             task.timer_mode = timer_mode;
             if let Some(enabled) = auto_start {
@@ -1589,6 +1596,7 @@ fn demo(state: &mut Workspace, at: i64) -> AppResult<()> {
             high_seconds: None,
             original_deadline: Some(day + 6 * 3_600_000),
             deadline: Some(day + 6 * 3_600_000),
+            warn_if_overdue: false,
             timer_mode: TimerMode::Manual,
             auto_start: false,
             auto_start_at: None,

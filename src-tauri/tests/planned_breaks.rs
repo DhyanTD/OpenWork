@@ -45,6 +45,7 @@ fn setup(running: bool) -> (tempfile::TempDir, Store, Block) {
             title: "Feature work".into(),
             estimate_seconds: 3600,
             deadline: Some(at(12, 0)),
+            warn_if_overdue: None,
             priority: "normal".into(),
             planned_start: None,
         },
@@ -301,6 +302,7 @@ fn break_edits_do_not_reserve_backlog_or_carry_expired_work_forward() {
                 title: "Unscheduled backlog".into(),
                 estimate_seconds: 1800,
                 deadline: Some(anchor + 600_000),
+                warn_if_overdue: None,
                 priority: "high".into(),
                 planned_start: None,
                 auto_start: Some(false),
@@ -392,6 +394,7 @@ fn task_duration_edits_adjust_reserved_work_without_accepting_other_backlog() {
             title: "Leave unscheduled".into(),
             estimate_seconds: 7200,
             deadline: None,
+            warn_if_overdue: None,
             priority: "high".into(),
             planned_start: None,
             auto_start: Some(false),
@@ -660,6 +663,7 @@ fn keeping_break_time_extends_finish_and_deadline_only_with_explicit_selection()
             store.state.tasks[0].deadline,
             Some(if extend { at(12, 30) } else { at(12, 0) })
         );
+        assert_eq!(store.state.tasks[0].warn_if_overdue, extend);
         assert_eq!(store.state.tasks[0].original_deadline, Some(at(12, 0)));
         assert_eq!(store.state.segments, actual);
         assert_eq!(
@@ -684,6 +688,7 @@ fn keeping_break_time_extends_finish_and_deadline_only_with_explicit_selection()
             .clone();
         apply(&mut store, Action::UndoPlan { audit_id: audit }, at(11, 11));
         assert!(store.state.breaks.is_empty());
+        assert!(!store.state.tasks[0].warn_if_overdue);
         assert_eq!(store.state.tasks[0].deadline, Some(at(12, 0)));
         assert_eq!(store.state.segments, actual);
     }

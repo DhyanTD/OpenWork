@@ -1219,6 +1219,7 @@ mod timer_tests {
                 title: "Start after idle".into(),
                 estimate_seconds: 600,
                 deadline: Some(at + 60_000),
+                warn_if_overdue: None,
                 priority: "normal".into(),
                 timer_mode: Some(TimerMode::Deadline),
                 planned_start: Some(at),

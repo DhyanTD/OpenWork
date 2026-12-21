@@ -41,6 +41,9 @@ pub struct Task {
     pub high_seconds: Option<i64>,
     pub original_deadline: Option<i64>,
     pub deadline: Option<i64>,
+    // Generated due times and older tasks have no confirmed warning.
+    #[serde(default)]
+    pub warn_if_overdue: bool,
     #[serde(default)]
     pub timer_mode: TimerMode,
     #[serde(default)]
@@ -641,6 +644,9 @@ pub enum Action {
         description: Option<String>,
         estimate_seconds: i64,
         deadline: Option<i64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        warn_if_overdue: Option<bool>,
         priority: String,
         #[serde(default)]
         #[ts(optional)]
@@ -665,6 +671,9 @@ pub enum Action {
         low_seconds: Option<i64>,
         high_seconds: Option<i64>,
         deadline: Option<i64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        warn_if_overdue: Option<bool>,
         status: String,
         reason: String,
         #[serde(default)]
