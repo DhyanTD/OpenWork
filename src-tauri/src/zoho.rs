@@ -797,3 +797,481 @@ fn receipt(body: &Value) -> Option<String> {
         .or_else(|| value_id(&body["timelogs"]["tasklogs"][0]["id"]))
         .or_else(|| value_id(&body["timelogs"]["generallogs"][0]["id"]))
 }
+fn publish_task<A: Access>(
+    access: &mut A,
+    service: &mut Session,
+    task_id: &str,
+    version: u64,
+    connection_id: &str,
+    tasklist: String,
+) -> AppResult<()> {
+    let connection =
+        access.access(|store| integration::active_connection(&store.state, connection_id))?;
+    service.verify_connection(&connection)?;
+    if !service
+        .task_lists(&connection, false)?
+        .iter()
+        .any(|list| list.id == tasklist)
+    {
+        return Err(err(
+            "validation",
+            "Choose an available task list in this Zoho project.",
+        ));
+    }
+    let path = format!("{}/tasks", task_path(&connection)?);
+    service.token()?;
+    let (pending, payload, fields) =
+        integration::update(access, "Started creating a Zoho ticket", |state| {
+            integration::active_connection(state, connection_id)?;
+            let task = state
+                .tasks
+                .iter_mut()
+                .find(|task| task.id == task_id && task.deleted_at.is_none())
+                .ok_or_else(|| err("validation", "This task is unavailable."))?;
+            if task.zoho_create.is_some() || task.external.is_some() {
+                return Err(err(
+                    "review_required",
+                    "This task already has a Zoho link or a pending creation.",
+                ));
+            }
+            if task.version != version {
+                return Err(err(
+                    "conflict",
+                    "The task changed. Review it again before adding it to Zoho.",
+                ));
+            }
+            let pending = ZohoCreate {
+                connection_id: connection_id.into(),
+                tasklist,
+                title: task.title.clone(),
+            };
+            let mut payload = json!({"name": task.title, "tasklist": {"id": pending.tasklist}});
+            if !task.description.trim().is_empty() {
+                payload["description"] = json!(task.description);
+            }
+            if task.priority != "normal" {
+                payload["priority"] = json!(task.priority);
+            }
+            task.zoho_create = Some(pending.clone());
+            task.version += 1;
+            Ok((pending, payload, ZohoTaskFields::from(&*task)))
+        })?;
+
+    let response = service
+        .request(Method::POST, &path, Some(&payload))
+        .map_err(|_| task_creation_uncertain())?;
+    let status = response.status();
+    if matches!(status.as_u16(), 400 | 401 | 403 | 404 | 422 | 429) {
+        finish_publication(access, task_id, &pending, None)?;
+        return Err(err("integration", "Zoho rejected the task. Check the project permissions and required fields, then try again."));
+    }
+    if !matches!(status, StatusCode::OK | StatusCode::CREATED) {
+        return Err(task_creation_uncertain());
+    }
+    let body: Value = json_body(response).map_err(|_| task_creation_uncertain())?;
+    let mut link =
+        publication_link(&connection, &pending, &body).ok_or_else(task_creation_uncertain)?;
+    link.zoho_synced = Some(Box::new(fields));
+    finish_publication(access, task_id, &pending, Some(link))
+}
+
+fn task_creation_uncertain() -> AppError {
+    err(
+        "submission_uncertain",
+        "Zoho did not confirm the new ticket. Review the Zoho result before trying again.",
+    )
+}
+
+fn publication_link(
+    connection: &Connection,
+    pending: &ZohoCreate,
+    body: &Value,
+) -> Option<ExternalTask> {
+    if !body["error"].is_null() || !body["errors"].is_null() {
+        return None;
+    }
+    let remote = match body
+        .as_array()
+        .or_else(|| body["tasks"].as_array())
+        .map(Vec::as_slice)
+    {
+        Some([task]) => task,
+        Some(_) => return None,
+        None => body,
+    };
+    if !remote["tasklist"].is_null()
+        && value_id(&remote["tasklist"]["id"]).as_deref() != Some(&pending.tasklist)
+    {
+        return None;
+    }
+    let result = integration::parse_zoho_tasks(connection, json!([remote])).ok()?;
+    let task = result.tasks.into_iter().next()?;
+    let fields = remote_fields(&task);
+    Some(ExternalTask {
+        connection_id: connection.id.clone(),
+        task_id: task.id,
+        key: task.key,
+        status: task.status,
+        due_date: task.due_date,
+        fetched_at: result.fetched_at,
+        published: Some(true),
+        zoho_synced: Some(Box::new(fields)),
+    })
+}
+
+fn review_publication<A: Access>(
+    access: &mut A,
+    service: &mut Session,
+    task_id: &str,
+    remote_id: Option<&str>,
+) -> AppResult<()> {
+    let (pending, connection) = access.access(|store| {
+        let pending = store
+            .state
+            .tasks
+            .iter()
+            .find(|task| task.id == task_id)
+            .and_then(|task| task.zoho_create.clone())
+            .ok_or_else(|| err("validation", "This task has no pending Zoho creation."))?;
+        let connection = integration::active_connection(&store.state, &pending.connection_id)?;
+        Ok((pending, connection))
+    })?;
+    service.verify_connection(&connection)?;
+    let path = task_path(&connection)?;
+    let link = if let Some(target) = remote_id {
+        if !self::remote_id(target) {
+            return Err(err("validation", "Enter the exact numeric Zoho task ID."));
+        }
+        let body = service.get(&format!("{path}/tasks/{target}"))?;
+        let task = body
+            .as_array()
+            .or_else(|| body["tasks"].as_array())
+            .and_then(|rows| rows.first())
+            .unwrap_or(&body);
+        publication_link(&connection, &pending, &body)
+            .filter(|link| {
+                link.task_id == target && task["name"].as_str() == Some(pending.title.as_str())
+            })
+            .ok_or_else(|| {
+                err(
+                    "validation",
+                    "The Zoho ticket could not be verified against this task and project.",
+                )
+            })
+            .map(Some)?
+    } else {
+        let rows = service.pages(&format!("{path}/tasks"), "tasks")?;
+        if rows.iter().any(|row| {
+            row["name"].as_str() == Some(pending.title.as_str())
+                && (row["tasklist"].is_null()
+                    || value_id(&row["tasklist"]["id"]).as_deref() == Some(&pending.tasklist))
+        }) {
+            return Err(err("review_required", "Zoho has a matching title in this list. Check the ticket and link it before retrying."));
+        }
+        None
+    };
+    finish_publication(access, task_id, &pending, link)
+}
+
+fn finish_publication<A: Access>(
+    access: &mut A,
+    task_id: &str,
+    pending: &ZohoCreate,
+    link: Option<ExternalTask>,
+) -> AppResult<()> {
+    integration::update(access, "Reviewed Zoho task creation", |state| {
+        let link = link
+            .map(|link| crate::actions::validate_task_link(state, link, now()))
+            .transpose()?;
+        let task = state
+            .tasks
+            .iter_mut()
+            .find(|task| task.id == task_id)
+            .filter(|task| task.zoho_create.as_ref() == Some(pending) && task.external.is_none())
+            .ok_or_else(|| {
+                err(
+                    "review_required",
+                    "The local task link changed. Check the result in Zoho.",
+                )
+            })?;
+        task.external = link;
+        task.zoho_create = None;
+        task.version += 1;
+        Ok(())
+    })
+}
+
+fn time_task<'a>(state: &'a Workspace, task_id: &str) -> AppResult<&'a Task> {
+    state
+        .tasks
+        .iter()
+        .find(|task| task.id == task_id && task.deleted_at.is_none())
+        .ok_or_else(|| err("validation", "This Open Work task is unavailable."))
+}
+
+fn time_destination(
+    state: &Workspace,
+    task_id: &str,
+    general: Option<&ZohoGeneralTime>,
+) -> AppResult<(Connection, String)> {
+    let task = time_task(state, task_id)?;
+    let (connection_id, target) = if let Some(general) = general {
+        let name = general.name.trim();
+        text(name, "Time entry name")?;
+        if name.chars().count() > 1000 {
+            return Err(err(
+                "validation",
+                "Use up to 1,000 characters for the time entry name.",
+            ));
+        }
+        (general.connection_id.as_str(), name)
+    } else {
+        let link = task.external.as_ref().ok_or_else(|| {
+            err(
+                "validation",
+                "Link this task to Zoho before uploading time.",
+            )
+        })?;
+        (link.connection_id.as_str(), link.task_id.as_str())
+    };
+    Ok((
+        integration::active_connection(state, connection_id)?,
+        target.to_owned(),
+    ))
+}
+
+fn linked_task<A: Access>(access: &mut A, task_id: &str) -> AppResult<(Task, Connection, String)> {
+    access.access(|store| {
+        let task = time_task(&store.state, task_id)?;
+        let (connection, target) = time_destination(&store.state, task_id, None)?;
+        if !remote_id(&target) {
+            return Err(err("validation", "This task has an invalid Zoho ID."));
+        }
+        Ok((task.clone(), connection, target))
+    })
+}
+
+fn read_task(
+    service: &mut Session,
+    connection: &Connection,
+    path: &str,
+    target: &str,
+) -> AppResult<ZohoTask> {
+    let body = service.get(path)?;
+    let tasks = integration::parse_zoho_tasks(
+        connection,
+        if body.is_array() || body["tasks"].is_array() {
+            body
+        } else {
+            json!([body])
+        },
+    )?;
+    tasks
+        .tasks
+        .into_iter()
+        .find(|task| task.id == target)
+        .ok_or_else(|| {
+            err(
+                "integration_identity",
+                "Zoho did not return the linked ticket.",
+            )
+        })
+}
+
+fn remote_fields(task: &ZohoTask) -> ZohoTaskFields {
+    ZohoTaskFields {
+        name: task.name.clone(),
+        description: task.description.clone().unwrap_or_default(),
+        priority: match task.priority.as_deref() {
+            None | Some("none" | "medium") => "normal".into(),
+            Some(priority) => priority.into(),
+        },
+    }
+}
+
+fn task_changes(task: &Task, remote: &ZohoTask) -> Vec<ZohoTaskChange> {
+    let current = remote_fields(remote);
+    let baseline = task
+        .external
+        .as_ref()
+        .and_then(|link| link.zoho_synced.as_deref());
+    let previous = baseline.unwrap_or(&current);
+    let local = ZohoTaskFields::from(task);
+    [
+        ("name", &previous.name, &current.name, &local.name),
+        (
+            "description",
+            &previous.description,
+            &current.description,
+            &local.description,
+        ),
+        (
+            "priority",
+            &previous.priority,
+            &current.priority,
+            &local.priority,
+        ),
+    ]
+    .into_iter()
+    .filter(|(field, saved, remote, local)| {
+        let legacy_import = baseline.is_none()
+            && task
+                .external
+                .as_ref()
+                .is_some_and(|link| !link.published.unwrap_or(link.fetched_at > task.created_at));
+        // The old picker kept Zoho descriptions and priority independent.
+        if legacy_import
+            && (*field == "description" && local.is_empty()
+                || *field == "priority" && local.as_str() == "normal")
+        {
+            return false;
+        }
+        saved != local || (baseline.is_none() && remote != local)
+    })
+    .map(|(field, _, before, after)| ZohoTaskChange {
+        field: field.to_owned(),
+        before: before.clone(),
+        after: after.clone(),
+    })
+    .collect()
+}
+
+fn update_task_details<A: Access>(
+    access: &mut A,
+    service: &mut Session,
+    task_id: &str,
+    version: u64,
+    reviewed: &[ZohoTaskChange],
+) -> AppResult<()> {
+    let (task, connection, target) = linked_task(access, task_id)?;
+    service.verify_connection(&connection)?;
+    let path = format!("{}/tasks/{target}", task_path(&connection)?);
+    let remote = read_task(service, &connection, &path, &target)?;
+    let changes = task_changes(&task, &remote);
+    let stale = || {
+        err(
+            "conflict",
+            "This ticket changed. Review the latest values and try again.",
+        )
+    };
+    if task.version != version
+        || changes != reviewed
+        || linked_task(access, task_id)?.0.version != version
+    {
+        return Err(stale());
+    }
+
+    let payload: serde_json::Map<String, Value> = changes
+        .iter()
+        .filter(|change| change.before != change.after)
+        .map(|change| {
+            let value = if change.field == "priority" && change.after == "normal" {
+                "medium"
+            } else {
+                &change.after
+            };
+            (change.field.clone(), json!(value))
+        })
+        .collect();
+
+    if !payload.is_empty() {
+        let response = service.request(Method::PATCH, &path, Some(&Value::Object(payload)))?;
+        if !response.status().is_success() {
+            return Err(err(
+                "integration",
+                "Zoho rejected the update. Check the ticket permissions.",
+            ));
+        }
+        let updated = read_task(service, &connection, &path, &target)?;
+        if task_changes(&task, &updated)
+            .iter()
+            .any(|change| change.before != change.after)
+        {
+            return Err(err(
+                "review_required",
+                "Zoho did not confirm all changes. Review the latest values.",
+            ));
+        }
+    }
+
+    integration::update(access, "Synced task details to Zoho", |state| {
+        let saved = state
+            .tasks
+            .iter_mut()
+            .find(|saved| saved.id == task_id)
+            .ok_or_else(stale)?;
+        let link = saved
+            .external
+            .as_mut()
+            .filter(|link| link.connection_id == connection.id && link.task_id == target)
+            .ok_or_else(stale)?;
+        link.zoho_synced = Some(Box::new(ZohoTaskFields::from(&task)));
+        saved.version += 1;
+        Ok(())
+    })
+}
+
+fn set_task_status<A: Access>(
+    access: &mut A,
+    service: &mut Session,
+    connection: &Connection,
+    task_id: &str,
+    status_id: &str,
+) -> AppResult<ZohoTaskList> {
+    if !remote_id(task_id) || !remote_id(status_id) {
+        return Err(err("validation", "Choose a valid Zoho task and status."));
+    }
+    let path = format!("{}/tasks/{task_id}", task_path(connection)?);
+    let response = service.request(
+        Method::PATCH,
+        &path,
+        Some(&json!({ "status": { "id": status_id } })),
+    )?;
+    if !response.status().is_success() {
+        return Err(err(
+            "integration",
+            "Zoho rejected the status change. Check the task’s workflow and your permissions.",
+        ));
+    }
+    let body = service.get(&path)?;
+    let tasks = integration::parse_zoho_tasks(
+        connection,
+        if body.is_array() || body["tasks"].is_array() {
+            body
+        } else {
+            json!([body])
+        },
+    )?;
+    let task = tasks
+        .tasks
+        .iter()
+        .find(|task| task.id == task_id && task.status_id.as_deref() == Some(status_id))
+        .ok_or_else(|| {
+            err(
+                "integration",
+                "Zoho did not confirm the new status. Refresh the task to check.",
+            )
+        })?;
+    let linked = access.access(|store| {
+        Ok(store.state.tasks.iter().any(|task| {
+            task.external
+                .as_ref()
+                .is_some_and(|link| link.connection_id == connection.id && link.task_id == task_id)
+        }))
+    })?;
+    if linked {
+        integration::update(access, "Updated task status in Zoho", |state| {
+            for link in state
+                .tasks
+                .iter_mut()
+                .filter_map(|task| task.external.as_mut())
+            {
+                if link.connection_id == connection.id && link.task_id == task_id {
+                    link.status.clone_from(&task.status);
+                }
+            }
+            Ok(())
+        })?;
+    }
+    Ok(tasks)
+}
