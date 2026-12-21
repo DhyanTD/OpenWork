@@ -1,18 +1,16 @@
-import { useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useCallback, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Copy,
   Download,
   FileText,
   FileSpreadsheet,
   Plug,
-  Plus,
   ArrowUpRight,
   History,
   CheckCircle2,
 } from "lucide-react";
 import type {
-  Action,
   Snapshot,
   Report,
   ReportFile,
@@ -22,7 +20,18 @@ import type {
 } from "./contracts";
 import { call, clock, duration } from "./api";
 import { timerDisplay } from "./timer-display";
-import { taskLink, useZohoTasks } from "./ZohoTasks";
+import {
+  useZohoAccount,
+  ZohoConnectionForm,
+  ZohoProjectField,
+  zoho,
+} from "./DirectZoho";
+import {
+  taskLink,
+  useZohoTasks,
+  useZohoStatusFilter,
+  ZohoStatusSelect,
+} from "./ZohoTasks";
 import { type Act, Dialog, Empty, Form } from "./components";
 export function ReportsPage({
   snapshot,
@@ -419,25 +428,16 @@ export function IntegrationsPage({
   notify: (message: string) => void;
   refresh: () => void;
 }) {
-  const [connect, setConnect] = useState(false);
+  const [connectZoho, setConnectZoho] = useState(false);
+  const closeZoho = useCallback(() => setConnectZoho(false), []);
+  const [selectedZohoProject, setSelectedZohoProject] = useState<Connection>();
+  const accountQuery = useZohoAccount();
+  const account = accountQuery.data;
+  const queryClient = useQueryClient();
   const [output, setOutput] = useState("");
   const [prepare, setPrepare] = useState<Connection | null>(null);
   const [busy, setBusy] = useState(false);
   const [taskConnection, setTaskConnection] = useState<Connection | null>(null);
-  async function connectExisting() {
-    setBusy(true);
-    try {
-      await call({ kind: "connect_local_ozt" });
-      refresh();
-      notify("Connected to OZT");
-    } catch (error) {
-      notify(
-        error instanceof Error ? error.message : "Could not connect to OZT",
-      );
-    } finally {
-      setBusy(false);
-    }
-  }
   async function operate(
     connection: Connection,
     operation: string,
@@ -446,7 +446,7 @@ export function IntegrationsPage({
     setBusy(true);
     try {
       const reply = await call({
-        kind: "ozt",
+        kind: "integration",
         connection_id: connection.id,
         operation,
         allocation_ids,
@@ -455,8 +455,25 @@ export function IntegrationsPage({
       setTaskConnection(null);
       refresh();
     } catch (e) {
-      notify(e instanceof Error ? e.message : "OZT operation failed");
+      notify(e instanceof Error ? e.message : "Zoho operation failed");
       refresh();
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function disconnectZoho() {
+    setBusy(true);
+    try {
+      await zoho({ kind: "disconnect" });
+      queryClient.setQueryData(["zoho-account"], null);
+      queryClient.removeQueries({ queryKey: ["zoho-tasks"] });
+      setSelectedZohoProject(undefined);
+      setTaskConnection(null);
+      notify("Disconnected Zoho");
+    } catch (error) {
+      notify(
+        error instanceof Error ? error.message : "Could not disconnect Zoho",
+      );
     } finally {
       setBusy(false);
     }
@@ -469,144 +486,174 @@ export function IntegrationsPage({
         </span>
         <div>
           <h2>Zoho Projects</h2>
-          <p>Browse tasks and submit reviewed time with OZT.</p>
+          <p>
+            {account
+              ? `Signed in as ${account.name}${account.session_only ? " (this session)" : ""}`
+              : "Browse tasks and submit reviewed time."}
+          </p>
         </div>
         <div className="actions">
           <button
             className="button primary"
             disabled={busy}
-            onClick={() => void connectExisting()}
+            onClick={() => setConnectZoho(true)}
           >
-            <Plug size={16} /> Use running OZT
+            <Plug size={16} /> {account ? "Reconnect Zoho" : "Connect Zoho"}
           </button>
-          <button
-            className="button"
-            disabled={busy}
-            onClick={() => setConnect(true)}
-          >
-            <Plus size={16} /> Connect isolated profile
-          </button>
+          {account && (
+            <button
+              className="text-button"
+              disabled={busy}
+              type="button"
+              onClick={() => void disconnectZoho()}
+            >
+              Sign out of Zoho
+            </button>
+          )}
         </div>
       </section>
+      {account && (
+        <section className="panel padded">
+          <ZohoProjectField
+            key={account.id}
+            account={account}
+            selected={
+              selectedZohoProject?.direct_zoho?.account_id === account.id
+                ? selectedZohoProject
+                : undefined
+            }
+            select={(project) => {
+              setSelectedZohoProject(project);
+              setTaskConnection(project ?? null);
+            }}
+          />
+        </section>
+      )}
       {snapshot.state.connections
-        .filter((c) => !c.retired)
-        .map((c) => (
-          <section className="panel padded" key={c.id}>
-            <div className="section-heading">
-              <div>
-                <span className="eyebrow">{c.account}</span>
-                <h2>OZT · project {c.project}</h2>
-              </div>
-              <span className="badge">
-                {c.local_session ? "Local service" : "Isolated profile"}
-              </span>
-            </div>
-            <div className="actions">
-              {(c.local_session
-                ? [["status", "Check connection"]]
-                : [
-                    ["status", "Check authentication"],
-                    ["login", "Device login"],
-                    ["login_status", "Show login URL / status"],
-                    ["queue", "Inspect local queue"],
-                  ]
-              ).map(([op, label]) => (
-                <button
-                  className="button"
-                  disabled={busy}
-                  key={op}
-                  onClick={() => {
-                    void operate(c, op);
-                  }}
-                >
-                  {label}
-                </button>
-              ))}
-              <button
-                className="button"
-                disabled={busy}
-                onClick={() => {
-                  setOutput("");
-                  setTaskConnection(c);
-                }}
-              >
-                Read project tasks
-              </button>
-              <button className="button" onClick={() => setPrepare(c)}>
-                Prepare time export
-              </button>
-            </div>
-            {!c.local_session && (
-              <p className="hint">
-                Portal {c.portal}. All pending entries in this isolated profile
-                are considered by OZT sync. Uncertain results pause further
-                submission.
-              </p>
-            )}
-            {snapshot.state.allocations
-              .filter((a) => a.connection_id === c.id)
-              .map((a) => (
-                <div className="allocation-row" key={a.id}>
-                  <span>
-                    <strong>{a.target}</strong>
-                    <small>
-                      {a.date} · {a.minutes}m · {a.billing}
-                    </small>
-                  </span>
-                  <span className={`status ${a.state}`}>
-                    {a.state.replaceAll("_", " ")}
-                  </span>
-                  {a.zoho_id && <code>{a.zoho_id}</code>}
-                  {a.error && <p className="form-error">{a.error}</p>}
-                  {a.state !== "submitted" &&
-                    a.state !== "submitting" &&
-                    a.state !== "user_reconciled" &&
-                    a.state !== "ready" && (
-                      <Reconciliation id={a.id} act={act} />
-                    )}
+        .filter(
+          (c) =>
+            !c.retired ||
+            snapshot.state.allocations.some(
+              (allocation) => allocation.connection_id === c.id,
+            ) ||
+            snapshot.state.tasks.some(
+              (task) => task.external?.connection_id === c.id,
+            ),
+        )
+        .map((c) => {
+          const canUse =
+            !c.retired && !!account && c.direct_zoho?.account_id === account.id;
+          return (
+            <section className="panel padded" key={c.id}>
+              <div className="section-heading">
+                <div>
+                  <span className="eyebrow">{c.account}</span>
+                  <h2>
+                    {c.direct_zoho?.project_name ??
+                      `Previous project · ${c.project}`}
+                  </h2>
                 </div>
-              ))}
-            <div className="actions">
-              <button
-                className="button primary"
-                disabled={
-                  busy ||
-                  !snapshot.state.allocations.some(
-                    (a) => a.connection_id === c.id && a.state === "ready",
-                  )
-                }
-                onClick={() => {
-                  const ids = snapshot.state.allocations
-                    .filter(
-                      (a) => a.connection_id === c.id && a.state === "ready",
-                    )
-                    .map((a) => a.id);
-                  if (
-                    window.confirm(
-                      `Submit these ${ids.length} reviewed allocations to Zoho? This creates remote time logs.`,
-                    )
-                  )
-                    void operate(c, "sync", ids);
-                }}
-              >
-                Submit reviewed allocations
-              </button>
-              <button
-                className="text-button"
-                onClick={() => {
-                  if (
-                    window.confirm(
-                      "Disconnect from OZT? Open Work will keep the submission history.",
-                    )
-                  )
-                    void act({ kind: "retire_connection", id: c.id });
-                }}
-              >
-                Disconnect
-              </button>
-            </div>
-          </section>
-        ))}
+                <span className="badge">
+                  {c.retired ? "Disconnected" : canUse ? "Zoho" : "Signed out"}
+                </span>
+              </div>
+              {canUse && (
+                <div className="actions">
+                  <button
+                    className="button"
+                    disabled={busy}
+                    onClick={() => void operate(c, "status")}
+                  >
+                    Check connection
+                  </button>
+                  <button
+                    className="button"
+                    disabled={busy || !canUse}
+                    onClick={() => {
+                      setOutput("");
+                      setTaskConnection(c);
+                    }}
+                  >
+                    Read project tasks
+                  </button>
+                  <button
+                    className="button"
+                    disabled={busy || !canUse}
+                    onClick={() => setPrepare(c)}
+                  >
+                    Prepare time export
+                  </button>
+                </div>
+              )}
+              {snapshot.state.allocations
+                .filter((a) => a.connection_id === c.id)
+                .map((a) => (
+                  <div className="allocation-row" key={a.id}>
+                    <span>
+                      <strong>{a.target}</strong>
+                      <small>
+                        {a.date} · {a.minutes}m · {a.billing}
+                      </small>
+                    </span>
+                    <span className={`status ${a.state}`}>
+                      {a.state.replaceAll("_", " ")}
+                    </span>
+                    {a.zoho_id && <code>{a.zoho_id}</code>}
+                    {a.error && <p className="form-error">{a.error}</p>}
+                    {a.state !== "submitted" &&
+                      a.state !== "submitting" &&
+                      a.state !== "user_reconciled" &&
+                      (a.state !== "ready" || !c.direct_zoho) && (
+                        <Reconciliation id={a.id} act={act} />
+                      )}
+                  </div>
+                ))}
+              {canUse && (
+                <div className="actions">
+                  <button
+                    className="button primary"
+                    disabled={
+                      busy ||
+                      !snapshot.state.allocations.some(
+                        (a) => a.connection_id === c.id && a.state === "ready",
+                      )
+                    }
+                    onClick={() => {
+                      const ids = snapshot.state.allocations
+                        .filter(
+                          (a) =>
+                            a.connection_id === c.id && a.state === "ready",
+                        )
+                        .map((a) => a.id);
+                      if (
+                        window.confirm(
+                          `Submit these ${ids.length} reviewed allocations to Zoho? This creates remote time logs.`,
+                        )
+                      )
+                        void operate(c, "sync", ids);
+                    }}
+                  >
+                    Submit reviewed allocations
+                  </button>
+                  <button
+                    className="text-button"
+                    hidden={c.retired}
+                    onClick={() => {
+                      if (
+                        window.confirm(
+                          "Disconnect this project? Open Work will keep the submission history.",
+                        )
+                      )
+                        void act({ kind: "retire_connection", id: c.id });
+                    }}
+                  >
+                    Disconnect
+                  </button>
+                </div>
+              )}
+            </section>
+          );
+        })}
       {taskConnection &&
         snapshot.state.connections.some(
           (c) => c.id === taskConnection.id && !c.retired,
@@ -621,13 +668,8 @@ export function IntegrationsPage({
         )}{" "}
       {output && (
         <section className="panel padded">
-          <h2>OZT response</h2>
+          <h2>Connection response</h2>
           <pre className="output">{output}</pre>
-          <p className="hint">
-            For device authorization, copy the verification URL into your
-            browser and enter the displayed code. Credentials remain in OZT’s
-            isolated profile.
-          </p>
         </section>
       )}
       <section className="panel padded">
@@ -656,7 +698,7 @@ export function IntegrationsPage({
           JSON includes private work notes. Review the file before sharing it.
         </p>
       </section>
-      {connect && <ConnectionForm act={act} close={() => setConnect(false)} />}
+      {connectZoho && <ZohoConnectionForm close={closeZoho} />}
       {prepare && (
         <ExportForm
           connection={prepare}
@@ -667,82 +709,6 @@ export function IntegrationsPage({
         />
       )}
     </div>
-  );
-}
-function ConnectionForm({ act, close }: { act: Act; close: () => void }) {
-  const [executable, setExecutable] = useState("");
-  const [broker, setBroker] = useState("");
-  const [portal, setPortal] = useState("");
-  const [project, setProject] = useState("");
-  const [account, setAccount] = useState("");
-  return (
-    <Dialog title="Connect an isolated OZT profile" close={close}>
-      <Form
-        label="Create connection"
-        submit={async () => {
-          await act({
-            kind: "add_connection",
-            executable,
-            broker,
-            portal,
-            project,
-            account,
-          });
-          close();
-        }}
-      >
-        <p className="hint">
-          OZT and Node 22+ must already be installed. Each profile uses its own
-          login and queue. No credentials are copied from your normal TUI.
-        </p>
-        <label>
-          Absolute path to ozt
-          <input
-            required
-            placeholder="/home/you/.local/bin/ozt"
-            value={executable}
-            onChange={(e) => setExecutable(e.target.value)}
-          />
-        </label>
-        <label>
-          Trusted broker URL
-          <input
-            type="url"
-            required
-            placeholder="https://your-ozt-broker.example"
-            value={broker}
-            onChange={(e) => setBroker(e.target.value)}
-          />
-        </label>
-        <div className="form-row">
-          <label>
-            Portal ID
-            <input
-              required
-              value={portal}
-              onChange={(e) => setPortal(e.target.value)}
-            />
-          </label>
-          <label>
-            Project ID
-            <input
-              required
-              value={project}
-              onChange={(e) => setProject(e.target.value)}
-            />
-          </label>
-        </div>
-        <label>
-          Your account label
-          <input
-            required
-            placeholder="Work Zoho account"
-            value={account}
-            onChange={(e) => setAccount(e.target.value)}
-          />
-        </label>
-      </Form>
-    </Dialog>
   );
 }
 function ExportForm({
@@ -763,6 +729,9 @@ function ExportForm({
   const [general, setGeneral] = useState(false);
   const [billing, setBilling] = useState("Non Billable");
   const [notes, setNotes] = useState("");
+  const remote = useZohoTasks(
+    connection.direct_zoho && !general ? connection.id : "",
+  );
   const available = snapshot.state.segments.filter(
     (s) =>
       s.end &&
@@ -781,6 +750,21 @@ function ExportForm({
         .allocation_preview,
   });
   const seconds = preview.data?.seconds ?? 0;
+  const linkedTargets = new Set(
+    available
+      .filter((segment) => ids.includes(segment.id))
+      .flatMap((segment) => {
+        const link = snapshot.state.tasks.find(
+          (task) => task.id === segment.activity.task_id,
+        )?.external;
+        return link?.connection_id === connection.id ? [link.task_id] : [];
+      }),
+  );
+  const suggested =
+    linkedTargets.size === 1
+      ? remote.data?.tasks.find((task) => linkedTargets.has(task.id))?.id
+      : undefined;
+  const selectedTarget = target || suggested || "";
   return (
     <Dialog title="Review actual work for export" close={close}>
       <Form
@@ -790,7 +774,8 @@ function ExportForm({
             kind: "prepare_export",
             connection_id: connection.id,
             segment_ids: ids,
-            target,
+            target:
+              connection.direct_zoho && !general ? selectedTarget : target,
             general,
             date,
             billing,
@@ -800,8 +785,10 @@ function ExportForm({
         }}
       >
         <p className="hint">
-          {date} · project {connection.project}. Select only work belonging to
-          this remote target.
+          {date} ·{" "}
+          {connection.direct_zoho?.project_name ??
+            `project ${connection.project}`}
+          . Select only work belonging to this remote target.
         </p>
         {available.map((s) => (
           <label className="checkbox segment-choice" key={s.id}>
@@ -829,18 +816,47 @@ function ExportForm({
           <input
             type="checkbox"
             checked={general}
-            onChange={(e) => setGeneral(e.target.checked)}
+            onChange={(e) => {
+              setGeneral(e.target.checked);
+              if (connection.direct_zoho) setTarget("");
+            }}
           />
           Use a general activity instead of a task
         </label>
-        <label>
-          {general ? "General activity name" : "Exact Zoho task ID"}
-          <input
-            required
-            value={target}
-            onChange={(e) => setTarget(e.target.value)}
-          />
-        </label>
+        {connection.direct_zoho && !general ? (
+          <label>
+            Zoho task
+            <select
+              required
+              value={selectedTarget}
+              onChange={(event) => setTarget(event.target.value)}
+            >
+              <option value="" disabled>
+                {remote.isFetching ? "Loading tasks…" : "Choose a task"}
+              </option>
+              {remote.data?.tasks.map((task) => (
+                <option value={task.id} key={task.id}>
+                  {task.key ? `${task.key} · ` : ""}
+                  {task.name}
+                </option>
+              ))}
+            </select>
+            {remote.error && (
+              <span role="alert" className="form-error">
+                {remote.error.message}
+              </span>
+            )}
+          </label>
+        ) : (
+          <label>
+            {general ? "General activity name" : "Exact Zoho task ID"}
+            <input
+              required
+              value={target}
+              onChange={(e) => setTarget(e.target.value)}
+            />
+          </label>
+        )}
         <label>
           Billing
           <select value={billing} onChange={(e) => setBilling(e.target.value)}>
@@ -869,13 +885,7 @@ function ExportForm({
     </Dialog>
   );
 }
-function Reconciliation({
-  id,
-  act,
-}: {
-  id: string;
-  act: (action: Action) => Promise<void>;
-}) {
+function Reconciliation({ id, act }: { id: string; act: Act }) {
   const [remote, setRemote] = useState("");
   const [reason, setReason] = useState("");
   const [absent, setAbsent] = useState(false);
@@ -936,6 +946,7 @@ function RemoteTasks({
   const [minutes, setMinutes] = useState("60");
   const query = useZohoTasks(connection.id);
   const packet = query.data;
+  const statusFilter = useZohoStatusFilter(packet?.tasks);
   const linked = new Set(
     snapshot.state.tasks.flatMap((task) =>
       task.external?.connection_id === connection.id
@@ -947,6 +958,7 @@ function RemoteTasks({
     <section className="panel padded">
       <div className="section-heading">
         <h2>Import project tasks</h2>
+        <ZohoStatusSelect {...statusFilter} />
         <button
           className="button"
           disabled={query.isFetching}
@@ -965,7 +977,12 @@ function RemoteTasks({
       {packet && !packet.tasks.length && (
         <p className="hint">No Zoho tasks in this project.</p>
       )}
-      {packet && packet.tasks.length > 0 && (
+      {packet &&
+        packet.tasks.length > 0 &&
+        !statusFilter.visibleTasks.length && (
+          <p className="hint">No active tasks.</p>
+        )}
+      {packet && statusFilter.visibleTasks.length > 0 && (
         <>
           <div className="form-row">
             <label>
@@ -993,7 +1010,7 @@ function RemoteTasks({
               />
             </label>
           </div>
-          {packet.tasks.map((t) => (
+          {statusFilter.visibleTasks.map((t) => (
             <div className="allocation-row" key={t.id}>
               <span>
                 <strong>{t.name}</strong>

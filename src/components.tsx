@@ -1241,7 +1241,7 @@ export function SettingsPanel({
         <code className="path">{snapshot.data_path}</code>
         <p className="hint">
           SQLite {snapshot.sqlite_version}. Work notes and backups are not
-          encrypted. OZT credentials are excluded from backups.
+          encrypted. Zoho credentials are excluded from backups.
         </p>
         <button
           className="button"
