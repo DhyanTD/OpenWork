@@ -4,7 +4,7 @@
 
 **Today** and **Tomorrow** sit beside the day timeline. **Add task** under either day sets the start date in the draft. Drag a task onto **Planned** to review a new time. For keyboard scheduling, open the task and choose **Schedule task**.
 
-Use the optional **Description** field below **Task name** to include context or steps. The saved text appears in Task details. Open **Edit task** to revise or clear it.
+Use **Description** for context or steps. Paste a screenshot into the field, click **Paste image** on Linux, or choose **Add image** to select a file. Each task supports four PNG, JPEG, WebP or GIF images up to 5 MB each. Click a thumbnail in Task details to see it larger. Use **Edit task** to add or remove images. Images are saved locally and included in workspace backups.
 
 Day and Week timelines show the full local day, from **00:00** through **24:00**. Scroll the center pane to reach early morning or late-night time; the bottom activity timer stays visible. Working hours still control automatic scheduling and forecasts, and do not hide hours from the timeline.
 
@@ -17,6 +17,10 @@ Click a time field to open the hour and minute lists. Scroll or use the arrow ke
 Review your timezone, working days, hours and holidays in Settings. New tasks default to **Schedule automatically**, **Auto-start timer** and **Task type → Auto-stop at planned finish**. Enter **Start at** and remaining effort; **Due by** is calculated alongside the effort field. Changing Due by recalculates the remaining minutes, and changing Start at recalculates Due by. Saving immediately reserves available work time from the chosen start; Auto-start separately permits live tracking at that reservation while the app runs. Existing reservations and fixed events keep their times; flexible breaks follow continuous work. If today's chosen start has passed, the next available slot is used. Turn off Auto-start for manual starting, or choose Standard task for manual stopping. Turning off Schedule automatically leaves work in Unscheduled and disables Auto-start. Existing tasks keep their saved settings. An example workspace is available only while the database is empty.
 
 For example, Start at 17:20 with 60 remaining minutes proposes Due by 18:20. Picking Due by 18:00 changes effort to 40 minutes. These are elapsed minutes, including overnight date changes; calendar conflicts can still move a reservation or forecast. If Start at has passed, or the task is unscheduled, the calculation uses the next whole minute so already elapsed work is not counted again. Due by cannot precede this reference. Existing tasks retain their values when the editor opens. Editing either timing field changes the draft pair; **Save revision** confirms both with a reason and preserves original estimates/deadlines. Closing the dialog discards the draft. Standard tasks can clear Due by without changing effort.
+
+**Warn if overdue** turns on when you choose **Due by** yourself or accept a deadline extension. For an older task or an estimated due time, choose **Edit task → Warn if overdue** to confirm the existing time. A new due time calculated from start or effort has warnings off by default.
+
+The board counts elapsed time after the due time passes. After 24 hours it shows whole days, such as **11 days overdue**. Only scheduled, unfinished tasks count. **Unscheduled** and **Later** stay clear of warnings. The checkbox leaves timer settings unchanged.
 
 Use **Review schedule**, inspect the revised finish times, then **Apply**. The review shows affected tasks with finish and due times. Change effort or extend a due date beside its task. Open **Details** for the full schedule. Original deadlines and the first accepted plan stay available. Drag future blocks to move them, use the bottom handle to reserve more/less time, or press Enter to use date/time fields and split a block. Arrow keys move five minutes; Shift+arrow resizes. Review and apply every proposal. Resizing updates remaining effort to match the task's future reserved work by default. Uncheck **Update remaining effort to match planned work** to reserve buffer instead. Moving a block without changing its duration leaves effort unchanged. Due by changes only if you select its extension in review.
 
@@ -31,6 +35,8 @@ Fixed events reserve calendar space without logging work. Planning is bounded to
 ## Capture the real day
 
 Each task shows **Time spent** in the task list and details. The sidebar shows its clock after tracking begins. Time uses hours, minutes and seconds. The total includes earlier sessions across dates and the live session. **Live** shows the current session separately. The bottom bar shows the live session and adds the task total when earlier work is recorded.
+
+If you forgot to start a timer, select **Log time** in Task details or **Log time…** in the task menu. Confirm when you worked and select **Save time**. The entry appears in Actual and adds to the task's Time spent. If a timer is running, the form suggests an end at or before its start. If the range overlaps a closed recording, select **Replace overlapping recorded time** to assign that portion to this task. Work outside the overlap still counts for the original activity.
 
 Use the task's Start/Stop button to control its timer. Starting again adds a session to the same task total. Interrupting it pauses its clock; **Resume previous** continues in a new session. Breaks, recovery and unreviewed gaps do not count toward task time. Approximate work is labelled within the total. Correcting recorded work updates the total while retaining the earlier record. Moving or resizing a plan does not add work.
 
@@ -56,7 +62,7 @@ Use the **Project** filter in Reports to view and export one project for the sel
 
 **Export Excel** opens Save As. Choose the folder and filename for the workbook. It includes a daily summary, recorded activity and current task outlook, with filters on the detail tabs. If you edit the text or open a saved report, the workbook contains the text shown in the editor. **Export Markdown** also opens Save As.
 
-CSV exports closed effective records; JSON exports complete history and may contain private notes. An unfinished timer is not a timesheet entry. OZT preparation uses reviewed closed portions and a separate explicit submission step; see the integration guide.
+CSV exports closed effective records; JSON exports complete history and may contain private notes. An unfinished timer is not a timesheet entry. Zoho exports use reviewed closed portions and a separate submission step. See the [integration guide](direct-zoho.md).
 
 ## Install and run
 
@@ -71,6 +77,18 @@ For an optional Hyprland binding, configure your own executable path in the sugg
 Select a task on the board, in the sidebar or on the timeline to open its details. Expand **Details** for the original commitment and project hours, or **Why it moved** for schedule history. The play button starts actual tracking. The timer stays at the bottom when changing views.
 
 Drag an **Unscheduled** task onto either day to review its next available start. Drag a scheduled task back into **Unscheduled** to release its remaining booked time. Choose **Apply** to save either move. Earlier unfinished tasks appear under **Unsettled** in the sidebar. Recorded time stays in Actual. You can also edit the task's schedule in its details.
+
+To move unfinished work, drag its card onto another day or right-click it and choose **Move to future day…**. Pick the date and choose **Preview move**. You can move yesterday’s task to **Today** even if its booking has ended. To choose an exact time, drag the card onto **Planned**.
+
+When a booking has started and you move the task to another day, the original day shows its start time and **Moved to** followed by the new date. Select that entry to open the task. Use the new card to drag it or resume its timer.
+
+To reverse a move, right-click the **Moved to** entry and choose **Undo move**. You can also focus the entry and press **Shift+F10**. This restores the task’s previous booking and keeps your recorded time. If its timer is running, pause it first. If the booking has changed or the previous slot is occupied, use **Reschedule…**.
+
+Only the remaining work counts toward the new day’s plan. **Actual** keeps the time you recorded on each day. For a paused task, choose **Apply** and resume when ready. For a running task, **Pause and move** records time up to confirmation. **Cancel** leaves the timer running.
+
+To set a task aside, drag it onto **Later** below **Unscheduled** or right-click it and choose **Move to Later**. For a scheduled task, review the time being released and choose **Apply**. Recorded work and deadlines stay intact.
+
+Click **Later** to see the tasks you put there. The board remembers whether you left it open. Drag a task back to **Unscheduled** or onto a day to schedule it. Starting a task also takes it out of Later.
 
 ### Read the sidebar by scheduled date
 
@@ -116,6 +134,8 @@ If you previously entered the intended start in Due by, clear or revise that val
 ## Add and adjust breaks
 
 Open **Break** above the day timeline and choose **Coffee 20m**, **Lunch 40m**, **Short break 10m** or **Custom break**. Choose a time, label and duration, then preview. Planned breaks appear alongside tasks in **Planned**. To take a break, open its chip with Enter or double-click and choose **Start Coffee now**, **Start Lunch now** or the matching label. This closes the current work session at the moment you start the break. **Resume previous** ends the recorded break and returns to the task if its timer limit still allows it. Scheduling a break alone records no actual time.
+
+Right-click an in-progress break on the timeline and choose **Finish break**. A running break timer stops immediately. For a break you only scheduled, choose **Finish break…** and **Apply** to free the rest of its reserved time.
 
 Adding, resizing, moving or removing a break adjusts only work already reserved. If your plan contains only lunch, extending it changes the lunch block alone. Older unfinished tasks and unscheduled backlog are not added or used to push the break later. Their work dates and deadlines stay unchanged. The same restriction applies when resizing a scheduled task. Use **Schedule task** or the separate **Review schedule** action to deliberately reserve additional work.
 
@@ -175,7 +195,9 @@ Use the three-dot menu beside a project → **Edit project & working hours**, or
 
 Choose **Use workspace hours**, **All day · 24 hours**, or **Custom work period**. Select working days and optional additional days off. An end earlier than the start continues into the next day; selected weekdays identify when that shift starts. Workspace holidays also apply and prevent overnight work continuing into a holiday. All projects use the workspace timezone. Different project periods still share your one-person availability, fixed events and breaks.
 
-The task form and task details show the effective hours. A requested start outside those hours reserves the next available period. For example, a Monday 22:40 request under Monday–Friday 10:30–19:30 hours moves to Tuesday; allowing evening work in that project can bring it back to Monday. Due by remains the agreed deadline and does not move just because availability changed.
+The task form and task details show the hours that apply to your project. Automatic scheduling uses those hours by default. To work late once, choose **Allow for this task only** under **Outside working hours**. The exception keeps regular project hours, other bookings and fixed breaks intact.
+
+If you drag a task onto a full day, **Review changes** shows the next regular slot and an earlier option when time is free that day. Check the box to preview the earlier slot, then select **Apply**. In **Add a task**, use the earlier time offered below **Start at** or choose a time yourself. An exact start on the timeline outside working hours shows a warning before you apply it.
 
 Changing hours offers **Rebuild this project's future schedule** by default. Review the forecast changes and deadline warnings, then apply or cancel. Rebuilding retains other projects, pinned reservations and work already started; conflicts require review. Clear the checkbox to keep accepted reservations and use the new hours only for new planning. Original commitments, recorded time and original baseline calendars remain intact. A task intended for a later date is never pulled into today by a wider work period.
 

@@ -527,7 +527,7 @@ The Tauri release binary built successfully.
 
 Right-click or Shift+F10 opens the break menu from Planned or the live Actual card in Day and Week. Pause closes the current recording and clears the timer. Resume records a new interval at the time of the click. Ending a live break can resume eligible previous work. Ending a paused break leaves any current activity running. Shortening, moving or removing the planned break still requires review and preserves recorded time.
 
-The schema 8 upgrade test verifies a backup before schema 9, a pause across reopen, separate recordings and ending a paused break during other work. Five Chromium workflows passed with private data, including the existing task menu and pointer/keyboard break actions. The new workflow also verifies cancellation and application of a planned early end and removal with the recording history intact. `pnpm verify` and the Tauri release build passed.
+The schema 8 upgrade test verifies a backup before schema 9, a pause across reopen, separate recordings and ending a paused break during other work. Five Chromium workflows passed with private data, including the existing task menu and pointer/keyboard break actions. The new workflow also verifies cancellation and application of a planned early end and removal with the recording history intact. `pnpm verify` and the Tauri release build passed. The menu now says **Finish break…** for an active planned slot without a break timer, and **Finish break** for a running or paused break. The focused Chromium workflow verifies both labels, cancellation, Apply, and finishing with resume. `pnpm verify` passed after the label change.
 
 ## Resume after a planned finish
 
@@ -550,3 +550,115 @@ New Task can browse and search the configured Zoho project's OZT results, includ
 Use running OZT discovers a same-user OZT service and reuses its signed-in project. The isolated connection is still available for separate logins. Open Work sends one entry per reviewed allocation through OZT and keeps the remote ID in its own ledger. A changed project stops submission. A lost response requires reconciliation before replacement work can be sent.
 
 Open Work verification and both Chromium workflows passed, including the isolated profile path, a changed project, a confirmed remote ID, and a lost submission response. OZT's 53 tests and TypeScript check passed. A temporary Open Work workspace connected through the locally installed OZT service and listed 549 live Zoho tasks using the existing sign-in. Reviewed writes were tested with fixtures.
+
+## Zoho task status filter
+
+The task picker and project import list default to Active. The status menu shows named statuses from the fetched project and an All statuses option. The picker applies the status choice before searching and paging. OZT accepts an optional exact status name on the command line and local service.
+
+Open Work verification, the desktop build, and the Chromium picker, import, and running OZT workflows passed with private fixtures. The checks cover standard Closed, a custom closed status, a completed task, and older task responses. OZT's 53 tests and TypeScript check passed.
+
+## Direct Zoho Projects
+
+Open Work can sign in through a broker URL, select a portal and project by name, and call Zoho Projects without OZT. The task picker keeps its status filter. A direct project connection retains the verified account, portal and project. Moving existing OZT links revalidates their exact ticket IDs and keeps reviewed allocations and remote receipts on their original connection.
+
+Schema 11 backs up an existing workspace without rewriting its OZT entities. The Chromium fixture verifies device authorization and refresh, project and portal switching, exact ticket IDs, link migration, and submission to the reviewed project after switching to another. A lost receipt prevents replay. Four Chromium workflows passed, including the two legacy OZT paths and break controls. The local broker health check, `pnpm verify`, and the native desktop build passed. The authenticated workflow and submissions used fixtures.
+
+The Linux first-run check reproduces KWallet with no default collection. Open Work selects an app-specific wallet in that case and keeps reading existing entries in either wallet. The regression covers a missing default, an existing remembered sign-in and an unavailable wallet. A temporary workspace on the actual desktop passed the keyring preflight and got a device code from a private test broker. Wallet creation and credential storage on the actual desktop still require the user's authorization prompt. The Zoho Chromium workflow and `pnpm verify` passed again.
+
+## Add an existing task to Zoho
+
+The shared task menu shows **Add to Zoho…** for an unlinked task when a direct Zoho account is signed in. The user picks a project and task list. Creating the ticket copies the saved title and description and attaches the returned Zoho ID to the same local task. If Zoho fails to confirm creation, review the result before sending another request.
+
+Chromium verified the signed-out and linked menu states, project and task-list selection, the exact ID on the original task, recovery after reloading, and reviewed time export. The right-click and break menu workflows also passed. `pnpm verify` covered the schema 12 upgrade, including retirement of previous connectors with task links and submission receipts preserved. The Zoho tests used fixtures.
+
+## Zoho Projects popup
+
+The top-bar button is enabled when signed in. The popup shows sent tasks and lets users browse a Zoho project's task lists. Chromium verified both views, the signed-out state, a custom status update, and an upload of 21 minutes from 30 recorded minutes. A separate test verified that a recording across midnight can be uploaded by date and each portion can only be allocated once. The original recordings were verified after upload.
+
+The Zoho browser workflow and the existing right-click workflow passed in private workspaces. `pnpm verify` and the desktop build passed. The Zoho workflow used a fixture service.
+
+## General Zoho time from a task
+
+The task menu offers **Log time to Zoho…** when a signed-in user has confirmed time for that task. Chromium verified that a settled meeting produced a general timesheet entry in the selected project, with 20 minutes uploaded from a 15-minute recording. The fixture verified the original task and recording, the upload history after reload, and that the menu option disappears after sign-out.
+
+## Remember the Zoho publication destination
+
+Chromium verified that **Add to Zoho** restores the last confirmed project and task list for the signed-in account after a reload. Cancelling a different selection keeps the saved destination. Archiving the saved list requires an explicit replacement, including when only one other list is available. The workflow used a fixture Zoho service.
+
+## Import from the Zoho Projects popup
+
+Chromium verified that **Add to Open Work** opens the task form with the Zoho title and link filled in. Saving adds one linked task. On returning to Zoho tasks, the same row offers time review. The workflow used a fixture Zoho service.
+
+## Zoho sync review
+
+**From Open Work** separates Synced tasks from tasks with a pending ticket, field changes, or confirmed time to review. A general time upload can sync an unlinked task without creating a ticket. The field review shows the current Zoho title, description, or priority beside the Open Work value.
+
+Chromium verified creation from Unsynced, linked and general time uploads, corrected time requiring reconciliation, and the state after reload. The fixture changed the Zoho description during review and confirmed that Open Work rejected the stale update. A fresh review sent only the named fields and the task returned to Synced. `pnpm verify` passed. All Zoho writes used the fixture.
+
+**From Open Work** now shows Unsynced and Synced side by side above the task list. Chromium verified the Unsynced default, switching in both directions, search retention, and tasks appearing under Synced after a confirmed write. `pnpm verify` passed.
+
+## Images in task descriptions
+
+The task editor accepts images from the clipboard or file chooser. Task details show thumbnails with a larger preview. The editor removes images when the user saves. Schema 13 stores image bytes in SQLite alongside the task transaction and includes them in workspace backups.
+
+Chromium verified both ways to attach an image, persistence after reload, opening a preview, removing one image while preserving the other, and the existing text and scheduling workflow. Core tests verified the schema 12 backup during upgrade, rollback on an image write failure, and image recovery from a workspace backup. `pnpm verify` and the desktop build passed.
+
+## Linux screenshot paste
+
+The task description accepts image clipboard items even when the webview leaves the file list empty. On Linux, an image-only paste without webview data uses the GTK clipboard. **Paste image** also reads the desktop clipboard directly. Text paste still goes through the webview.
+
+Chromium exercised the image-item path with an empty file list. The rebuilt Linux app saved one image via Ctrl+V and a second via **Paste image** on a private X11 display with a generated clipboard image. The same native check preserved a plain-text paste into the description. `pnpm verify` passed. The usual workspace and clipboard were outside the test display.
+
+## Log missed task time
+
+Task details and the task action menu open a manual recording form already linked to the task. If a timer is active, the suggested end is rounded down to a whole minute at or before the timer's start. The form saves through the existing actual recording action with overlap checks.
+
+Chromium verified both entry points, an overlapping interval rejected without writes, a confirmed 20-minute entry attributed to the task and project, and a live timer that kept its session. `pnpm verify` passed and the Linux desktop executable built.
+
+**Replace overlapping recorded time** lets the task form use the existing split-and-supersede action for closed records. Chromium verified explicit selection, both preserved portions of the original interval, the exact time credited to the new task, and the continuing timer. The core test verified an open-timer conflict rolls back the entire change. `pnpm verify` passed.
+
+## Sync a new task to Zoho
+
+**Add a task** offers **Sync to Zoho** for signed-in users creating an unlinked task. It starts unchecked. Open Work saves the local task first. The local operation receipt retains its exact ID, including on replay. **Create & sync** uses the same project, list and publication checks as **Add to Zoho**.
+
+Chromium verified the signed-out, local-only and imported states, remembered selections, two same-name tasks with distinct links, and the controls at 1000 × 700. A rejected request preserved the chosen list and retried against the same local task. A lost response opened review without a second submission. The image and suggested-start workflows and `pnpm verify` also passed. Zoho checks used a private fixture service. No live tickets were created.
+
+## One-time scheduling outside working hours
+
+A day-board drop offers an earlier available slot when regular hours would move work to another day. **Allow for this task only** updates the preview before Apply. The task form uses the same reservation calculation. An exact start outside working hours shows the warning before Apply. Existing project and workspace calendars are unchanged.
+
+Chromium checked the regular and after-hours choices, switching back, cancelling, applying, creating another task after the first, reloading and rescheduling at an exact time. Five existing browser checks passed for project hours, start suggestions, moving between Scheduled and Unscheduled, split reservations with extra hours and unrelated overdue tasks. All used isolated workspaces.
+
+`pnpm verify` passed with 36 frontend and 133 Rust tests. The separate volume test remains ignored. Core coverage includes fixed events, project overrides, crossing midnight, undo, persistence and applying a regular slot after the alternative expired. The Linux desktop executable built without bundling. The new controls were exercised in Chromium only.
+
+## Later on the day board
+
+Only tasks the user sets aside appear in **Later**. Unscheduled moves save immediately. Moving a scheduled task to Later requires review before the app releases its remaining reservations. Starting or scheduling a task takes it out of Later.
+
+Five Chromium workflows passed in isolated workspaces. The Later check covered the collapsed drop target, task counts, keyboard and right-click actions, reopening the page, changing dates, canceling and applying schedule changes and dragging back into an empty Unscheduled list. The other checks covered existing board and timeline drops, unscheduling, task menus and one-time scheduling outside working hours.
+
+Schema 14 preserves existing tasks and defaults their Later flag to false. The upgrade test checked a populated version 13 fixture, its backup, restart, undo, active timer protection and settlement. `pnpm verify` passed with 36 frontend and 134 Rust tests. The separate volume test remains ignored. The Linux desktop executable built without bundling. Interaction checks used Chromium only.
+
+## Move unfinished work to another day
+
+A task can move after its planned start or finish. The day board and **Move to future day…** use the same schedule review. A live task pauses on confirmation. Undo restores the previous plan and keeps the recorded session.
+
+Seven Chromium workflows in isolated workspaces covered moving a running task, canceling and confirming, keyboard controls, reload, the day board, Later, exact drops, task menus, working hours and unrelated backlog. Two additional checks in Asia/Kolkata used a paused one-hour task. Moving it from yesterday to Today and dropping it at 14:00 on the same day both preserved 25m 36s in Actual and booked 34m 24s. The board counted only the new reservation.
+
+The original day now shows a **Moved to** entry with the old start and the destination date. Chromium checks covered opening the task from this entry, keeping it through reload, undoing the move and leaving same-day changes on one card. The earlier entry has no timer or drag controls and adds no planned time.
+
+Rust checks covered exact elapsed time through confirmation, split bookings, pins, deadlines, another active timer, restart and undo. `pnpm verify` passed with 36 frontend and 137 Rust tests. The separate volume test remains ignored. The Linux desktop app built without bundling. Interaction checks ran in Chromium only.
+
+## Undo a task move from the original day
+
+Right-clicking a moved entry or pressing **Shift+F10** opens the task menu with **Undo move** first. The action uses the saved schedule revision that introduced this task’s destination booking. It checks the task’s reservations before restoring the previous ones. It preserves recorded sessions, paused timers and other tasks.
+
+Chromium checks covered keyboard focus, dismissal, right-click, undo, moving the restored task again and the normal task menu. An isolated Asia/Kolkata workspace from the previous build retained the original card, paused state and actual work after undo and reload. Rust tests covered undo after another task moved and started, preserving a newer priority edit, rejecting a repeat undo and leaving an occupied slot untouched. `pnpm verify` passed with 36 frontend and 139 Rust tests. The separate volume test remains ignored. Interaction checks used Chromium only.
+
+## Overdue warnings for scheduled tasks
+
+The board, inspector and footer use the elapsed time since a confirmed due time. A split task counts once. Schedule review distinguishes a forecast overrun from an overdue task and retains timer cutoff warnings.
+
+Schema 15 defaults existing tasks to warnings off because earlier versions did not distinguish estimated due times from user selections. A populated schema 14 upgrade test checked the backup, task and plan. Rust tests also checked the warning setting when accepting and undoing deadline extensions.
+
+Seven isolated Chromium workflows passed, covering compact warnings, enabling a warning without moving a deadline, editing and clearing due times, reload, Unscheduled, Later, schedule review, auto-start cutoff repair and project hours. `pnpm verify` passed with 38 frontend and 140 Rust tests. The separate volume test remains ignored. The Linux desktop executable built without bundling. Native interaction was not tested.

@@ -14,7 +14,7 @@ The center timeline retains separate planned/actual lanes. Pointer move, bottom-
 
 Drag a pane divider, or focus it and use arrow keys, Home or End, to resize. Settings provides Follow system, Light and Dark themes. The native title bar supports dragging/double-click maximize and real minimize/maximize/close buttons. Browser development omits native window controls. Window operations have narrowly scoped Tauri permissions; the renderer still has no arbitrary filesystem, shell or SQL access.
 
-Reports can be edited, copied and saved as exact snapshots. CSV contains closed effective records; JSON retains complete history and may contain private notes. OZT remains optional and requires its own profile and separate explicit batch review.
+Reports can be edited, copied and saved as exact snapshots. CSV contains closed effective records; JSON retains complete history and may contain private notes. Zoho time exports require separate explicit review.
 
 The task tree/table shows at most 100 matching tasks; refine search for larger workspaces. The audit display and snapshot impact tail show the latest 200 entries; full history remains in SQLite and JSON export. The example workspace can be loaded only into an empty database and contains synthetic data.
 
@@ -28,7 +28,7 @@ A task may reserve several blocks when work spans a break, another reservation o
 
 The task editor's Due by field is an optional finish-by deadline. It never reserves a date. Select a task and choose Schedule task in the inspector, or use Schedule selected task from an empty day or command search. Choose Scheduled start, inspect the preview and Apply. The day view opens that date and displays the manual reservation. The reservation covers the current remaining estimate and splits around breaks/other reserved time. Other automatic placements may move; pinned work is preserved.
 
-Task rows, task details and schedule review distinguish Scheduled start, Forecast finish and Due by. Review shows real due-date values plus any overrun. Cancelling the proposal changes nothing. A concurrent workspace write invalidates it and requires a fresh preview. Existing deadline values are never reinterpreted as starts; revise/clear a mistaken deadline explicitly. After changing remaining effort, review the forecast and reservations again.
+Task rows, task details and schedule review distinguish Scheduled start, Forecast finish and Due by. Review shows due dates and flags forecast overruns for scheduled tasks with **Warn if overdue** enabled. The board and task details show elapsed overdue time only after the due time passes. Cancelling the proposal changes nothing. A concurrent workspace write invalidates it and requires a fresh preview. Existing deadline values are never reinterpreted as starts; revise/clear a mistaken deadline explicitly. After changing remaining effort, review the forecast and reservations again.
 
 ## Visible breaks and duration controls (0.1.4)
 
