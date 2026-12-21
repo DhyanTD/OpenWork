@@ -66,6 +66,7 @@ fn task(store: &mut Store, project: &Project, title: &str, start: i64, seconds: 
     apply(
         store,
         Action::CreateTask {
+            extend_hours: None,
             external: None,
             description: None,
             project_id: project.id.clone(),
@@ -574,6 +575,7 @@ fn rebuilding_project_hours_never_accepts_unrelated_backlog_as_reserved_work() {
     apply(
         &mut store,
         Action::CreateTask {
+            extend_hours: None,
             external: None,
             description: None,
             project_id: other.id,

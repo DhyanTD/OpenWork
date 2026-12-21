@@ -41,6 +41,7 @@ fn saved_images_are_atomic_and_restored_with_the_workspace() {
     assert_eq!(version, 12);
 
     let action = Action::CreateTask {
+        extend_hours: None,
         project_id: project,
         title: "Check attachment".into(),
         description: Some("Task text".into()),

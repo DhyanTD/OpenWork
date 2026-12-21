@@ -96,6 +96,7 @@ fn linked_task_creation_is_atomic_and_keeps_remote_metadata_separate() {
         zoho_synced: None,
     };
     let create = Action::CreateTask {
+        extend_hours: None,
         external: Some(link.clone()),
         title: "Local task title".into(),
         description: Some("Local notes".into()),

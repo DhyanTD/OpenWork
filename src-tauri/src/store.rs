@@ -1230,6 +1230,7 @@ mod timer_tests {
         apply(
             &mut store,
             Action::CreateTask {
+                extend_hours: None,
                 external: None,
                 description: None,
                 auto_start: Some(true),

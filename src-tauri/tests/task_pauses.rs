@@ -40,6 +40,7 @@ fn setup() -> (tempfile::TempDir, Store, Task) {
     execute(
         &mut store,
         Action::CreateTask {
+            extend_hours: None,
             external: None,
             description: None,
             auto_start: Some(true),

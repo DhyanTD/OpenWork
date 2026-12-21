@@ -87,6 +87,21 @@ pub fn close(state: &mut Workspace, at: i64) {
         segment.end = Some(at.max(segment.start));
     }
 }
+pub(crate) fn pause_task(state: &mut Workspace, segment_id: &str, at: i64) -> AppResult<()> {
+    let segment = active(state)
+        .filter(|segment| {
+            segment.id == segment_id
+                && segment.interruption_id.is_none()
+                && segment.activity.category == "focus"
+                && segment.activity.task_id.is_some()
+        })
+        .ok_or_else(|| AppError::new("validation", "This task is no longer running"))?;
+    validate_start_time(state, &segment.activity, at)?;
+    let task_id = segment.activity.task_id.clone().unwrap();
+    close(state, at);
+    state.meta.paused_task_ids.push(task_id);
+    Ok(())
+}
 fn stop(state: &mut Workspace, at: i64) {
     close(state, at);
     state.meta.resume_stack.clear();
@@ -173,6 +188,9 @@ fn deactivate_task(state: &mut Workspace, task_id: &str, at: i64) {
     state.meta.paused_task_ids.retain(|id| id != task_id);
     if let Some(task) = state.tasks.iter_mut().find(|t| t.id == task_id) {
         task.auto_start_at = None;
+        if task.deleted_at.is_some() || task.settled_at.is_some() {
+            task.later = false;
+        }
     }
     if active(state).is_some_and(|s| s.activity.task_id.as_deref() == Some(task_id)) {
         close(state, due_timer_limit(state, at).unwrap_or(at));
@@ -262,7 +280,8 @@ fn start(
         .iter_mut()
         .find(|t| Some(&t.id) == activity.task_id.as_ref())
     {
-        if task.auto_start_at.take().is_some() {
+        if task.auto_start_at.take().is_some() || task.later {
+            task.later = false;
             task.version += 1;
         }
     }
@@ -380,6 +399,12 @@ fn label(action: &Action) -> (String, String) {
         | Action::Reconcile { reason, .. }
         | Action::Interrupt { reason, .. } => reason.clone(),
         Action::SaveProject { reason, .. } => reason.clone(),
+        Action::SetTaskLater { later, .. } => if *later {
+            "Moved to Later"
+        } else {
+            "Moved to Unscheduled"
+        }
+        .into(),
         _ => kind.replace('_', " "),
     };
     (kind, reason)
@@ -431,7 +456,8 @@ fn update_work_dates(state: &mut Workspace, proposed: &[Block], anchor: i64, at:
             {
                 task.auto_start_at = Some(start.max(at));
             }
-            if task.planned_start != Some(start) {
+            if task.planned_start != Some(start) || task.later {
+                task.later = false;
                 task.planned_start = Some(start);
                 task.version += 1;
             }
@@ -489,6 +515,34 @@ pub fn apply(state: &mut Workspace, action: Action, at: i64) -> AppResult<Option
         )?,
         Action::SaveEvent { .. } => serde_json::to_string(&state.events)?,
         Action::EditInterruption { .. } => serde_json::to_string(&state.interruptions)?,
+        Action::SetTaskLater { task_id, .. } => {
+            let task = state
+                .tasks
+                .iter()
+                .find(|t| &t.id == task_id)
+                .ok_or_else(|| AppError::new("validation", "Task not found"))?;
+            if task.deleted_at.is_some()
+                || task.settled_at.is_some()
+                || task.status == "done"
+                || !crate::projects::available(state, &task.project_id)
+                || task.planned_start.is_some()
+                || state
+                    .meta
+                    .plan
+                    .iter()
+                    .any(|b| &b.task_id == task_id && b.end > at)
+                || active(state).is_some_and(|s| s.activity.task_id.as_ref() == Some(task_id))
+            {
+                return Err(AppError::new(
+                    "validation",
+                    "Choose an unscheduled task with no running timer.",
+                ));
+            }
+            serde_json::to_string(&Action::SetTaskLater {
+                task_id: task_id.clone(),
+                later: task.later,
+            })?
+        }
         Action::PauseTask { .. } => serde_json::to_string(&active(state))?,
         Action::ResumeTask { .. } => serde_json::to_string(&state.meta.paused_task_ids)?,
         _ => serde_json::to_string(&state.meta.plan)?,
@@ -568,6 +622,7 @@ pub fn apply(state: &mut Workspace, action: Action, at: i64) -> AppResult<Option
                 version: 0,
                 external: Some(external),
                 zoho_create: None,
+                later: false,
             });
         }
         Action::SaveEvent {
@@ -635,6 +690,7 @@ pub fn apply(state: &mut Workspace, action: Action, at: i64) -> AppResult<Option
             crate::projects::save(state, &project, replan, &reason, anchor, at)?;
         }
         Action::CreateTask {
+            extend_hours,
             auto_start,
             project_id,
             title,
@@ -697,10 +753,17 @@ pub fn apply(state: &mut Workspace, action: Action, at: i64) -> AppResult<Option
                 version: 0,
                 external,
                 zoho_create: None,
+                later: false,
             });
             if let Some(start) = planned_start {
                 let task_id = state.tasks.last().unwrap().id.clone();
-                task_planning::reserve(state, &task_id, start, at)?;
+                task_planning::reserve_with_hours(
+                    state,
+                    &task_id,
+                    start,
+                    at,
+                    extend_hours.unwrap_or(false),
+                )?;
             }
         }
         Action::EditTask {
@@ -760,7 +823,10 @@ pub fn apply(state: &mut Workspace, action: Action, at: i64) -> AppResult<Option
             if let Some(schedule) = &schedule {
                 task.planned_start = match schedule {
                     TaskSchedule::Backlog => None,
-                    TaskSchedule::Start { at } => Some(*at),
+                    TaskSchedule::Start { at, .. } => {
+                        task.later = false;
+                        Some(*at)
+                    }
                 };
             }
             task.warn_if_overdue = deadline.is_some()
@@ -808,9 +874,16 @@ pub fn apply(state: &mut Workspace, action: Action, at: i64) -> AppResult<Option
                     TaskSchedule::Backlog => {
                         state.meta.plan.retain(|b| b.task_id != id || b.end <= at)
                     }
-                    TaskSchedule::Start { at: start } => {
-                        task_planning::reserve(state, &id, start, at)?
-                    }
+                    TaskSchedule::Start {
+                        at: start,
+                        extend_hours,
+                    } => task_planning::reserve_with_hours(
+                        state,
+                        &id,
+                        start,
+                        at,
+                        extend_hours.unwrap_or(false),
+                    )?,
                 }
             }
             if enable_auto_start {
@@ -825,6 +898,11 @@ pub fn apply(state: &mut Workspace, action: Action, at: i64) -> AppResult<Option
                 before: old,
                 after: serde_json::to_string(state.tasks.iter().find(|t| t.id == id).unwrap())?,
             }));
+        }
+        Action::SetTaskLater { task_id, later } => {
+            let task = state.tasks.iter_mut().find(|t| t.id == task_id).unwrap();
+            task.later = later;
+            task.version += 1;
         }
         Action::UpdateTask {
             id: task_id,
@@ -906,20 +984,7 @@ pub fn apply(state: &mut Workspace, action: Action, at: i64) -> AppResult<Option
             }
             start(state, activity, at, None)?;
         }
-        Action::PauseTask { segment_id } => {
-            let segment = active(state)
-                .filter(|segment| {
-                    segment.id == segment_id
-                        && segment.interruption_id.is_none()
-                        && segment.activity.category == "focus"
-                        && segment.activity.task_id.is_some()
-                })
-                .ok_or_else(|| AppError::new("validation", "This task is no longer running"))?;
-            validate_start_time(state, &segment.activity, at)?;
-            let task_id = segment.activity.task_id.clone().unwrap();
-            close(state, at);
-            state.meta.paused_task_ids.push(task_id);
-        }
+        Action::PauseTask { segment_id } => pause_task(state, &segment_id, at)?,
         Action::ResumeTask { task_id } => {
             if active(state).is_some() {
                 return Err(AppError::new(
@@ -1314,6 +1379,10 @@ pub fn apply(state: &mut Workspace, action: Action, at: i64) -> AppResult<Option
         } => {
             text(&reason, "Schedule reason")?;
             timeline::validate_time(state, at, &edit)?;
+            // A live timer keeps counting during review. Reserve only what is
+            // still left when the user confirms the move.
+            let pause = timeline::moving_session(state, &edit).map(|s| s.id.clone());
+            let anchor = if pause.is_some() { at } else { anchor };
             let mut proposed = timeline::preview(state, anchor, &edit)?;
             if let TimelineEdit::MoveRemaining { remainder_id, .. } = &edit {
                 let break_id = format!("break-{remainder_id}");
@@ -1341,6 +1410,9 @@ pub fn apply(state: &mut Workspace, action: Action, at: i64) -> AppResult<Option
                     "schedule_conflict",
                     proposed.conflicts.join(". "),
                 ));
+            }
+            if let Some(segment_id) = pause {
+                pause_task(state, &segment_id, at)?;
             }
             for task in &proposed.task_changes {
                 if let Some(current) = state.tasks.iter_mut().find(|t| t.id == task.id) {
@@ -1490,7 +1562,12 @@ pub fn apply(state: &mut Workspace, action: Action, at: i64) -> AppResult<Option
         }
     }
     state.meta.version += 1;
-    let forecast = checkpoint(state, at, &reason);
+    // Filing a task on the board must not record unrelated forecast shifts.
+    let forecast = if kind == "set_task_later" {
+        None
+    } else {
+        checkpoint(state, at, &reason)
+    };
     state.audit.push(Arc::new(Audit {
         id: id(),
         sequence: state.audit.len() as u64 + 1,
@@ -1610,6 +1687,7 @@ fn demo(state: &mut Workspace, at: i64) -> AppResult<()> {
             version: 0,
             external: None,
             zoho_create: None,
+            later: false,
         });
     }
     state.projects = vec![project, client];

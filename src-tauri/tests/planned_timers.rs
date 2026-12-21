@@ -36,6 +36,7 @@ fn setup() -> (tempfile::TempDir, Store, Activity) {
     apply(
         &mut store,
         Action::CreateTask {
+            extend_hours: None,
             external: None,
             description: None,
             project_id: project_id.clone(),
@@ -496,7 +497,10 @@ fn background_worker_stops_at_planned_finish_without_renderer_requests() {
             reason: "Three second worker fixture".into(),
             timer_mode: None,
             priority: None,
-            schedule: Some(TaskSchedule::Start { at }),
+            schedule: Some(TaskSchedule::Start {
+                at,
+                extend_hours: None,
+            }),
         },
         at,
     );

@@ -183,6 +183,7 @@ fn start_suggestion_skips_the_live_cutoff_and_chained_bookings() {
             &id(),
             store.state.meta.version,
             Action::CreateTask {
+                extend_hours: None,
                 external: None,
                 description: None,
                 project_id: project_id.clone(),

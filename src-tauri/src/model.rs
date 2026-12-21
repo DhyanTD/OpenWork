@@ -53,6 +53,8 @@ pub struct Task {
     #[serde(default)]
     pub planned_start: Option<i64>,
     #[serde(default)]
+    pub later: bool,
+    #[serde(default)]
     pub created_at: i64,
     #[serde(default)]
     pub settled_at: Option<i64>,
@@ -149,7 +151,12 @@ impl Task {
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum TaskSchedule {
     Backlog,
-    Start { at: i64 },
+    Start {
+        at: i64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        extend_hours: Option<bool>,
+    },
 }
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, TS)]
 pub struct CalendarEvent {
@@ -181,7 +188,16 @@ pub enum TimelineEdit {
         start: Option<i64>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[ts(optional)]
+        move_to_day: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        later: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
         exact: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        extend_hours: Option<bool>,
     },
     MoveRemaining {
         reservation_id: String,
@@ -658,6 +674,9 @@ pub enum Action {
         planned_start: Option<i64>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[ts(optional)]
+        extend_hours: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
         external: Option<ExternalTask>,
     },
     EditTask {
@@ -687,6 +706,10 @@ pub enum Action {
         #[serde(default)]
         #[ts(optional)]
         schedule: Option<TaskSchedule>,
+    },
+    SetTaskLater {
+        task_id: String,
+        later: bool,
     },
     UpdateTask {
         id: String,

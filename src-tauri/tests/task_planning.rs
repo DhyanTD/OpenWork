@@ -41,6 +41,7 @@ fn create(store: &mut Store, start: Option<i64>) -> Task {
     apply(
         store,
         Action::CreateTask {
+            extend_hours: None,
             external: None,
             description: None,
             auto_start: None,
@@ -116,9 +117,12 @@ fn unscheduling_preserves_elapsed_reservations_and_recorded_work() {
     let task = create(&mut store, Some(at(11, 0)));
     let other = create(&mut store, Some(at(12, 0)));
     let edit = TimelineEdit::TaskSchedule {
+        move_to_day: None,
+        later: None,
         task_id: task.id.clone(),
         start: None,
         exact: None,
+        extend_hours: None,
     };
     apply(&mut store, start(&task), at(11, 0));
     assert!(timeline::preview(&store.state, at(11, 5), &edit).is_err());

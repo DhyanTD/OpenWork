@@ -123,15 +123,7 @@ fn reflow(
         if extend_hours && from < day_end {
             windows.push((edit_day.max(from), day_end));
         }
-        windows.sort_unstable();
-        let mut merged: Vec<(i64, i64)> = vec![];
-        for (start, end) in windows {
-            if let Some(last) = merged.last_mut().filter(|last| last.1 >= start) {
-                last.1 = last.1.max(end);
-            } else {
-                merged.push((start, end));
-            }
-        }
+        let merged = planner::merge_windows(windows);
         let busy: Vec<_> = occupied.iter().chain(&claims).copied().collect();
         for (index, (start, end)) in planner::subtract(merged, &busy).into_iter().enumerate() {
             let used = (end.min(horizon) - start).min(need);
@@ -167,14 +159,42 @@ fn reflow(
     Ok((offer_extension, conflicts))
 }
 
-fn preview_task_schedule(
-    state: &Workspace,
-    at: i64,
-    edit: &TimelineEdit,
-    task_id: &str,
-    start: Option<i64>,
-    exact: bool,
-) -> AppResult<Preview> {
+pub(crate) fn moving_session<'a>(state: &'a Workspace, edit: &TimelineEdit) -> Option<&'a Segment> {
+    let TimelineEdit::TaskSchedule {
+        task_id,
+        start,
+        move_to_day,
+        ..
+    } = edit
+    else {
+        return None;
+    };
+    actions::active(state).filter(|s| {
+        (start.is_some() || move_to_day.is_some()) && s.activity.task_id.as_ref() == Some(task_id)
+    })
+}
+
+fn preview_task_schedule(state: &Workspace, at: i64, edit: &TimelineEdit) -> AppResult<Preview> {
+    let TimelineEdit::TaskSchedule {
+        task_id,
+        start,
+        move_to_day,
+        exact,
+        extend_hours,
+        later,
+    } = edit
+    else {
+        unreachable!()
+    };
+    let task_id = task_id.as_str();
+    let mut start = *start;
+    let exact = exact.unwrap_or(false);
+    let mut extend_hours = extend_hours.unwrap_or(false);
+    let later = later.unwrap_or(false);
+    let booking = start.is_some() || move_to_day.is_some();
+    if later && booking {
+        return Err(AppError::new("validation", "Choose Later or a start time."));
+    }
     let index = state
         .tasks
         .iter()
@@ -182,8 +202,9 @@ fn preview_task_schedule(
             task.id == task_id && task.plannable() && projects::available(state, &task.project_id)
         })
         .ok_or_else(|| AppError::new("validation", "Choose an open task"))?;
-    if actions::active(state)
-        .is_some_and(|segment| segment.activity.task_id.as_deref() == Some(task_id))
+    if !booking
+        && actions::active(state)
+            .is_some_and(|segment| segment.activity.task_id.as_deref() == Some(task_id))
     {
         return Err(AppError::new(
             "validation",
@@ -191,11 +212,14 @@ fn preview_task_schedule(
         ));
     }
     let future = |block: &Block| block.task_id == task_id && block.end > at;
-    let scheduled = state.meta.plan.iter().any(|block| {
-        block.task_id == task_id && (state.tasks[index].planned_start.is_some() || future(block))
-    });
-    let rescheduling = exact && start.is_some();
-    if !rescheduling && scheduled == start.is_some() {
+    // An intended start can exist before its first block has been reserved.
+    let scheduled = (later && state.tasks[index].planned_start.is_some())
+        || state.meta.plan.iter().any(|block| {
+            block.task_id == task_id
+                && (state.tasks[index].planned_start.is_some() || future(block))
+        });
+    let rescheduling = move_to_day.is_some() || (exact && start.is_some());
+    if !rescheduling && scheduled == booking {
         return Err(AppError::new(
             "validation",
             "This task's schedule has already changed",
@@ -213,14 +237,50 @@ fn preview_task_schedule(
         ));
     }
     let mut next = state.clone();
+    if let Some(segment) = moving_session(state, edit) {
+        actions::pause_task(&mut next, &segment.id, at)?;
+    }
     next.meta.plan.retain_mut(|block| {
         if block.task_id == task_id {
             block.end = block.end.min(at);
         }
         block.task_id != task_id || block.end > block.start
     });
+    // Look for capacity after releasing this task in the draft. On Apply
+    // the reviewed start is already populated, including any hours override.
+    if let (Some(day), None) = (move_to_day, start) {
+        let calendar = &next.meta.calendar;
+        if planner::day_bounds(day, calendar)?.1 <= at {
+            return Err(AppError::new("validation", "Choose today or a future day."));
+        }
+        let suggested = task_timing::suggest_start(&next, at, day, &next.tasks[index].project_id)?;
+        extend_hours |= suggested.regular.is_none();
+        let slot = suggested
+            .outside_hours
+            .or(suggested.regular)
+            .ok_or_else(|| AppError::new("validation", "No available start within 90 days."))?;
+        start = Some(planner::parse_local(&slot, calendar)?);
+    }
+    let mut outside_hours = None;
+    let mut exact_outside = false;
     let reason = if let Some(start) = start {
-        task_planning::reserve(&mut next, task_id, start, at)?;
+        let task = &state.tasks[index];
+        outside_hours = task_planning::outside_hours_option(
+            state,
+            Some(task_id),
+            &task.project_id,
+            at,
+            start,
+            planner::remaining_millis(task, &state.segments, at),
+        )?;
+        // An explicit drop outside hours is reviewed at that time. A busy
+        // start still fails the exact check below. Board suggestions stay opt-in.
+        if exact && outside_hours.is_some() {
+            let calendar = projects::calendar(state, &task.project_id);
+            exact_outside = planner::working_millis(&calendar, start, start.saturating_add(1)) == 0;
+        }
+        let extend_hours = extend_hours || exact_outside;
+        task_planning::reserve_with_hours(&mut next, task_id, start, at, extend_hours)?;
         let booked_start = next
             .meta
             .plan
@@ -237,11 +297,13 @@ fn preview_task_schedule(
         if exact && booked_start != start {
             return Err(AppError::new(
                 "schedule_conflict",
-                "That start is outside working time or already reserved. Choose another start.",
+                "That start is already reserved or falls in a break. Choose another start.",
             ));
         }
         next.tasks[index].planned_start = Some(booked_start);
-        if exact {
+        if extend_hours && outside_hours.is_some() {
+            "Scheduled outside working hours for this task only"
+        } else if exact {
             "Scheduled task from selected start"
         } else {
             "Scheduled from the day board"
@@ -249,8 +311,13 @@ fn preview_task_schedule(
     } else {
         next.tasks[index].planned_start = None;
         next.tasks[index].auto_start_at = None;
-        "Moved to Unscheduled"
+        if later {
+            "Moved to Later"
+        } else {
+            "Moved to Unscheduled"
+        }
     };
+    next.tasks[index].later = later;
     next.tasks[index].version += 1;
     let mut result = planner::current(&next, at, reason)?;
     // Other bookings stay accepted as-is. The planner contributes an effort forecast only.
@@ -262,8 +329,26 @@ fn preview_task_schedule(
     result
         .deadline_options
         .retain(|option| start.is_some() && option.task_id == task_id);
+    result.offer_hours_extension = outside_hours.is_some() && !exact_outside;
+    result.outside_hours = outside_hours;
+    // The earlier, optional slot may expire during review. Apply should validate
+    // the chosen reservation, not an alternative the user left unchecked.
+    let mut reviewed = edit.clone();
+    if let TimelineEdit::TaskSchedule {
+        start,
+        extend_hours: reviewed_hours,
+        ..
+    } = &mut reviewed
+    {
+        if !extend_hours || start.is_none() {
+            *start = next.tasks[index].planned_start;
+        }
+        if extend_hours {
+            *reviewed_hours = Some(true);
+        }
+    }
     result.task_changes.push(next.tasks.swap_remove(index));
-    result.edit = Some(edit.clone());
+    result.edit = Some(reviewed);
     Ok(result)
 }
 
@@ -425,6 +510,9 @@ pub fn schedule_task(state: &Workspace, at: i64, task_id: &str, start: i64) -> A
         state,
         at,
         &TimelineEdit::TaskSchedule {
+            move_to_day: None,
+            later: None,
+            extend_hours: None,
             task_id: task_id.into(),
             start: Some(start),
             exact: Some(true),
@@ -440,13 +528,8 @@ pub fn preview(state: &Workspace, at: i64, edit: &TimelineEdit) -> AppResult<Pre
         ));
     }
     validate_time(state, at, edit)?;
-    if let TimelineEdit::TaskSchedule {
-        task_id,
-        start,
-        exact,
-    } = edit
-    {
-        return preview_task_schedule(state, at, edit, task_id, *start, exact.unwrap_or(false));
+    if matches!(edit, TimelineEdit::TaskSchedule { .. }) {
+        return preview_task_schedule(state, at, edit);
     }
     if let TimelineEdit::MoveRemaining {
         reservation_id,
@@ -490,6 +573,7 @@ pub fn preview(state: &Workspace, at: i64, edit: &TimelineEdit) -> AppResult<Pre
         .collect();
     let mut task_changes = vec![];
     let mut offer_hours_extension = false;
+    let mut outside_hours = None;
     let mut reflow_conflicts = vec![];
     match edit {
         TimelineEdit::TaskSchedule { .. } | TimelineEdit::MoveRemaining { .. } => unreachable!(),
@@ -627,12 +711,16 @@ pub fn preview(state: &Workspace, at: i64, edit: &TimelineEdit) -> AppResult<Pre
             if block.start != original.start || block.end != original.end {
                 let calendar = crate::projects::calendar(&candidate, &project_id);
                 let start = block.start.max(at);
-                let outside_hours =
-                    planner::working_millis(&calendar, start, block.end) < block.end - start;
+                if planner::working_millis(&calendar, start, block.end) < block.end - start {
+                    outside_hours = Some(OutsideHours {
+                        start: block.start,
+                        finish: block.end,
+                    });
+                }
                 let extend_hours = extend_hours.unwrap_or(false);
                 let (limited_by_hours, conflicts) =
                     reflow(&candidate, at, block, extend_hours, &mut placements)?;
-                offer_hours_extension = outside_hours || limited_by_hours || extend_hours;
+                offer_hours_extension = outside_hours.is_some() || limited_by_hours || extend_hours;
                 reflow_conflicts = conflicts;
             }
             let mut changed = block.clone();
@@ -669,6 +757,7 @@ pub fn preview(state: &Workspace, at: i64, edit: &TimelineEdit) -> AppResult<Pre
     result.task_changes = task_changes;
     result.conflicts.extend(reflow_conflicts);
     result.offer_hours_extension = offer_hours_extension;
+    result.outside_hours = outside_hours;
     // Compare at the same instant and with the same task scope as the edit.
     let before = planner::schedule(
         &scoped,

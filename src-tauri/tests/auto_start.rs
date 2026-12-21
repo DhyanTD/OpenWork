@@ -41,6 +41,7 @@ fn create(store: &mut Store, at: i64, start: i64, due: i64) -> Task {
     apply(
         store,
         Action::CreateTask {
+            extend_hours: None,
             external: None,
             description: None,
             auto_start: Some(true),
@@ -168,6 +169,7 @@ fn manual_start_consumes_pending_and_disabling_or_inactive_tasks_cannot_start() 
             &id(),
             store.state.meta.version,
             Action::CreateTask {
+                extend_hours: None,
                 external: None,
                 description: None,
                 auto_start: Some(true),
