@@ -500,6 +500,161 @@ fn manual_replacement_preserves_a_running_timer_and_closed_records_on_conflict()
 }
 
 #[test]
+fn missed_pause_shortens_a_timer_even_after_a_manual_split() {
+    for split in [false, true] {
+        let (dir, mut store, task) = setup();
+        let start = time(12, 21) + 57_500;
+        let end = time(13, 0);
+        let recorded_end = time(13, 26) + 36_000;
+        let at = time(13, 27);
+        apply(
+            &mut store,
+            Action::Start {
+                activity: activity(&task),
+            },
+            start,
+        );
+        apply(
+            &mut store,
+            Action::Start {
+                activity: Activity {
+                    task_id: None,
+                    title: "Other work".into(),
+                    ..activity(&task)
+                },
+            },
+            recorded_end,
+        );
+        if split {
+            apply(
+                &mut store,
+                Action::Manual {
+                    activity: activity(&task),
+                    start: time(12, 56),
+                    end,
+                    approximate: false,
+                    replace_overlaps: true,
+                    reason: "Tried to fix a late stop".into(),
+                },
+                at,
+            );
+        }
+        let before = store.snapshot("2026-10-30", at).unwrap();
+        assert_eq!(
+            before.task_times[&task].confirmed_millis,
+            recorded_end - start
+        );
+        let tail = before
+            .state
+            .segments
+            .iter()
+            .find(|s| s.end == Some(recorded_end))
+            .unwrap();
+        let connection = connection(&mut store);
+        allocate(
+            &mut store,
+            &connection,
+            vec![tail.id.clone()],
+            "2026-10-30",
+            at,
+        );
+        apply(
+            &mut store,
+            Action::TrimTaskTime {
+                task_id: task.clone(),
+                start,
+                recorded_end,
+                end,
+            },
+            at,
+        );
+        let after = store.snapshot("2026-10-30", at).unwrap();
+        assert_eq!(after.active, before.active);
+        assert_eq!(after.state.meta.plan, before.state.meta.plan);
+        assert_eq!(after.task_times[&task].confirmed_millis, end - start);
+        assert_eq!(after.state.allocations[0].state, "review_required");
+        assert!(after
+            .state
+            .segments
+            .iter()
+            .filter(|s| s.activity.task_id.as_ref() == Some(&task))
+            .all(|s| s.end.unwrap() <= end));
+        assert!(store
+            .state
+            .segments
+            .iter()
+            .any(|s| s.id == tail.id && s.superseded));
+        assert_eq!(store.state.audit.last().unwrap().kind, "trim_task_time");
+        drop(store);
+        let store = Store::open(dir.path()).unwrap();
+        assert_eq!(
+            store.snapshot("2026-10-30", at).unwrap().task_times[&task].confirmed_millis,
+            end - start
+        );
+    }
+}
+
+#[test]
+fn missed_pause_rejects_gaps_other_work_and_open_timers_atomically() {
+    let (_dir, mut store, task) = setup();
+    apply(
+        &mut store,
+        Action::Start {
+            activity: activity(&task),
+        },
+        time(9, 0),
+    );
+    apply(&mut store, Action::Stop, time(9, 10));
+    apply(
+        &mut store,
+        Action::Start {
+            activity: activity(&task),
+        },
+        time(9, 15),
+    );
+    apply(
+        &mut store,
+        Action::Start {
+            activity: Activity {
+                task_id: None,
+                ..activity(&task)
+            },
+        },
+        time(9, 30),
+    );
+    apply(
+        &mut store,
+        Action::Start {
+            activity: activity(&task),
+        },
+        time(9, 35),
+    );
+    let before = store.state.clone();
+    for (from, to, stop) in [
+        (0, 30, 5),
+        (15, 35, 20),
+        (35, 45, 40),
+        (15, 30, 15),
+        (15, 30, 31),
+        (15, 25, 20),
+    ] {
+        let result = store.execute_at(
+            &id(),
+            before.meta.version,
+            Action::TrimTaskTime {
+                task_id: task.clone(),
+                start: time(9, from),
+                recorded_end: time(9, to),
+                end: time(9, stop),
+            },
+            time(9, 50),
+        );
+        assert!(result.is_err());
+        assert_eq!(store.state, before);
+    }
+}
+
+#[test]
 fn day_view_includes_after_hours_actual_work() {
     let (_d, mut store, task) = setup();
     let empty = store.snapshot("2026-10-30", time(9, 0)).unwrap();

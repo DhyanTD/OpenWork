@@ -345,7 +345,7 @@ fn validate_interval(
     }
     Ok(())
 }
-fn split_overlaps(state: &mut Workspace, start: i64, end: i64, at: i64) -> Vec<String> {
+fn split_overlaps(state: &mut Workspace, start: i64, end: i64, at: i64) {
     let mut additions = vec![];
     let mut replaced = vec![];
     for s in state
@@ -354,7 +354,7 @@ fn split_overlaps(state: &mut Workspace, start: i64, end: i64, at: i64) -> Vec<S
         .filter(|s| !s.superseded && s.end.is_some())
     {
         let old_end = s.end.unwrap_or(at);
-        if start >= old_end || end <= s.start {
+        if start >= old_end || end <= s.start || old_end <= s.start {
             continue;
         }
         let s = Arc::make_mut(s);
@@ -373,7 +373,73 @@ fn split_overlaps(state: &mut Workspace, start: i64, end: i64, at: i64) -> Vec<S
         }
     }
     state.segments.extend(additions);
-    replaced
+    for allocation in &mut state.allocations {
+        if allocation
+            .segment_ids
+            .iter()
+            .any(|id| replaced.contains(id))
+        {
+            if allocation.state != "submitting" {
+                allocation.state = "review_required".into();
+            }
+            allocation.error = Some(
+                "Source work was superseded. Reconcile before replacing exported work.".into(),
+            );
+        }
+    }
+}
+
+// A previous manual entry can split one timer into several adjacent records.
+// Only shorten the exact, uninterrupted run reviewed in the task dialog.
+fn trim_task_time(
+    state: &mut Workspace,
+    task_id: &str,
+    start: i64,
+    recorded_end: i64,
+    end: i64,
+    at: i64,
+) -> AppResult<()> {
+    if end <= start || end >= recorded_end || recorded_end > at {
+        return Err(AppError::new(
+            "validation",
+            "Choose an earlier end within the recorded session.",
+        ));
+    }
+    let mut records: Vec<_> = state
+        .segments
+        .iter()
+        .filter(|s| {
+            !s.superseded
+                && s.start < recorded_end
+                && s.end.is_none_or(|until| until > start && until > s.start)
+        })
+        .collect();
+    records.sort_unstable_by_key(|s| s.start);
+    let mut cursor = start;
+    for record in records {
+        if record.start != cursor
+            || record.activity.task_id.as_deref() != Some(task_id)
+            || record.activity.category != "focus"
+            || record.interruption_id.is_some()
+            || !matches!(record.status.as_str(), "confirmed" | "approximate")
+        {
+            return Err(AppError::new(
+                "validation",
+                "Choose one continuous recording of this task.",
+            ));
+        }
+        cursor = record.end.ok_or_else(|| {
+            AppError::new("validation", "Pause the timer before correcting its end.")
+        })?;
+    }
+    if cursor != recorded_end {
+        return Err(AppError::new(
+            "validation",
+            "Review the recorded time again.",
+        ));
+    }
+    split_overlaps(state, end, recorded_end, at);
+    Ok(())
 }
 fn label(action: &Action) -> (String, String) {
     // Keep the legacy command compatible, but name the recorded action for both policies.
@@ -399,6 +465,7 @@ fn label(action: &Action) -> (String, String) {
         | Action::Reconcile { reason, .. }
         | Action::Interrupt { reason, .. } => reason.clone(),
         Action::SaveProject { reason, .. } => reason.clone(),
+        Action::TrimTaskTime { .. } => "Corrected a missed pause".into(),
         Action::SetTaskLater { later, .. } => if *later {
             "Moved to Later"
         } else {
@@ -1238,22 +1305,7 @@ pub fn apply(state: &mut Workspace, action: Action, at: i64) -> AppResult<Option
             text(&reason, "Correction reason")?;
             validate_activity(state, &mut activity)?;
             if replace_overlaps {
-                let replaced = split_overlaps(state, from, end, at);
-                for allocation in &mut state.allocations {
-                    if allocation
-                        .segment_ids
-                        .iter()
-                        .any(|id| replaced.contains(id))
-                    {
-                        if allocation.state != "submitting" {
-                            allocation.state = "review_required".into();
-                        }
-                        allocation.error = Some(
-                            "Source work was superseded. Reconcile before replacing exported work."
-                                .into(),
-                        );
-                    }
-                }
+                split_overlaps(state, from, end, at);
             }
             validate_interval(state, from, end, at, None)?;
             state.segments.push(Arc::new(Segment {
@@ -1274,6 +1326,12 @@ pub fn apply(state: &mut Workspace, action: Action, at: i64) -> AppResult<Option
                 superseded: false,
             }));
         }
+        Action::TrimTaskTime {
+            task_id,
+            start,
+            recorded_end,
+            end,
+        } => trim_task_time(state, &task_id, start, recorded_end, end, at)?,
         Action::CorrectSegment {
             id: old_id,
             mut activity,

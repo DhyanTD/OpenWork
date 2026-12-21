@@ -770,6 +770,12 @@ pub enum Action {
         replace_overlaps: bool,
         reason: String,
     },
+    TrimTaskTime {
+        task_id: String,
+        start: i64,
+        recorded_end: i64,
+        end: i64,
+    },
     CorrectSegment {
         id: String,
         activity: Activity,
