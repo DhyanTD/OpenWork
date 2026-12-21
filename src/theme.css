@@ -126,7 +126,8 @@ body {
   }
 }
 @container planner (min-width:1450px) {
-  .day-workspace {
+  .day-workspace,
+  .recovery-banner {
     --pad: 30px;
     --gap: 24px;
     --vertical: 28px;
@@ -134,6 +135,7 @@ body {
 }
 @container planner (max-width:1110px) {
   .day-workspace,
+  .recovery-banner,
   .window-chrome,
   .statusbar {
     --pad: 18px;
@@ -147,6 +149,7 @@ body {
 }
 @container planner (max-width:950px) {
   .day-workspace,
+  .recovery-banner,
   .window-chrome,
   .statusbar {
     --pad: 14px;
@@ -161,7 +164,8 @@ body {
   }
 }
 @container planner (max-width:760px) {
-  .day-workspace {
+  .day-workspace,
+  .recovery-banner {
     --inner: 16px;
     --pad: 18px;
     --timeline-pad: 14px;
@@ -169,7 +173,8 @@ body {
   }
 }
 @container planner (max-width:590px) {
-  .day-workspace {
+  .day-workspace,
+  .recovery-banner {
     --pad: 12px;
     --inner: 13px;
     --timeline-pad: 10px;
