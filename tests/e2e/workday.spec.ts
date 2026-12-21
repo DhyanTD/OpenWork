@@ -3200,6 +3200,7 @@ test("a live task visibly grows from its planned finish through drag review appl
 test("a missed deadline freezes gap displays and offers bounded review without inventing work", async ({
   page,
 }, testInfo) => {
+  await page.emulateMedia({ colorScheme: "dark" });
   await page.goto("/");
   const request = async (body: Request): Promise<Reply> => {
     const response = await page.request.post("/__openwork", { data: body });
@@ -3274,6 +3275,11 @@ test("a missed deadline freezes gap displays and offers bounded review without i
   const heartbeat = unresolved.state.meta.heartbeat;
   const session = unresolved.active!;
   await page.reload();
+  const banner = page.getByRole("alert");
+  await expect(banner).toHaveAttribute("data-highlighted", "true");
+  await expect(banner).toContainText(
+    `Confirmed through ${clock(heartbeat, "UTC")}`,
+  );
   await page.getByLabel("Timeline date", { exact: true }).fill(date);
   await expect(page.getByRole("alert")).toContainText(
     "Timer paused · review a gap",
@@ -3284,9 +3290,23 @@ test("a missed deadline freezes gap displays and offers bounded review without i
   await expect(actual).not.toHaveClass(/recording/);
   await expect(actual).toContainText("Paused · gap review");
   await expect(actual.getByRole("button")).toBeDisabled();
-  await actual.dblclick();
-  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(banner).toHaveAttribute("data-highlighted", "false");
+  await banner.locator("strong").click();
+  await expect(banner).toHaveAttribute("data-highlighted", "false");
+  // Press a disabled control, which does not dispatch a normal click.
   const timer = page.getByRole("region", { name: "Activity timer" });
+  const stop = timer.getByRole("button", { name: "Stop current activity" });
+  await expect(stop).toBeDisabled();
+  await stop.click({ force: true });
+  await expect(banner).toHaveAttribute("data-highlighted", "true");
+  await expect(banner).toHaveCSS("box-shadow", /2px inset/);
+  await page.screenshot({
+    path: testInfo.outputPath("gap-highlight-dark.png"),
+  });
+  await expect(banner).toHaveAttribute("data-highlighted", "false");
+  await actual.dblclick();
+  await expect(banner).toHaveAttribute("data-highlighted", "true");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
   const frozen = await timer.getByLabel("Elapsed activity time").innerText();
   await expect.poll(() => Date.now(), { timeout: 12_000 }).toBeGreaterThan(due);
   await page.reload();
@@ -3295,7 +3315,8 @@ test("a missed deadline freezes gap displays and offers bounded review without i
   await expect(page.getByRole("alert")).toContainText(
     "Deadline reached · review the timer gap",
   );
-  await expect(page.getByRole("alert")).toContainText(task.title);
+  await expect(banner).toContainText(task.title);
+  await expect(banner).toContainText(`deadline at ${clock(due, "UTC")}`);
   await expect(
     page.getByRole("button", { name: "Leave gap & resume now", exact: true }),
   ).toBeDisabled();
@@ -3306,6 +3327,16 @@ test("a missed deadline freezes gap displays and offers bounded review without i
   await expect(timer.getByLabel("Elapsed activity time")).toHaveText(frozen);
   await expect(timer).toContainText("Deadline reached · gap review");
   await expect(page.getByRole("alert")).toContainText("review the timer gap");
+  await page.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" });
+  await expect(banner).toHaveAttribute("data-highlighted", "false");
+  await actual.press("Enter");
+  await expect(banner).toHaveAttribute("data-highlighted", "true");
+  await expect(banner).toHaveCSS("transition-duration", "0s");
+  await expect(banner).toHaveCSS("box-shadow", /2px inset/);
+  await page.screenshot({
+    path: testInfo.outputPath("gap-highlight-light.png"),
+  });
+  expect((await get()).active?.id).toBe(session.id);
   await openSidebarProject(page, project.name);
   await page
     .getByRole("complementary", { name: "Workspace navigation" })
