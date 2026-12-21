@@ -2599,6 +2599,15 @@ kbd {
   font-size: 18px;
 }
 
+.zoho-task-description {
+  color: var(--muted);
+  max-height: 8rem;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  margin: 0 0 12px;
+}
+
 .task-description-editor {
   display: grid;
   gap: 7px;
