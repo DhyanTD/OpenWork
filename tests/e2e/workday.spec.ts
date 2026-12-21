@@ -2587,6 +2587,8 @@ test("task due time and remaining effort stay linked without rewriting history b
   const deadline = taskDateTime(dialog, "Due");
   const save = dialog.getByRole("button", { name: "Create task", exact: true });
   await deadline.expectValue(`${date}T01:00`);
+  const warn = dialog.getByRole("checkbox", { name: "Warn if overdue" });
+  await expect(warn).not.toBeChecked();
   await dialog
     .getByLabel("Task name", { exact: true })
     .fill("Linked task timing");
@@ -2674,6 +2676,7 @@ test("task due time and remaining effort stay linked without rewriting history b
   );
   expect(task.estimate_seconds).toBe(1800);
   expect(task.deadline).toBe(firstDue);
+  expect(task.warn_if_overdue).toBe(false);
   expect(task.original_deadline).toBe(firstDue);
   const originalSegments = snapshot.state.segments;
   const sidebar = page.getByRole("complementary", {
@@ -2692,6 +2695,7 @@ test("task due time and remaining effort stay linked without rewriting history b
   await deadline.expectValue(`${date}T11:30`);
   await expect(minutes).toHaveValue("30");
   await deadline.fill(`${date}T11:45`);
+  await expect(warn).toBeChecked();
   await expect(minutes).toHaveValue("45");
   await dialog
     .getByLabel("Reason for this change", { exact: true })
@@ -2706,6 +2710,7 @@ test("task due time and remaining effort stay linked without rewriting history b
   expect(revised.original_seconds).toBe(1800);
   expect(revised.original_deadline).toBe(firstDue);
   expect(revised.deadline).toBe(firstDue + 900_000);
+  expect(revised.warn_if_overdue).toBe(true);
   expect(snapshot.state.segments).toEqual(originalSegments);
   expect(
     snapshot.state.audit.some(
@@ -2717,8 +2722,10 @@ test("task due time and remaining effort stay linked without rewriting history b
   await inspector
     .getByRole("button", { name: "Edit task", exact: true })
     .click();
+  await expect(warn).toBeChecked();
   await minutes.fill("90");
   await deadline.expectValue(`${date}T12:30`);
+  await expect(warn).not.toBeChecked();
   await page.setViewportSize({ width: 1000, height: 700 });
   await page.screenshot({
     path: testInfo.outputPath("open-work-linked-task-timing-minimum.png"),
@@ -2746,6 +2753,7 @@ test("task due time and remaining effort stay linked without rewriting history b
   await expect(dialog).toHaveCount(0);
   const manual = (await get()).state.tasks.find((t) => t.id === task.id)!;
   expect(manual.deadline).toBeNull();
+  expect(manual.warn_if_overdue).toBe(false);
   expect(manual.original_deadline).toBe(firstDue);
   expect(manual.estimate_seconds).toBe(2700);
 });

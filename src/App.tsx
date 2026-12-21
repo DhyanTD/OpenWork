@@ -1,5 +1,5 @@
 import { timerLimit } from "./timer-limit";
-import { needsManualResume, taskStartAction } from "./task-time";
+import { needsManualResume, overdueTasks, taskStartAction } from "./task-time";
 import {
   useCallback,
   useEffect,
@@ -15,10 +15,10 @@ import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
   CalendarCheck2,
+  TriangleAlert,
   Check,
   ChevronLeft,
   ChevronRight,
-  TriangleAlert,
   Clock3,
   Coffee,
   LocateFixed,
@@ -632,9 +632,7 @@ export default function App() {
   const changedPlan = state.audit
     .filter((a) => ["apply_plan", "apply_timeline"].includes(a.kind))
     .at(-1);
-  const risks = snapshot.forecast.forecasts.filter(
-    (f) => f.late_seconds > 0,
-  ).length;
+  const overdue = overdueTasks(snapshot, Math.max(now, snapshot.now));
   const commands: Command[] = [
     {
       id: "interrupt",
@@ -859,6 +857,7 @@ export default function App() {
   );
   const inspector = (
     <TaskInspector
+      overdue={selected ? overdue.get(selected.id) : undefined}
       now={now}
       snapshot={snapshot}
       task={selected}
@@ -1087,6 +1086,7 @@ export default function App() {
                           : "Completed on the day board",
                     })
                   }
+                  overdue={overdue}
                   snapshot={snapshot}
                   tomorrow={tomorrow.data}
                   date={date}
@@ -1270,10 +1270,10 @@ export default function App() {
           )}
         </div>
         <footer className="statusbar">
-          {risks > 0 && (
+          {overdue.size > 0 && (
             <button className="overdue-count" onClick={() => navigate("Tasks")}>
               <TriangleAlert size={14} />
-              {risks} deadline {risks === 1 ? "risk" : "risks"}
+              {overdue.size} overdue {overdue.size === 1 ? "task" : "tasks"}
             </button>
           )}
           <button onClick={() => navigate("Reports")} title="View daily report">

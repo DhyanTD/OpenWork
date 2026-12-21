@@ -46,7 +46,11 @@ import { ActualBlock, type CorrectTime } from "./ActualBlock";
 import { TimelineSessions } from "./TimelineSessions";
 import { timerDisplay } from "./timer-display";
 import { timerLimit } from "./timer-limit";
-import { needsManualResume, taskStartLabel } from "./task-time";
+import {
+  deadlineDuration,
+  needsManualResume,
+  taskStartLabel,
+} from "./task-time";
 import { boardTaskDragType } from "./workspace";
 type Props = {
   snapshot: Snapshot;
@@ -1467,11 +1471,15 @@ export function ScheduleReview({
                       {forecast.finish != null
                         ? shortTime(forecast.finish)
                         : "Needs review"}
-                      {!extending && forecast.late_seconds > 0 && (
-                        <small className="warning-text">
-                          {duration(forecast.late_seconds)} late
-                        </small>
-                      )}
+                      {!extending &&
+                        task?.warn_if_overdue &&
+                        afterBlocks.has(task.id) &&
+                        forecast.late_seconds > 0 && (
+                          <small className="warning-text">
+                            Forecast {deadlineDuration(forecast.late_seconds)}{" "}
+                            past due
+                          </small>
+                        )}
                     </td>
                     <td>
                       <span className={extending ? "review-old-due" : ""}>

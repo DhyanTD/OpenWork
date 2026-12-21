@@ -1,6 +1,51 @@
 import type { Action, Snapshot, Task } from "./contracts";
+import { duration } from "./api";
 import { timerDisplay } from "./timer-display";
 import { timerLimit } from "./timer-limit";
+
+export function deadlineDuration(seconds: number) {
+  const days = Math.floor(seconds / 86400);
+  if (days > 0) return days === 1 ? "1 day" : `${days} days`;
+  return seconds < 60 ? "<1m" : duration(seconds);
+}
+
+// Count each scheduled task once, even when its plan spans multiple days.
+// A forecast beyond a future deadline does not mean the deadline has passed.
+export function overdueTasks(snapshot: Snapshot, now: number) {
+  const { tasks, projects, meta } = snapshot.state;
+  const activeProjects = new Set(
+    projects.filter((p) => !p.archived).map((p) => p.id),
+  );
+  const lastEnd = new Map<string, number>();
+  for (const block of meta.plan) {
+    lastEnd.set(
+      block.task_id,
+      Math.max(lastEnd.get(block.task_id) ?? -Infinity, block.end),
+    );
+  }
+  const overdue = new Map<string, string>();
+  for (const task of tasks) {
+    if (
+      !task.warn_if_overdue ||
+      task.deadline === null ||
+      task.deadline >= now ||
+      task.later ||
+      task.status === "done" ||
+      task.settled_at !== null ||
+      task.deleted_at !== null ||
+      !activeProjects.has(task.project_id)
+    )
+      continue;
+    const end = lastEnd.get(task.id);
+    if (
+      end === undefined ||
+      (task.planned_start === null && end <= snapshot.now)
+    )
+      continue;
+    overdue.set(task.id, deadlineDuration((now - task.deadline) / 1000));
+  }
+  return overdue;
+}
 
 export function taskStartLabel(task: Task, snapshot: Snapshot) {
   const recorded = snapshot.task_times[task.id];

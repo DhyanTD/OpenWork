@@ -344,6 +344,10 @@ export function TaskForm({
       ? localInput(task.deadline, snapshot.state.meta.calendar.timezone)
       : "",
   );
+  // A warning belongs to the due time the user chose, never a new estimate.
+  const [warningDue, setWarningDue] = useState(
+    task?.warn_if_overdue ? deadline : "",
+  );
   const [priority, setPriority] = useState(task?.priority ?? "normal");
   const timezone = snapshot.state.meta.calendar.timezone;
   const targetDate = date ?? localDate(snapshot.now, timezone);
@@ -499,6 +503,7 @@ export function TaskForm({
     followsSuggestion.current = false;
     setAlternative(null);
     if ("start" in fields) setExtendHours(false);
+    else setWarningDue(fields.deadline);
     setSuggestingStart(false);
     setStartNote("");
     updateTiming(fields, "deadline" in fields ? "deadline" : "effort");
@@ -595,6 +600,7 @@ export function TaskForm({
               ? task.deadline
               : await instant(deadline)
             : null;
+          const warn_if_overdue = at !== null && warningDue === deadline;
           const created = await act(
             task
               ? {
@@ -607,6 +613,7 @@ export function TaskForm({
                   low_seconds: low ? Number(low) * 60 : null,
                   high_seconds: high ? Number(high) * 60 : null,
                   deadline: at,
+                  warn_if_overdue,
                   status,
                   reason,
                   timer_mode: timerMode,
@@ -626,6 +633,7 @@ export function TaskForm({
                   description: description || undefined,
                   estimate_seconds: Number(minutes) * 60,
                   deadline: at,
+                  warn_if_overdue,
                   priority,
                   timer_mode: timerMode,
                   auto_start: scheduled && autoStart,
@@ -902,7 +910,20 @@ export function TaskForm({
             />
           </label>
         </div>
-        <p className="hint">Due by and remaining effort update together.</p>
+        <label
+          className="checkbox"
+          title="Show a warning on scheduled tasks after the due time passes"
+        >
+          <input
+            type="checkbox"
+            checked={!!deadline && warningDue === deadline}
+            disabled={timingBusy || !completeDateTime(deadline)}
+            onChange={(event) =>
+              setWarningDue(event.target.checked ? deadline : "")
+            }
+          />
+          Warn if overdue
+        </label>
         {timingBusy && (
           <p className="hint" role="status">
             Updating task timing…

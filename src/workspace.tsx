@@ -399,6 +399,7 @@ export function DayBoard({
   goTo,
   toggleDone,
   dateInput,
+  overdue,
   snapshot,
   tomorrow,
   date,
@@ -413,6 +414,7 @@ export function DayBoard({
   changeSchedule,
 }: {
   snapshot: Snapshot;
+  overdue: ReadonlyMap<string, string>;
   tomorrow?: Pick<Snapshot, "view_start" | "view_end">;
   date: string;
   nextDate: string;
@@ -613,7 +615,7 @@ export function DayBoard({
               : dayLabel;
         function row(task: Task, first?: Block, seconds?: number) {
           const project = projects.get(task.project_id)!;
-          const late = forecasts.get(task.id)?.late_seconds ?? 0;
+          const overdueBy = first && overdue.get(task.id);
           const running = trackingTask(snapshot, task);
           const done = task.status === "done";
           const time = running ? taskTime(task, snapshot, now) : null;
@@ -691,8 +693,8 @@ export function DayBoard({
                     {project.name}
                   </span>
                   <time>{compactDuration(plannedSeconds)}</time>
-                  {!done && late > 0 && (
-                    <span className="overdue-badge">{duration(late)} late</span>
+                  {overdueBy && (
+                    <span className="overdue-badge">{overdueBy} overdue</span>
                   )}
                 </small>
                 {time && plannedSeconds > 0 && (
@@ -1382,6 +1384,7 @@ function scheduledStart(snapshot: Snapshot, task: Task) {
 }
 
 export function TaskInspector({
+  overdue,
   snapshot,
   now,
   task,
@@ -1400,6 +1403,7 @@ export function TaskInspector({
 }: {
   snapshot: Snapshot;
   now: number;
+  overdue?: string;
   task: Task | null;
   segment: Segment | null;
   edit: (task: Task) => void;
@@ -1645,6 +1649,12 @@ export function TaskInspector({
             <dt>Agreed due</dt>
             <dd>{dateTime(task.deadline, timezone)}</dd>
           </div>
+          {overdue && (
+            <div>
+              <dt>Overdue by</dt>
+              <dd className="warning-text">{overdue}</dd>
+            </div>
+          )}
           <div>
             <dt>Scheduled start</dt>
             <dd>
@@ -1679,14 +1689,6 @@ export function TaskInspector({
                   : "Needs review"}
             </dd>
           </div>
-          {forecast && forecast.late_seconds > 0 && (
-            <div>
-              <dt>Beyond deadline</dt>
-              <dd className="warning-text">
-                {duration(forecast.late_seconds)} elapsed
-              </dd>
-            </div>
-          )}
         </dl>
         {forecast?.remaining_seconds === 0 && task.status !== "done" && (
           <p className="warning-text">

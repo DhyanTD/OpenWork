@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 import type { Snapshot, Task } from "../../src/contracts";
-import { elapsedTime, taskTime } from "../../src/task-time";
+import {
+  deadlineDuration,
+  elapsedTime,
+  overdueTasks,
+  taskTime,
+} from "../../src/task-time";
 
 const task = { id: "task", timer_mode: "planned", deadline: 200_000 } as Task;
 function snapshot(): Snapshot {
@@ -25,6 +30,50 @@ function snapshot(): Snapshot {
     },
   } as unknown as Snapshot;
 }
+describe("deadline warnings", () => {
+  it("uses whole days after 24 hours and keeps short delays readable", () => {
+    expect(deadlineDuration(30)).toBe("<1m");
+    expect(deadlineDuration(360)).toBe("6m");
+    expect(deadlineDuration(86399)).toBe("23h 59m");
+    expect(deadlineDuration(86400)).toBe("1 day");
+    expect(deadlineDuration((270 * 60 + 27) * 60)).toBe("11 days");
+  });
+
+  it("counts a split task once after its due time and hides historical blocks after unscheduling", () => {
+    const view = snapshot();
+    view.state.projects = [
+      { id: "p", archived: false } as Snapshot["state"]["projects"][number],
+    ];
+    const current = {
+      ...task,
+      project_id: "p",
+      status: "open",
+      planned_start: 100_000,
+      warn_if_overdue: true,
+      deleted_at: null,
+      settled_at: null,
+      later: false,
+    };
+    view.state.tasks = [current];
+    view.state.meta.plan.push({ ...view.state.meta.plan[0], end: 110_000 });
+    view.now = 200_000;
+    expect(overdueTasks(view, view.now).size).toBe(0);
+    view.now += 60_000;
+    expect([...overdueTasks(view, view.now)]).toEqual([["task", "1m"]]);
+    for (const change of [
+      { warn_if_overdue: false },
+      { status: "done" },
+      { settled_at: 110_000 },
+      { deleted_at: 110_000 },
+      { planned_start: null },
+      { later: true },
+    ]) {
+      view.state.tasks = [{ ...current, ...change }];
+      expect(overdueTasks(view, view.now).size).toBe(0);
+    }
+  });
+});
+
 describe("task time presentation", () => {
   it("adds the live session once to all-date Rust totals and rounds only the combined clock", () => {
     const state = snapshot();

@@ -538,11 +538,17 @@ export function ProjectForm({
                         </td>
                         <td>
                           {display(f.finish)}
-                          {f.late_seconds > 0 && (
-                            <small className="warning-text">
-                              Beyond deadline
-                            </small>
-                          )}
+                          {task.warn_if_overdue &&
+                            f.late_seconds > 0 &&
+                            preview.blocks.some(
+                              (block) =>
+                                block.task_id === task.id &&
+                                block.end > preview.anchor,
+                            ) && (
+                              <small className="warning-text">
+                                Forecast past due
+                              </small>
+                            )}
                         </td>
                         <td>{display(task.deadline)}</td>
                       </tr>
