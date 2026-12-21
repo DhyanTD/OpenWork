@@ -6056,9 +6056,7 @@ test("new task suggests the first free start and keeps an earlier manual choice"
   await execute({ kind: "stop" });
 });
 
-test("the day board moves tasks between Scheduled and Unscheduled", async ({
-  page,
-}) => {
+async function boardFixture(page: Page, projectName: string) {
   const date = localDate(Date.now(), "UTC");
   const next = localDate(Date.now() + 86_400_000, "UTC");
   const previous = localDate(Date.now() - 86_400_000, "UTC");
@@ -6096,11 +6094,11 @@ test("the day board moves tasks between Scheduled and Unscheduled", async ({
   });
   await execute({
     kind: "create_project",
-    name: "Drag booking fixture",
+    name: projectName,
     color: "#729ce7",
   });
   const project = (await get()).state.projects.find(
-    (item) => item.name === "Drag booking fixture",
+    (item) => item.name === projectName,
   )!;
   const draft = {
     kind: "create_task",
@@ -6110,6 +6108,341 @@ test("the day board moves tasks between Scheduled and Unscheduled", async ({
     priority: "normal",
     timer_mode: "manual",
   } as const;
+  return { next, previous, get, execute, project, draft };
+}
+
+test("only confirmed scheduled deadlines show overdue warnings", async ({
+  page,
+}, testInfo) => {
+  const { next, get, execute, draft } = await boardFixture(page, "Platform");
+  const deadline = Date.now() - (270 * 60 + 27) * 60_000;
+  const due = { ...draft, deadline, warn_if_overdue: true };
+  const tomorrow = Date.parse(next + "T10:00:00Z");
+  await execute({ ...due, title: "Check inventory", planned_start: tomorrow });
+  await execute({
+    ...due,
+    title: "Update ledger",
+    planned_start: tomorrow + 3600_000,
+    warn_if_overdue: false,
+  });
+  await execute({
+    ...due,
+    title: "Review orders",
+    planned_start: tomorrow + 7200_000,
+    deadline: tomorrow,
+  });
+  await execute({ ...due, title: "Write notes" });
+  await execute({ ...due, title: "Archive reports" });
+  const before = await get();
+  const deferred = before.state.tasks.find(
+    (t) => t.title === "Archive reports",
+  )!;
+  await execute({ kind: "set_task_later", task_id: deferred.id, later: true });
+  await page.goto("/");
+  const board = page.getByRole("region", { name: "Tasks by day" });
+  const card = (title: string) =>
+    board.getByRole("button", { name: `Open ${title} details`, exact: true });
+  await board.getByRole("button", { name: /^Later,/ }).click();
+  await expect(card("Check inventory")).toContainText("11 days overdue");
+  for (const title of [
+    "Update ledger",
+    "Review orders",
+    "Write notes",
+    "Archive reports",
+  ]) {
+    await expect(card(title)).toBeVisible();
+    await expect(card(title)).not.toContainText(/overdue| late/);
+  }
+  await expect(page.locator(".statusbar")).toContainText("1 overdue");
+  await board.screenshot({
+    path: testInfo.outputPath("deadline-warnings.png"),
+  });
+  await card("Update ledger").click();
+  const inspector = page.getByRole("complementary", { name: "Task inspector" });
+  await expect(inspector).not.toContainText("Overdue by");
+  await inspector
+    .getByRole("button", { name: "Edit task", exact: true })
+    .click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("checkbox", { name: "Warn if overdue" }).check();
+  await dialog
+    .getByLabel("Reason for this change", { exact: true })
+    .fill("Confirm the existing due time");
+  await dialog
+    .getByRole("button", { name: "Save revision", exact: true })
+    .click();
+  await expect(dialog).toHaveCount(0);
+  await expect(inspector).toContainText("Overdue by");
+  await page.reload();
+  await expect(card("Update ledger")).toContainText("11 days overdue");
+  await expect(page.locator(".statusbar")).toContainText("2 overdue");
+  const after = await get();
+  expect(
+    after.state.tasks.find((t) => t.title === "Update ledger")?.deadline,
+  ).toBe(deadline);
+  expect(after.state.meta.plan).toEqual(before.state.meta.plan);
+});
+
+test("move a started task to a future day from its menu or by dragging", async ({
+  page,
+}, testInfo) => {
+  await page.emulateMedia({ colorScheme: "dark" });
+  const { next, get, execute, draft, project } = await boardFixture(
+    page,
+    "Platform",
+  );
+  const title = "Review inventory adjustments";
+  await execute({
+    ...draft,
+    title,
+    planned_start: Date.now(),
+    auto_start: false,
+  });
+  const task = (await get()).state.tasks.find((t) => t.title === title)!;
+  await execute({
+    ...draft,
+    title: "Daily standup",
+    planned_start: Date.parse(next + "T00:00:00Z"),
+    auto_start: false,
+  });
+  await execute({
+    kind: "start",
+    activity: {
+      category: "focus",
+      task_id: task.id,
+      project_id: project.id,
+      title,
+      notes: "",
+    },
+  });
+  const before = await get();
+  const session = before.active!;
+  await page.goto("/");
+  const board = page.getByRole("region", { name: "Tasks by day" });
+  const today = board.getByRole("region", { name: "Today", exact: true });
+  const tomorrow = board.getByRole("region", { name: "Tomorrow", exact: true });
+  const row = { name: `Open ${title} details`, exact: true };
+  const card = today.getByRole("button", row);
+  const dialog = page.getByRole("dialog");
+  const cancel = dialog.getByRole("button", { name: "Cancel", exact: true });
+  const header = tomorrow.getByRole("heading", { name: "Tomorrow" });
+  await card.dragTo(header);
+  await expect(dialog.getByText(/Scheduled start .*00:30/)).toBeVisible();
+  await expect(
+    dialog.getByRole("button", { name: "Pause and move" }),
+  ).toBeVisible();
+  await cancel.click();
+  expect((await get()).active?.id).toBe(session.id);
+  expect((await get()).state.meta.plan).toEqual(before.state.meta.plan);
+  await card.click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Move to future day…" }).click();
+  await expect(dialog.getByLabel("Move to", { exact: true })).toHaveValue(next);
+  await dialog.screenshot({ path: testInfo.outputPath("future-day.png") });
+  await dialog.getByRole("button", { name: "In a week" }).click();
+  await dialog.getByRole("button", { name: "Preview move" }).click();
+  await expect(
+    dialog.getByRole("button", { name: "Pause and move" }),
+  ).toBeVisible();
+  await cancel.click();
+  expect((await get()).active?.id).toBe(session.id);
+
+  await card.dragTo(tomorrow.locator(".board-bookings"), {
+    targetPosition: { x: 45, y: 140 },
+  });
+  await expect(dialog.getByText(/Scheduled start .*00:30/)).toBeVisible();
+  await dialog.screenshot({ path: testInfo.outputPath("pause-and-move.png") });
+  await dialog.getByRole("button", { name: "Pause and move" }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(card).toHaveCount(0);
+  const history = today.getByRole("button", {
+    name: `Open ${title} details, Moved to`,
+  });
+  await expect(history).toBeVisible();
+  await expect(history.locator("time[datetime]")).toHaveAttribute(
+    "datetime",
+    next,
+  );
+  await expect(history.locator("time").first()).toHaveText(
+    clock(
+      before.state.meta.plan.find((b) => b.task_id === task.id)!.start,
+      "UTC",
+    ),
+  );
+  await expect(history).toHaveJSProperty("draggable", false);
+  await expect(today.getByText(/planned$/)).toHaveCount(0);
+  await expect(today.locator(".board-task button")).toHaveCount(0);
+  const moved = tomorrow.getByRole("button", row);
+  await expect(moved).toBeVisible();
+  const after = await get();
+  expect(after.active).toBeNull();
+  expect(after.state.meta.paused_task_ids).toContain(task.id);
+  const actual = after.state.segments.find((s) => s.id === session.id)!;
+  expect(actual.end).toBeGreaterThan(session.start);
+  const future = after.state.meta.plan.filter(
+    (b) => b.task_id === task.id && b.start >= Date.parse(next + "T00:00:00Z"),
+  );
+  expect(future).toHaveLength(1);
+  expect(future[0].start).toBe(Date.parse(next + "T00:30:00Z"));
+  expect(future[0].end - future[0].start).toBe(
+    task.estimate_seconds * 1000 - (actual.end! - session.start),
+  );
+  await page.reload();
+  await expect(moved).toBeVisible();
+  await expect(history).toBeVisible();
+  await expect(board.getByRole("button", row)).toHaveCount(1);
+  await history.click();
+  await expect(
+    page.getByRole("heading", { name: title, exact: true }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Close inspector" }).click();
+  const undo = page.getByRole("menuitem", { name: "Undo move", exact: true });
+  await history.press("Shift+F10");
+  await expect(undo).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(history).toBeFocused();
+  await history.click({ button: "right" });
+  await expect(undo).toBeVisible();
+  await page
+    .getByRole("menu")
+    .screenshot({ path: testInfo.outputPath("undo-move.png") });
+  await undo.click();
+  await expect(history).toHaveCount(0);
+  await expect(card).toBeVisible();
+  await expect(moved).toHaveCount(0);
+  const restored = await get();
+  expect(restored.state.meta.plan).toEqual(before.state.meta.plan);
+  expect(restored.state.segments).toEqual(after.state.segments);
+  expect(restored.state.meta.paused_task_ids).toContain(task.id);
+  await card.dragTo(header);
+  await applyReviewedSchedule(page);
+  await expect(moved).toBeVisible();
+  await moved.press("Shift+F10");
+  await expect(undo).toHaveCount(0);
+  await page.getByRole("menuitem", { name: "Move to future day…" }).click();
+  const later = localDate(Date.now() + 2 * 86_400_000, "UTC");
+  await expect(dialog.getByLabel("Move to", { exact: true })).toHaveValue(
+    later,
+  );
+  await dialog.getByRole("button", { name: "Preview move" }).click();
+  await applyReviewedSchedule(page);
+  await expect(page.getByLabel("Timeline date", { exact: true })).toHaveValue(
+    later,
+  );
+  await expect(board.getByRole("button", row)).toHaveCount(1);
+  const final = await get();
+  expect(final.state.segments).toEqual(after.state.segments);
+  expect(final.state.meta.paused_task_ids).toContain(task.id);
+  expect(final.state.tasks.find((t) => t.id === task.id)?.planned_start).toBe(
+    Date.parse(later + "T00:00:00Z"),
+  );
+});
+
+test("Later keeps unscheduled tasks folded until they are needed", async ({
+  page,
+}, testInfo) => {
+  await page.emulateMedia({ colorScheme: "dark" });
+  const { get, execute, draft } = await boardFixture(page, "Platform");
+  const title = "Review API contracts";
+  for (const name of ["Fix sign-in redirect", title]) {
+    await execute({ ...draft, title: name, auto_start: false });
+  }
+  const before = await get();
+  await page.goto("/");
+  const board = page.getByRole("region", { name: "Tasks by day" });
+  const later = board.getByRole("region", { name: "Later", exact: true });
+  const toggle = later.getByRole("button", { name: /^Later,/ });
+  const backlog = board.getByRole("region", {
+    name: "Unscheduled",
+    exact: true,
+  });
+  const row = { name: `Open ${title} details`, exact: true };
+  const card = backlog.getByRole("button", row);
+  const deferred = later.getByRole("button", row);
+
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await expect(toggle).toHaveAccessibleName("Later, 0 tasks");
+  await toggle.click();
+  await expect(
+    later.getByText("Drag tasks here to set them aside."),
+  ).toBeVisible();
+  await toggle.click();
+  await card.dragTo(toggle);
+  await expect(toggle).toHaveAccessibleName("Later, 1 task");
+  await expect(board.getByRole("button", row)).toHaveCount(0);
+  await toggle.press("Enter");
+  await expect(deferred).toBeVisible();
+  await expect(card).toHaveCount(0);
+  await page.reload();
+  await expect(deferred).toBeVisible();
+  await expect(board.getByRole("button", row)).toHaveCount(1);
+  await board.screenshot({ path: testInfo.outputPath("later-open.png") });
+
+  await deferred.dragTo(backlog.getByRole("heading", { name: "Unscheduled" }));
+  await expect(card).toBeVisible();
+  await expect(toggle).toHaveAccessibleName("Later, 0 tasks");
+  await card.click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Move to Later" }).click();
+  await deferred.press("Shift+F10");
+  await page.getByRole("menuitem", { name: "Move to Unscheduled" }).click();
+  await expect(card).toBeVisible();
+  await card.dragTo(toggle);
+  await expect(deferred).toBeVisible();
+  await toggle.click();
+  await board.screenshot({ path: testInfo.outputPath("later-closed.png") });
+  await page.reload();
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await toggle.click();
+  const tomorrow = board.getByRole("region", { name: "Tomorrow", exact: true });
+  const target = tomorrow.getByRole("heading", { name: "Tomorrow" });
+  await deferred.dragTo(target);
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: "Cancel", exact: true })
+    .click();
+  await expect(deferred).toBeVisible();
+  const after = await get();
+  expect(after.state.meta.plan).toEqual(before.state.meta.plan);
+  expect(after.state.segments).toEqual(before.state.segments);
+  await deferred.dragTo(target);
+  await applyReviewedSchedule(page);
+  await expect(tomorrow.getByRole("button", row)).toBeVisible();
+  await expect(toggle).toHaveAccessibleName("Later, 0 tasks");
+  await expect(board.getByRole("button", row)).toHaveCount(1);
+
+  const scheduled = tomorrow.getByRole("button", row);
+  const booked = await get();
+  await scheduled.dragTo(toggle);
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByText(/to Later and release/)).toBeVisible();
+  await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
+  expect((await get()).state.meta.plan).toEqual(booked.state.meta.plan);
+  await scheduled.click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Move to Later" }).click();
+  await applyReviewedSchedule(page);
+  await expect(deferred).toBeVisible();
+  await expect(scheduled).toHaveCount(0);
+  expect((await get()).state.meta.plan).toEqual(before.state.meta.plan);
+  await page.getByRole("button", { name: "Next day", exact: true }).click();
+  await expect(deferred).toBeVisible();
+  await expect(board.getByRole("button", row)).toHaveCount(1);
+  await backlog
+    .getByRole("button", { name: "Open Fix sign-in redirect details" })
+    .dragTo(toggle);
+  await expect(toggle).toHaveAccessibleName("Later, 2 tasks");
+  await expect(backlog.getByRole("button")).toHaveCount(0);
+  await deferred.dragTo(backlog.getByRole("heading", { name: "Unscheduled" }));
+  await expect(card).toBeVisible();
+  await expect(toggle).toHaveAccessibleName("Later, 1 task");
+  expect((await get()).state.meta.plan).toEqual(before.state.meta.plan);
+});
+
+test("the day board moves tasks between Scheduled and Unscheduled", async ({
+  page,
+}) => {
+  const { next, previous, get, execute, project, draft } = await boardFixture(
+    page,
+    "Drag booking fixture",
+  );
   const title = "Move this board task";
   for (let index = 1; index <= 16; index++) {
     await execute({
