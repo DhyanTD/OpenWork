@@ -199,6 +199,29 @@ fn coalesce_continuations(mut blocks: Vec<Block>) -> Vec<Block> {
     joined.sort_by_key(|block| block.start);
     joined
 }
+// Preserve legacy calendar breaks even when the user opts into overtime.
+pub(crate) fn all_hours(calendar: &Calendar) -> Calendar {
+    Calendar {
+        workdays: (1..=7).collect(),
+        holidays: vec![],
+        start_minute: 0,
+        end_minute: 1440,
+        ..calendar.clone()
+    }
+}
+pub(crate) fn merge_windows(mut windows: Vec<(i64, i64)>) -> Vec<(i64, i64)> {
+    windows.sort_unstable();
+    let mut merged: Vec<(i64, i64)> = vec![];
+    for (start, end) in windows {
+        if let Some(last) = merged.last_mut().filter(|last| last.1 >= start) {
+            last.1 = last.1.max(end);
+        } else {
+            merged.push((start, end));
+        }
+    }
+    merged
+}
+
 pub(crate) fn subtract(windows: Vec<(i64, i64)>, occupied: &[(i64, i64)]) -> Vec<(i64, i64)> {
     let mut free = windows;
     for &(a, b) in occupied {
@@ -639,6 +662,7 @@ pub(crate) fn schedule(
         task_changes: vec![],
         deadline_options,
         offer_hours_extension: false,
+        outside_hours: None,
         forecast_changes: None,
     })
 }

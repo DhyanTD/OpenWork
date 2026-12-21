@@ -5,13 +5,19 @@ fn whole_minute(at: i64) -> i64 {
     at.div_euclid(60_000) * 60_000 + i64::from(at.rem_euclid(60_000) != 0) * 60_000
 }
 
-/// Suggest a free clock time from the chosen date without reserving it.
+pub struct StartSuggestions {
+    pub regular: Option<String>,
+    pub outside_hours: Option<String>,
+}
+
+/// Prefer working time. Offer a free start on the requested day if the regular
+/// suggestion rolled into another date.
 pub fn suggest_start(
     state: &Workspace,
     at: i64,
     date: &str,
     project_id: &str,
-) -> AppResult<Option<String>> {
+) -> AppResult<StartSuggestions> {
     if !projects::available(state, project_id) {
         return Err(AppError::new("validation", "Choose an active project"));
     }
@@ -19,13 +25,51 @@ pub fn suggest_start(
     let zone = planner::zone(&calendar)?;
     let today = planner::date_at(at, zone);
     let horizon = planner::local_instant(today + Duration::days(90), 0, zone)?;
-    let first = planner::day_bounds(date, &calendar)?.0.max(at);
+    let (day_start, day_end) = planner::day_bounds(date, &calendar)?;
+    let first = day_start.max(at);
+    let mut suggestions = StartSuggestions {
+        regular: None,
+        outside_hours: None,
+    };
     if first >= horizon {
-        return Ok(None);
+        return Ok(suggestions);
     }
     let occupied = occupied_times(state, at, None);
     let days = 90 - (planner::date_at(first, zone) - today).num_days();
-    for (start, end) in planner::subtract(planner::windows(&calendar, first, days)?, &occupied) {
+    let regular = planner::subtract(planner::windows(&calendar, first, days)?, &occupied);
+    suggestions.regular = first_free_minute(&calendar, regular, horizon)?;
+    if first < day_end
+        && !suggestions
+            .regular
+            .as_ref()
+            .is_some_and(|s| s.starts_with(date))
+    {
+        // Avoid suggesting midnight for a future day off.
+        let from = if day_start > at {
+            planner::local_instant(
+                planner::date_at(day_start, zone),
+                calendar.start_minute,
+                zone,
+            )?
+        } else {
+            at
+        };
+        let free = planner::subtract(
+            planner::windows(&planner::all_hours(&calendar), from, 1)?,
+            &occupied,
+        );
+        suggestions.outside_hours = first_free_minute(&calendar, free, day_end)?;
+    }
+    Ok(suggestions)
+}
+
+fn first_free_minute(
+    calendar: &Calendar,
+    free: Vec<(i64, i64)>,
+    horizon: i64,
+) -> AppResult<Option<String>> {
+    let zone = planner::zone(calendar)?;
+    for (start, end) in free {
         let mut candidate = whole_minute(start);
         while candidate < end.min(horizon) {
             if let Some(value) = Utc.timestamp_millis_opt(candidate).single() {
@@ -34,7 +78,7 @@ pub fn suggest_start(
                     .format("%Y-%m-%dT%H:%M")
                     .to_string();
                 // A native picker cannot express the offset in a repeated hour.
-                if planner::parse_local(&local, &calendar).is_ok_and(|at| at == candidate) {
+                if planner::parse_local(&local, calendar).is_ok_and(|at| at == candidate) {
                     return Ok(Some(local));
                 }
             }
@@ -129,6 +173,7 @@ pub fn calculate(
     // A date picker cannot express an offset choice during a repeated DST hour.
     planner::parse_local(&deadline, calendar)?;
     Ok(TaskTiming {
+        outside_hours: None,
         from,
         deadline,
         remaining_seconds: seconds,

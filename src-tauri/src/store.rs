@@ -994,16 +994,34 @@ impl Store {
                 )?);
             }
             Request::SuggestTaskStart { date, project_id } => {
-                reply.output =
+                let suggested =
                     crate::task_timing::suggest_start(&self.state, at, &date, &project_id)?;
+                reply.output = suggested.regular;
+                reply.outside_hours_start = suggested.outside_hours;
             }
-            Request::TaskTiming { start, change } => {
-                reply.task_timing = Some(crate::task_timing::calculate(
+            Request::TaskTiming {
+                start,
+                change,
+                project_id,
+                task_id,
+            } => {
+                let mut timing = crate::task_timing::calculate(
                     &self.state.meta.calendar,
                     at,
                     start.as_deref(),
                     &change,
-                )?);
+                )?;
+                if let (Some(project), Some(_)) = (project_id, start) {
+                    timing.outside_hours = crate::task_planning::outside_hours_option(
+                        &self.state,
+                        task_id.as_deref(),
+                        &project,
+                        at,
+                        timing.from,
+                        timing.remaining_seconds * 1000,
+                    )?;
+                }
+                reply.task_timing = Some(timing);
             }
             Request::ExportReport {
                 date,

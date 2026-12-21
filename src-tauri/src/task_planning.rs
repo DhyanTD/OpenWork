@@ -1,8 +1,18 @@
-use crate::{model::*, planner};
+use crate::{model::*, planner, projects};
 use chrono::Duration;
 use std::{collections::HashSet, sync::Arc};
 
 pub fn reserve(state: &mut Workspace, task_id: &str, requested: i64, at: i64) -> AppResult<()> {
+    reserve_with_hours(state, task_id, requested, at, false)
+}
+
+pub(crate) fn reserve_with_hours(
+    state: &mut Workspace,
+    task_id: &str,
+    requested: i64,
+    at: i64,
+    extend_hours: bool,
+) -> AppResult<()> {
     if !state.meta.calendar.accepted {
         return Err(AppError::new(
             "validation",
@@ -24,82 +34,31 @@ pub fn reserve(state: &mut Workspace, task_id: &str, requested: i64, at: i64) ->
             "Choose today or a future start within 90 days",
         ));
     }
-    let mut need = planner::remaining_millis(task, &state.segments, at);
+    let need = planner::remaining_millis(task, &state.segments, at);
     if need == 0 {
         return Ok(());
     }
-    let mut occupied: Vec<_> = state
-        .meta
-        .plan
-        .iter()
-        .filter(|b| b.task_id != task_id)
-        .map(|b| (b.start, b.end))
-        .chain(
-            state
-                .events
-                .iter()
-                .filter(|e| !e.archived)
-                .map(|e| (e.start, e.end)),
-        )
-        .chain(
-            state
-                .breaks
-                .iter()
-                .filter(|b| !b.archived && (b.mode == "at_time" || b.start <= at))
-                .map(|b| (b.start, b.end)),
-        )
-        .collect();
-    if let Some(active) =
-        crate::actions::active(state).filter(|s| s.activity.task_id.as_deref() != Some(task_id))
-    {
-        let seconds = active
-            .activity
-            .task_id
-            .as_ref()
-            .and_then(|id| state.tasks.iter().find(|t| &t.id == id))
-            .map(|task| planner::remaining(task, &state.segments, at))
-            .or_else(|| {
-                state
-                    .interruptions
-                    .iter()
-                    .find(|i| Some(&i.id) == active.interruption_id.as_ref())
-                    .map(|i| ((i.start + i.estimated_seconds * 1000 - at) / 1000).max(0))
-            })
-            .unwrap_or(0);
-        if seconds > 0 {
-            occupied.push((at, at + seconds * 1000));
-        }
-    }
-    let free = planner::subtract(
-        planner::windows(
-            &crate::projects::calendar(state, &task.project_id),
-            requested.max(at),
-            90,
-        )?,
-        &occupied,
-    );
-    let mut blocks = vec![];
-    for (start, end) in free {
-        if start >= horizon || need == 0 {
-            break;
-        }
-        let used = (end.min(horizon) - start).min(need);
-        blocks.push(Block {
+    let calendar = projects::calendar(state, &task.project_id);
+    let slots = reservation_slots(
+        state,
+        Some(task_id),
+        &calendar,
+        at,
+        requested.max(at),
+        need,
+        extend_hours,
+    )?;
+    let blocks: Vec<_> = slots
+        .into_iter()
+        .map(|(start, end)| Block {
             id: id(),
             task_id: task_id.into(),
             start,
-            end: start + used,
+            end,
             manual: true,
             pinned: false,
-        });
-        need -= used;
-    }
-    if need > 0 {
-        return Err(AppError::new(
-            "schedule_conflict",
-            "No room for this task within 90 days. Reduce the effort or leave it unscheduled.",
-        ));
-    }
+        })
+        .collect();
     // A new task never moves existing reservations or rewrites previous dates.
     state
         .meta
@@ -171,11 +130,132 @@ pub fn reserve(state: &mut Workspace, task_id: &str, requested: i64, at: i64) ->
         sequence: state.audit.len() as u64 + 1,
         at,
         kind: "task_auto_scheduled".into(),
-        reason: "Reserved available work time from the task's planned start".into(),
+        reason: if extend_hours {
+            "Allowed outside working hours for this task only"
+        } else {
+            "Reserved available work time from the task's planned start"
+        }
+        .into(),
         before: serde_json::json!({ "planned_start": requested, "breaks": old_breaks }).to_string(),
         after: serde_json::json!({ "blocks": blocks, "breaks": state.breaks }).to_string(),
     }));
     Ok(())
+}
+
+/// Use the same free intervals for the warning, the reviewed plan and the saved task.
+pub(crate) fn outside_hours_option(
+    state: &Workspace,
+    task_id: Option<&str>,
+    project_id: &str,
+    at: i64,
+    from: i64,
+    need: i64,
+) -> AppResult<Option<OutsideHours>> {
+    let calendar = projects::calendar(state, project_id);
+    let slots = match reservation_slots(state, task_id, &calendar, at, from, need, true) {
+        Ok(slots) => slots,
+        Err(error) if error.code == "schedule_conflict" => return Ok(None),
+        Err(error) => return Err(error),
+    };
+    Ok(slots
+        .iter()
+        .any(|&(s, e)| planner::working_millis(&calendar, s, e) < e - s)
+        .then(|| OutsideHours {
+            start: slots[0].0,
+            finish: slots[slots.len() - 1].1,
+        }))
+}
+
+fn reservation_slots(
+    state: &Workspace,
+    task_id: Option<&str>,
+    calendar: &Calendar,
+    at: i64,
+    from: i64,
+    mut need: i64,
+    extend_hours: bool,
+) -> AppResult<Vec<(i64, i64)>> {
+    let zone = planner::zone(calendar)?;
+    let horizon = planner::local_instant(planner::date_at(at, zone) + Duration::days(90), 0, zone)?;
+    if from >= horizon || need <= 0 {
+        return Ok(vec![]);
+    }
+    let mut occupied: Vec<_> = state
+        .meta
+        .plan
+        .iter()
+        .filter(|b| Some(b.task_id.as_str()) != task_id)
+        .map(|b| (b.start, b.end))
+        .chain(
+            state
+                .events
+                .iter()
+                .filter(|e| !e.archived)
+                .map(|e| (e.start, e.end)),
+        )
+        .chain(
+            state
+                .breaks
+                .iter()
+                .filter(|b| !b.archived && (b.mode == "at_time" || b.start <= at))
+                .map(|b| (b.start, b.end)),
+        )
+        .collect();
+    if let Some(active) = crate::actions::active(state)
+        .filter(|s| task_id.is_none() || s.activity.task_id.as_deref() != task_id)
+    {
+        let seconds = active
+            .activity
+            .task_id
+            .as_ref()
+            .and_then(|id| state.tasks.iter().find(|t| &t.id == id))
+            .map(|task| planner::remaining(task, &state.segments, at))
+            .or_else(|| {
+                state
+                    .interruptions
+                    .iter()
+                    .find(|i| Some(&i.id) == active.interruption_id.as_ref())
+                    .map(|i| ((i.start + i.estimated_seconds * 1000 - at) / 1000).max(0))
+            })
+            .unwrap_or(0);
+        if seconds > 0 {
+            occupied.push((at, at + seconds * 1000));
+        }
+    }
+    let mut windows = planner::windows(calendar, from, 90)?;
+    if extend_hours {
+        // Open only this booking's date. A task crossing midnight can finish its
+        // requested duration, without opening later days for spillover.
+        let day = planner::date_at(from, zone);
+        let until = planner::local_instant(day, 1440, zone)?
+            .max(from + need)
+            .min(horizon);
+        let extra = planner::all_hours(calendar);
+        let days = (planner::date_at(until - 1, zone) - day).num_days() + 1;
+        windows.extend(
+            planner::windows(&extra, from, days)?
+                .into_iter()
+                .map(|(s, e)| (s, e.min(until)))
+                .filter(|(s, e)| s < e),
+        );
+        windows = planner::merge_windows(windows);
+    }
+    let mut slots = vec![];
+    for (start, end) in planner::subtract(windows, &occupied) {
+        if start >= horizon || need == 0 {
+            break;
+        }
+        let used = (end.min(horizon) - start).min(need);
+        slots.push((start, start + used));
+        need -= used;
+    }
+    if need > 0 {
+        return Err(AppError::new(
+            "schedule_conflict",
+            "No room for this task within 90 days. Reduce the effort or leave it unscheduled.",
+        ));
+    }
+    Ok(slots)
 }
 
 pub fn reserve_today(state: &mut Workspace, at: i64) -> AppResult<bool> {

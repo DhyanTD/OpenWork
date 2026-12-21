@@ -549,6 +549,8 @@ pub struct Preview {
     #[serde(default)]
     pub offer_hours_extension: bool,
     #[serde(default)]
+    pub outside_hours: Option<OutsideHours>,
+    #[serde(default)]
     pub forecast_changes: Option<Vec<String>>,
 }
 // Closed effective task work across all dates. Live elapsed time is displayed
@@ -804,7 +806,13 @@ pub enum TaskTimingChange {
     Deadline { value: String },
 }
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
+pub struct OutsideHours {
+    pub start: i64,
+    pub finish: i64,
+}
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
 pub struct TaskTiming {
+    pub outside_hours: Option<OutsideHours>,
     pub from: i64,
     pub deadline: String,
     pub remaining_seconds: i64,
@@ -842,6 +850,10 @@ pub enum Request {
     TaskTiming {
         start: Option<String>,
         change: TaskTimingChange,
+        #[ts(optional)]
+        project_id: Option<String>,
+        #[ts(optional)]
+        task_id: Option<String>,
     },
     ExportReport {
         date: String,
@@ -919,6 +931,7 @@ pub struct Reply {
     pub zoho_time_summary: Option<std::collections::BTreeMap<String, ZohoTimeSummary>>,
     pub zoho_task_changes: Option<Vec<ZohoTaskChange>>,
     pub task_timing: Option<TaskTiming>,
+    pub outside_hours_start: Option<String>,
     pub allocation_preview: Option<AllocationPreview>,
     pub snapshot: Option<Snapshot>,
     pub preview: Option<Preview>,
@@ -997,6 +1010,7 @@ mod bindings {
             AppError::decl(),
             Action::decl(),
             TaskTimingChange::decl(),
+            OutsideHours::decl(),
             TaskTiming::decl(),
             ReportFile::decl(),
             ReportDownload::decl(),

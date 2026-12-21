@@ -130,6 +130,8 @@ fn timing_requests_are_drafts_and_do_not_write_workspace_history() {
     let mut store = Store::open(dir.path()).unwrap();
     let before = store.state.clone();
     let reply = store.handle(Request::TaskTiming {
+        task_id: None,
+        project_id: None,
         start: None,
         change: effort(60),
     });
@@ -137,6 +139,8 @@ fn timing_requests_are_drafts_and_do_not_write_workspace_history() {
     assert_eq!(reply.task_timing.unwrap().remaining_seconds, 3600);
     assert_eq!(store.state, before);
     let reply = store.handle(Request::TaskTiming {
+        task_id: None,
+        project_id: None,
         start: None,
         change: due("invalid"),
     });
@@ -242,6 +246,7 @@ fn start_suggestion_skips_the_live_cutoff_and_chained_bookings() {
     assert_eq!(
         task_timing::suggest_start(&store.state, at(), "2026-11-16", &project_id)
             .unwrap()
+            .regular
             .as_deref(),
         Some("2026-11-16T11:08")
     );
@@ -251,6 +256,7 @@ fn start_suggestion_skips_the_live_cutoff_and_chained_bookings() {
     assert_eq!(
         task_timing::suggest_start(&store.state, at(), "2026-11-16", &project_id)
             .unwrap()
+            .regular
             .as_deref(),
         Some("2026-11-16T11:08")
     );
@@ -258,6 +264,7 @@ fn start_suggestion_skips_the_live_cutoff_and_chained_bookings() {
     assert_eq!(
         task_timing::suggest_start(&store.state, at(), "2026-11-16", &project_id)
             .unwrap()
+            .regular
             .as_deref(),
         Some("2026-11-16T12:01")
     );
@@ -270,7 +277,11 @@ fn start_suggestion_skips_the_live_cutoff_and_chained_bookings() {
     assert_eq!(
         task_timing::suggest_start(&store.state, at(), "2026-11-21", &project_id)
             .unwrap()
+            .regular
             .as_deref(),
         Some("2026-11-23T10:30")
     );
+    let weekend =
+        task_timing::suggest_start(&store.state, at(), "2026-11-21", &project_id).unwrap();
+    assert_eq!(weekend.outside_hours.as_deref(), Some("2026-11-21T10:30"));
 }
