@@ -2598,3 +2598,58 @@ kbd {
 .zoho-login code {
   font-size: 18px;
 }
+
+.task-description-editor {
+  display: grid;
+  gap: 7px;
+}
+.task-description-image-actions,
+.task-image-list {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.task-image-list {
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+.inspector-scroll .task-image-list {
+  margin-block: 12px;
+}
+.task-image-list li {
+  position: relative;
+}
+.task-image-thumbnail {
+  display: block;
+  width: 80px;
+  height: 56px;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: var(--surface);
+}
+.task-image-thumbnail img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.task-image-remove {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  width: 22px;
+  min-height: 22px;
+  background: var(--surface);
+}
+.task-image-preview {
+  display: block;
+  width: auto;
+  max-width: 100%;
+  max-height: min(72vh, 800px);
+  margin-inline: auto;
+  object-fit: contain;
+}

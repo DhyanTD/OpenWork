@@ -32,6 +32,7 @@ import type {
   Segment,
   Snapshot,
   Task,
+  TaskImage,
   Project,
 } from "./contracts";
 import { call, clock, duration, instant, localDate, mutate } from "./api";
@@ -337,12 +338,12 @@ export default function App() {
   }, [client]);
   const notify = useCallback((message: string) => setToast(message), []);
   const act = useCallback(
-    async (action: Action, expected?: number) => {
+    async (action: Action, expected?: number, images?: TaskImage[]) => {
       const latest = current.current;
       if (!latest) throw new Error("Workspace is still loading");
       setPending((n) => n + 1);
       try {
-        const reply = await mutate(action, latest, expected);
+        const reply = await mutate(action, latest, expected, images);
         if (action.kind === "correct_segment") setSelectedSegment(null);
         if (reply.snapshot) {
           const today = localDate(
@@ -356,6 +357,10 @@ export default function App() {
             predicate: (query) => query.queryKey[1] !== today,
           });
         } else await client.invalidateQueries({ queryKey: ["workspace"] });
+        if (reply.created_task_id)
+          return reply.snapshot?.state.tasks.find(
+            ({ id }) => id === reply.created_task_id,
+          );
       } catch (error) {
         refresh();
         throw error;

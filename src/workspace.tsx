@@ -50,6 +50,7 @@ import type {
 } from "./contracts";
 import { clock, duration, localDate } from "./api";
 import { Dialog, Empty } from "./components";
+import { SavedTaskImages } from "./TaskImages";
 import { SidebarDisclosure } from "./SidebarDisclosure";
 import { TaskMenuButton, type TaskMenuAnchor } from "./TaskMenu";
 import { timerDisplay } from "./timer-display";
@@ -1588,6 +1589,7 @@ export function TaskInspector({
         {task.description && (
           <p className="inspector-description">{task.description}</p>
         )}
+        <SavedTaskImages key={task.id} task={task} />
         <section className="inspector-task-time" aria-label="Task time spent">
           <span className="hint">Time spent</span>
           <TaskTimeReadout snapshot={snapshot} task={task} now={now} />

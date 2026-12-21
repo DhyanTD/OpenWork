@@ -9,7 +9,23 @@ import {
 import { DateTimeField, TimePicker } from "./TimePicker";
 import { projectHours } from "./project-hours";
 import { ZohoTaskPicker } from "./ZohoTasks";
-import { X, Plus, ArrowUpRight, Check, Download } from "lucide-react";
+import {
+  clipboardImageFiles,
+  hasDesktopImageClipboard,
+  readDesktopClipboardImage,
+  readTaskImage,
+  TaskImages,
+  taskImageAccept,
+  useTaskImages,
+} from "./TaskImages";
+import {
+  X,
+  Plus,
+  ArrowUpRight,
+  Check,
+  Download,
+  ImagePlus,
+} from "lucide-react";
 import type {
   Action,
   Activity,
@@ -19,11 +35,16 @@ import type {
   Segment,
   Snapshot,
   Task,
+  TaskImage,
   TimerMode,
 } from "./contracts";
 import { instant, localInput, localDate, duration, call } from "./api";
 import type { TimeRange } from "./timeline-gestures";
-export type Act = (action: Action, expected?: number) => Promise<void>;
+export type Act = (
+  action: Action,
+  expected?: number,
+  images?: TaskImage[],
+) => Promise<Task | undefined>;
 export function Dialog({
   title,
   children,
@@ -180,6 +201,49 @@ export function TaskForm({
   }, [pickingZoho]);
   const [description, setDescription] = useState(task?.description ?? "");
   const [descriptionOpen, setDescriptionOpen] = useState(true);
+  const savedImages = useTaskImages(task);
+  const [imageDraft, setImageDraft] = useState<TaskImage[]>();
+  const [imageError, setImageError] = useState("");
+  const [readingImages, setReadingImages] = useState(false);
+  const imageInput = useRef<HTMLInputElement>(null);
+  const images = imageDraft ?? savedImages.data ?? [];
+  const imageControlsReady = !readingImages && (!task || !!savedImages.data);
+
+  const desktopClipboard = hasDesktopImageClipboard();
+
+  async function addImages(count: number, read: () => Promise<TaskImage[]>) {
+    if (!count || readingImages) return;
+    setReadingImages(true);
+    setImageError("");
+    try {
+      const previous =
+        imageDraft ??
+        savedImages.data ??
+        (task
+          ? ((await savedImages.refetch({ throwOnError: true })).data ?? [])
+          : []);
+      if (count + previous.length > 4) {
+        throw new Error("Attach up to 4 images per task.");
+      }
+      const added = await read();
+      if (!added.length) throw new Error("Copy an image before pasting.");
+      setImageDraft([...previous, ...added]);
+    } catch (error) {
+      setImageError(
+        typeof error === "string"
+          ? error
+          : error instanceof Error
+            ? error.message
+            : "Could not attach the image.",
+      );
+    } finally {
+      setReadingImages(false);
+    }
+  }
+
+  function addFiles(files: File[]) {
+    void addImages(files.length, () => Promise.all(files.map(readTaskImage)));
+  }
   const taskNameId = useId();
   const descriptionId = useId();
   const [project, setProject] = useState(
@@ -381,6 +445,7 @@ export function TaskForm({
         label={task ? "Save revision" : "Create task"}
         disabled={
           timingBusy ||
+          readingImages ||
           !!timingError ||
           (scheduled && (suggestingStart || !completeDateTime(start))) ||
           (!!deadline && !completeDateTime(deadline))
@@ -443,6 +508,7 @@ export function TaskForm({
                   planned_start: plannedStart,
                 },
             task ? version.current : undefined,
+            imageDraft,
           );
           close();
         }}
@@ -474,7 +540,7 @@ export function TaskForm({
             >
               {descriptionOpen
                 ? "Hide description"
-                : description
+                : description || images.length
                   ? "Edit description"
                   : "Add description"}
             </button>
@@ -490,16 +556,95 @@ export function TaskForm({
           />
         </div>
         {descriptionOpen && (
-          <label>
-            Description
-            <textarea
-              id={descriptionId}
-              rows={3}
-              maxLength={10_000}
-              value={description}
-              onChange={(event) => setDescription(event.target.value)}
+          <div className="task-description-editor" id={descriptionId}>
+            <label>
+              Description
+              <textarea
+                rows={3}
+                maxLength={10_000}
+                value={description}
+                onChange={(event) => setDescription(event.target.value)}
+                onPaste={(event) => {
+                  const data = event.clipboardData;
+                  const files = clipboardImageFiles(data);
+                  if (files.length) {
+                    event.preventDefault();
+                    addFiles(files);
+                  } else if (
+                    desktopClipboard &&
+                    !data.getData("text/plain") &&
+                    !data.getData("text/html")
+                  ) {
+                    event.preventDefault();
+                    void addImages(1, readDesktopClipboardImage);
+                  }
+                }}
+              />
+            </label>
+            <input
+              ref={imageInput}
+              type="file"
+              accept={taskImageAccept}
+              multiple
+              hidden
+              onChange={(event) => {
+                addFiles(Array.from(event.currentTarget.files ?? []));
+                event.currentTarget.value = "";
+              }}
             />
-          </label>
+            <div className="task-description-image-actions">
+              <button
+                type="button"
+                className="button"
+                disabled={!imageControlsReady}
+                onClick={() => imageInput.current?.click()}
+              >
+                <ImagePlus size={14} /> Add image
+              </button>
+              {desktopClipboard ? (
+                <button
+                  type="button"
+                  className="button"
+                  disabled={!imageControlsReady}
+                  onClick={() => void addImages(1, readDesktopClipboardImage)}
+                >
+                  Paste image
+                </button>
+              ) : (
+                <span className="hint">or paste into the description</span>
+              )}
+            </div>
+            {imageError && (
+              <p role="alert" className="form-error">
+                {imageError}
+              </p>
+            )}
+            {savedImages.isError && !imageDraft && (
+              <p role="alert" className="form-error">
+                Could not load images.{" "}
+                <button
+                  type="button"
+                  className="text-button"
+                  onClick={() => void savedImages.refetch()}
+                >
+                  Retry
+                </button>
+              </p>
+            )}
+            <TaskImages
+              images={images}
+              remove={
+                readingImages
+                  ? undefined
+                  : (index) => {
+                      setImageDraft(
+                        images.filter((_, position) => index !== position),
+                      );
+                      setImageError("");
+                    }
+              }
+            />
+          </div>
         )}
         <label>
           Project

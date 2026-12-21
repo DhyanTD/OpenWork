@@ -1,5 +1,5 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
-import type { Request, Reply, Action, Snapshot } from "./contracts";
+import type { Request, Reply, Action, Snapshot, TaskImage } from "./contracts";
 export async function call(request: Request): Promise<Reply> {
   const reply = isTauri()
     ? await invoke<Reply>("dispatch", { request })
@@ -15,12 +15,14 @@ export async function mutate(
   action: Action,
   state: Snapshot,
   expected = state.state.meta.version,
+  images?: TaskImage[],
 ): Promise<Reply> {
   return call({
     kind: "execute",
     operation: crypto.randomUUID(),
     expected,
     action,
+    images,
   });
 }
 export async function instant(value: string): Promise<number> {
