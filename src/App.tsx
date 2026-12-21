@@ -8,6 +8,7 @@ import {
   type CSSProperties,
   type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent as ReactMouseEvent,
+  type ReactNode,
 } from "react";
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { isTauri } from "@tauri-apps/api/core";
@@ -149,6 +150,47 @@ function useMedia(query: string) {
     return () => media.removeEventListener("change", update);
   }, [query]);
   return matches;
+}
+
+function RecoveryBanner({ children }: { children: ReactNode }) {
+  const banner = useRef<HTMLDivElement>(null);
+  const [highlighted, setHighlighted] = useState(true);
+  useEffect(() => {
+    let timeout: number;
+    function highlight(event?: Event) {
+      if (
+        event?.target instanceof Node &&
+        banner.current?.contains(event.target)
+      )
+        return;
+      setHighlighted(true);
+      window.clearTimeout(timeout);
+      timeout = window.setTimeout(() => setHighlighted(false), 1100);
+    }
+    function onKey(event: KeyboardEvent) {
+      if (!event.repeat && (event.key === "Enter" || event.key === " "))
+        highlight(event);
+    }
+    highlight();
+    // Disabled controls can receive a pointer press without firing a click.
+    document.addEventListener("pointerdown", highlight, true);
+    document.addEventListener("keydown", onKey, true);
+    return () => {
+      window.clearTimeout(timeout);
+      document.removeEventListener("pointerdown", highlight, true);
+      document.removeEventListener("keydown", onKey, true);
+    };
+  }, []);
+  return (
+    <div
+      ref={banner}
+      className="recovery-banner"
+      data-highlighted={highlighted}
+      role="alert"
+    >
+      {children}
+    </div>
+  );
 }
 
 export default function App() {
@@ -1020,7 +1062,7 @@ export default function App() {
               </header>
             )}
             {state.meta.recovery_required && (
-              <div className="recovery-banner" role="alert">
+              <RecoveryBanner>
                 <Clock3 size={17} />
                 <div>
                   <strong>
@@ -1029,15 +1071,15 @@ export default function App() {
                       : "Timer paused · review a gap"}
                   </strong>
                   <p>
-                    {snapshot.active?.activity.title}: confirmed through{" "}
+                    {snapshot.active?.activity.title} · Confirmed through{" "}
                     {clock(
                       activeDisplay?.end ?? state.meta.heartbeat,
                       timezone,
                     )}
                     .
                     {activeDisplay?.cutoffReached
-                      ? ` Auto-stop ${activeDisplay.limitName} ${clock(activeDisplay.cutoff!, timezone)} has passed. Confirm work up to that limit or discard the gap; nothing later will be recorded.`
-                      : " Time after the last heartbeat is unconfirmed, for example after sleep or closing the app."}
+                      ? ` You can count work up to the ${activeDisplay.limitName} at ${clock(activeDisplay.cutoff!, timezone)}.`
+                      : " Did you keep working?"}
                   </p>
                 </div>
                 <div className="actions">
@@ -1070,7 +1112,7 @@ export default function App() {
                       : "I worked through it"}
                   </button>
                 </div>
-              </div>
+              </RecoveryBanner>
             )}
             {isDayBoard && (
               <div
