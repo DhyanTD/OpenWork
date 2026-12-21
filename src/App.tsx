@@ -28,6 +28,7 @@ import {
 import type {
   Action,
   CalendarEvent,
+  ExternalTask,
   Preview,
   Segment,
   Snapshot,
@@ -62,6 +63,10 @@ import type { CorrectTime } from "./ActualBlock";
 import type { TimeRange } from "./timeline-gestures";
 import { ActivityPage, IntegrationsPage, ReportsPage } from "./pages";
 import { TaskMenu, type TaskMenuAnchor } from "./TaskMenu";
+import { useZohoAccount } from "./DirectZoho";
+import { PublishZohoTask } from "./PublishZohoTask";
+import type { ZohoSyncError } from "./useZohoPublication";
+import { ZohoTimeReview, ZohoWorkspace } from "./ZohoWorkspace";
 import {
   DayBoard,
   PaneDivider,
@@ -73,8 +78,16 @@ import {
 } from "./workspace";
 
 type Modal =
-  | { kind: "task"; task?: Task; date?: string }
+  | {
+      kind: "task";
+      task?: Task;
+      date?: string;
+      imported?: { title: string; external: ExternalTask };
+    }
   | { kind: "delete-task"; task: Task }
+  | { kind: "zoho-task"; taskId: string; syncError?: ZohoSyncError }
+  | { kind: "zoho-time"; taskId: string }
+  | { kind: "zoho-workspace" }
   | { kind: "project"; project?: Project; mode?: ProjectMode }
   | { kind: "projects" }
   | { kind: "interrupt" }
@@ -145,6 +158,7 @@ export default function App() {
   const previousToday = useRef<string | null>(null);
   const [modal, setModal] = useState<Modal | null>(null);
   const [taskMenu, setTaskMenu] = useState<TaskMenuAnchor | null>(null);
+  const zohoAccount = useZohoAccount().data;
   const dismissTaskMenu = useCallback(() => setTaskMenu(null), []);
   const [proposal, setProposal] = useState<Preview | null>(null);
   const [proposalDate, setProposalDate] = useState<string | null>(null);
@@ -486,6 +500,12 @@ export default function App() {
 
   const { state } = snapshot;
   const timezone = state.meta.calendar.timezone;
+  const zohoTask =
+    modal?.kind === "zoho-task" || modal?.kind === "zoho-time"
+      ? state.tasks.find(
+          ({ id, deleted_at }) => id === modal.taskId && deleted_at === null,
+        )
+      : undefined;
   const menuTask =
     taskMenu &&
     state.tasks.find(
@@ -596,6 +616,10 @@ export default function App() {
     setPage(next);
     setProjectFilter(null);
     setSelectedSegment(null);
+  };
+  const reviewZohoExports = () => {
+    setModal(null);
+    navigate("Integrations");
   };
   const chooseProject = (id: string) => {
     setDrawer(false);
@@ -912,6 +936,7 @@ export default function App() {
             setCommandsOpen(true);
           }}
           toggleSidebar={toggleSidebar}
+          accountName={zohoAccount?.name}
           saving={pending > 0}
           now={now}
           snapshot={snapshot}
@@ -965,6 +990,9 @@ export default function App() {
           }
           toggleInspector={() => setInspectorOpen((open) => !open)}
           createTask={createTask}
+          openZoho={
+            zohoAccount ? () => setModal({ kind: "zoho-workspace" }) : undefined
+          }
           notify={notify}
         >
           <TimerStrip
@@ -1267,6 +1295,50 @@ export default function App() {
           recordTime={() => setModal({ kind: "manual", task: menuTask })}
           update={run}
           remove={() => setModal({ kind: "delete-task", task: menuTask })}
+          publish={
+            zohoAccount && !menuTask.external
+              ? () => setModal({ kind: "zoho-task", taskId: menuTask.id })
+              : undefined
+          }
+          logTime={
+            zohoAccount &&
+            (snapshot.task_times[menuTask.id]?.confirmed_millis ?? 0) > 0
+              ? () => setModal({ kind: "zoho-time", taskId: menuTask.id })
+              : undefined
+          }
+        />
+      )}
+      {modal?.kind === "zoho-workspace" && zohoAccount && (
+        <ZohoWorkspace
+          account={zohoAccount}
+          snapshot={snapshot}
+          close={() => setModal(null)}
+          notify={notify}
+          openIntegrations={reviewZohoExports}
+          addTask={(title, external) =>
+            setModal({ kind: "task", imported: { title, external } })
+          }
+        />
+      )}
+      {modal?.kind === "zoho-time" && zohoTask && zohoAccount && (
+        <Dialog title="Log general time to Zoho" close={() => setModal(null)}>
+          <ZohoTimeReview
+            task={zohoTask}
+            destination={{ account: zohoAccount }}
+            snapshot={snapshot}
+            notify={notify}
+            openIntegrations={reviewZohoExports}
+          />
+        </Dialog>
+      )}
+      {modal?.kind === "zoho-task" && zohoTask && zohoAccount && (
+        <PublishZohoTask
+          task={zohoTask}
+          syncError={modal.syncError}
+          connections={snapshot.state.connections}
+          account={zohoAccount}
+          close={() => setModal(null)}
+          notify={notify}
         />
       )}
       {modal?.kind === "schedule" && (
@@ -1285,8 +1357,19 @@ export default function App() {
         <TaskForm
           snapshot={snapshot}
           task={modal.task}
+          initialTitle={modal.imported?.title}
+          initialExternal={modal.imported?.external}
           act={act}
-          close={() => setModal(null)}
+          zohoAccount={zohoAccount}
+          notify={notify}
+          syncFailed={(taskId, syncError) =>
+            setModal((active) =>
+              active === modal
+                ? { kind: "zoho-task", taskId, syncError }
+                : active,
+            )
+          }
+          close={() => setModal((active) => (active === modal ? null : active))}
           date={modal.date ?? date}
           openLinkedTask={(task) => {
             navigate("Tasks");

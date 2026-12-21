@@ -1200,6 +1200,7 @@ input[type="checkbox"] {
   line-height: 1.5;
 }
 .task-form > footer {
+  flex-wrap: wrap;
   position: sticky;
   bottom: calc(-1 * var(--modal-padding));
   z-index: 1;
@@ -1208,6 +1209,28 @@ input[type="checkbox"] {
   margin-bottom: calc(-1 * var(--modal-padding));
   padding-top: 10px;
   padding-bottom: var(--modal-padding);
+}
+.task-form > footer > .checkbox {
+  margin: 0 auto 0 0;
+  cursor: pointer;
+}
+.task-zoho-destination {
+  display: grid;
+  flex-basis: 100%;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 12px;
+}
+.task-zoho-destination .zoho-project-fields {
+  display: contents;
+}
+.task-zoho-destination > label {
+  margin: 0;
+}
+.task-zoho-destination .zoho-project-fields > label:not(:last-of-type),
+.task-zoho-destination .actions,
+.task-zoho-destination p {
+  grid-column: 1 / -1;
+  margin: 0;
 }
 .task-timing-row {
   align-items: flex-end;

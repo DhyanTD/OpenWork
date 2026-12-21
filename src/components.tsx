@@ -9,6 +9,7 @@ import {
 import { DateTimeField, TimePicker } from "./TimePicker";
 import { projectHours } from "./project-hours";
 import { ZohoTaskPicker } from "./ZohoTasks";
+import { useZohoPublication, type ZohoSyncError } from "./useZohoPublication";
 import {
   clipboardImageFiles,
   hasDesktopImageClipboard,
@@ -37,6 +38,7 @@ import type {
   Task,
   TaskImage,
   TimerMode,
+  ZohoAccount,
 } from "./contracts";
 import { instant, localInput, localDate, duration, call } from "./api";
 import type { TimeRange } from "./timeline-gestures";
@@ -180,10 +182,20 @@ export function TaskForm({
   act,
   close,
   date,
+  initialTitle,
+  initialExternal,
+  zohoAccount,
+  notify,
+  syncFailed,
   openLinkedTask,
 }: {
   snapshot: Snapshot;
   task?: Task;
+  initialTitle?: string;
+  initialExternal?: ExternalTask;
+  zohoAccount?: ZohoAccount | null;
+  notify: (message: string) => void;
+  syncFailed: (taskId: string, error: ZohoSyncError) => void;
   act: Act;
   close: () => void;
   date?: string;
@@ -192,9 +204,17 @@ export function TaskForm({
   const forecast = snapshot.forecast.forecasts.find(
     (f) => f.task_id === task?.id,
   );
-  const [title, setTitle] = useState(task?.title ?? "");
+  const [title, setTitle] = useState(task?.title ?? initialTitle ?? "");
   const [pickingZoho, setPickingZoho] = useState(false);
-  const [external, setExternal] = useState<ExternalTask>();
+  const [external, setExternal] = useState(initialExternal);
+  const [syncToZoho, setSyncToZoho] = useState(false);
+  const canSync = !!zohoAccount && !task && !external;
+  const sync = canSync && syncToZoho;
+  const { fields, destination, publish } = useZohoPublication(
+    zohoAccount,
+    snapshot.state.connections,
+    sync,
+  );
   const titleField = useRef<HTMLInputElement>(null);
   useEffect(() => {
     if (!pickingZoho) titleField.current?.focus();
@@ -435,6 +455,7 @@ export function TaskForm({
           pick={(name, link) => {
             setTitle(name);
             setExternal(link);
+            setSyncToZoho(false);
             setPickingZoho(false);
           }}
         />
@@ -442,8 +463,31 @@ export function TaskForm({
       <Form
         className="task-form"
         hidden={pickingZoho}
-        label={task ? "Save revision" : "Create task"}
+        label={task ? "Save revision" : sync ? "Create & sync" : "Create task"}
+        footer={
+          canSync && (
+            <>
+              {sync && (
+                <div className="task-zoho-destination">
+                  {fields}
+                  {images.length > 0 && (
+                    <p className="hint">Images stay in Open Work.</p>
+                  )}
+                </div>
+              )}
+              <label className="checkbox">
+                <input
+                  type="checkbox"
+                  checked={sync}
+                  onChange={(event) => setSyncToZoho(event.target.checked)}
+                />
+                Sync to Zoho
+              </label>
+            </>
+          )
+        }
         disabled={
+          (sync && !destination) ||
           timingBusy ||
           readingImages ||
           !!timingError ||
@@ -451,6 +495,7 @@ export function TaskForm({
           (!!deadline && !completeDateTime(deadline))
         }
         submit={async () => {
+          if (sync && !destination) return;
           await timingJob.current;
           if (timingProblem.current) throw new Error(timingProblem.current);
           const { minutes, deadline, start, scheduled } = draft.current;
@@ -471,7 +516,7 @@ export function TaskForm({
               ? task.deadline
               : await instant(deadline)
             : null;
-          await act(
+          const created = await act(
             task
               ? {
                   kind: "edit_task",
@@ -510,6 +555,23 @@ export function TaskForm({
             task ? version.current : undefined,
             imageDraft,
           );
+          if (destination && created) {
+            try {
+              await publish(created, destination);
+              notify("Created and linked Zoho task");
+            } catch (error) {
+              syncFailed(created.id, {
+                destination,
+                message:
+                  error instanceof Error
+                    ? error.message
+                    : "Could not sync to Zoho.",
+              });
+              return;
+            }
+          } else if (sync) {
+            notify("Saved in Open Work. Choose Add to Zoho to sync this task.");
+          }
           close();
         }}
       >

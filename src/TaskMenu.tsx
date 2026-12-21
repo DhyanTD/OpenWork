@@ -60,6 +60,8 @@ export function TaskMenu({
   recordTime,
   update,
   remove,
+  publish,
+  logTime,
 }: {
   task: Task;
   anchor: TaskMenuAnchor;
@@ -69,6 +71,8 @@ export function TaskMenu({
   recordTime: () => void;
   update: (action: Action) => void;
   remove: () => void;
+  publish?: () => void;
+  logTime?: () => void;
 }) {
   const change = (
     values: { status?: string; priority?: string },
@@ -106,6 +110,16 @@ export function TaskMenu({
       >
         {task.status === "done" ? "Reopen task" : "Settle task"}
       </button>
+      {publish && (
+        <button role="menuitem" onClick={publish}>
+          {task.zoho_create ? "Review Zoho task…" : "Add to Zoho…"}
+        </button>
+      )}
+      {logTime && (
+        <button role="menuitem" onClick={logTime}>
+          Log time to Zoho…
+        </button>
+      )}
       <div role="separator" />
       <span className="task-menu-label">Status</span>
       {[
