@@ -1461,7 +1461,7 @@ test("started task and break ends resize with a live lower bound", async ({
 test("planned handles and recorded duration corrections work directly on the timeline", async ({
   page,
 }, testInfo) => {
-  await page.goto("/");
+  const { project } = await boardFixture(page, "Timeline correction fixture");
   const request = async (body: Request): Promise<Reply> => {
     const response = await page.request.post("/__openwork", { data: body });
     const reply: Reply = await response.json();
@@ -1484,8 +1484,6 @@ test("planned handles and recorded duration corrections work directly on the tim
       expected: (await get()).state.meta.version,
       action,
     });
-  await execute({ kind: "stop" });
-  const project = (await get()).state.projects[0];
   await execute({
     kind: "create_task",
     project_id: project.id,
@@ -1537,7 +1535,7 @@ test("planned handles and recorded duration corrections work directly on the tim
     start + 5_400_000,
     "Neighbouring recorded work",
   );
-  await page.reload();
+  await page.goto("/");
   await page.getByLabel("Timeline date", { exact: true }).fill(scheduledDate);
   const planned = page
     .locator(".time-lane.planned")
@@ -7708,6 +7706,7 @@ test("an unfinished task can resume after its auto-stop at planned finish", asyn
 test("task actions log missed time while the timer keeps running", async ({
   page,
 }) => {
+  const { execute, project } = await boardFixture(page, "Time log fixture");
   const timezone = "UTC";
   const today = localDate(Date.now(), timezone);
   const workDate = localDate(Date.now() - 86_400_000, timezone);
@@ -7720,29 +7719,6 @@ test("task actions log missed time while the timer keeps running", async ({
   }
   const get = async (date = today) =>
     (await request({ kind: "snapshot", date })).snapshot!;
-  const execute = async (
-    action: Extract<Request, { kind: "execute" }>["action"],
-  ) =>
-    request({
-      kind: "execute",
-      operation: randomUUID(),
-      expected: (await get()).state.meta.version,
-      action,
-    });
-  await execute({
-    kind: "save_calendar",
-    calendar: {
-      ...(await get()).state.meta.calendar,
-      timezone,
-      accepted: true,
-    },
-  });
-  await execute({
-    kind: "create_project",
-    name: "Time log fixture",
-    color: "#527ec0",
-  });
-  const project = (await get()).state.projects[0];
   const title = "Investigate the missing timer";
   await execute({
     kind: "create_task",
@@ -7753,7 +7729,9 @@ test("task actions log missed time while the timer keeps running", async ({
     timer_mode: "manual",
     deadline: null,
   });
-  const task = (await get()).state.tasks[0];
+  const task = (await get()).state.tasks.find(
+    (item) => item.project_id === project.id && item.title === title,
+  )!;
   await execute({
     kind: "manual",
     activity: {
@@ -7849,6 +7827,80 @@ test("task actions log missed time while the timer keeps running", async ({
   await expect(dialog.getByText(title, { exact: true })).toBeVisible();
   await dialog.getByRole("button", { name: "Close dialog" }).click();
   expect((await get(workDate)).state.segments).toEqual(recorded.state.segments);
+});
+
+test("fixing a missed pause trims a split recording at the chosen end", async ({
+  page,
+}, testInfo) => {
+  const { get, execute, draft } = await boardFixture(
+    page,
+    "Missed pause fixture",
+  );
+  const title = "Customer order investigation";
+  await execute({ ...draft, title });
+  const task = (await get()).state.tasks.find((t) => t.title === title)!;
+  const date = localDate(Date.now() - 12 * 86_400_000, "UTC");
+  const at = (time: string) => Date.parse(`${date}T${time}Z`);
+  const log = {
+    kind: "manual",
+    activity: {
+      task_id: task.id,
+      project_id: task.project_id,
+      title,
+      notes: "",
+      category: "focus",
+    },
+    reason: "Missed pause fixture",
+    approximate: false,
+    replace_overlaps: true,
+  } as const;
+  await execute({ ...log, start: at("12:21:57"), end: at("13:26:36") });
+  await execute({ ...log, start: at("12:56"), end: at("13:00") });
+  await page.goto("/");
+  await page.getByLabel("Timeline date", { exact: true }).fill(date);
+  const block = page.locator(`.time-lane.actual [data-task-id="${task.id}"]`);
+  await expect(block).toHaveCount(1);
+  await expect(block).toContainText("12:21–13:26");
+  const dialog = page.getByRole("dialog");
+  const openLog = async () => {
+    await block.click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Log time…" }).click();
+  };
+  await openLog();
+  await taskDateTime(dialog, "Start").fill(`${date}T12:56`);
+  await taskDateTime(dialog, "End").fill(`${date}T13:00`);
+  await dialog.getByRole("button", { name: "Review end time" }).click();
+  await expect(dialog.getByRole("status")).toContainText("13:00–13:26:36");
+  await dialog.getByRole("button", { name: "Close dialog" }).click();
+  await expect(block).toContainText("12:21–13:26");
+  await openLog();
+  await dialog.getByRole("button", { name: "Fix end time" }).click();
+  await expect(
+    dialog.getByRole("combobox", { name: "Recorded session" }),
+  ).toContainText("12:21:57–13:26:36");
+  const save = dialog.getByRole("button", { name: "Save correction" });
+  await expect(save).toBeDisabled();
+  await chooseTime(dialog, "End time", "13:00");
+  await expect(dialog.getByRole("status")).toContainText("13:00–13:26:36");
+  await dialog.screenshot({
+    path: testInfo.outputPath("missed-pause-review.png"),
+  });
+  await save.click();
+  await expect(dialog).toHaveCount(0);
+  await expect(block).toContainText("12:21–13:00");
+  await expect(block).toHaveCount(1);
+  expect((await get()).task_times[task.id]?.confirmed_millis).toBe(
+    at("13:00") - at("12:21:57"),
+  );
+  await block.screenshot({
+    path: testInfo.outputPath("missed-pause-corrected.png"),
+  });
+  await block.click();
+  const parts = page.getByRole("group", {
+    name: "Recorded sessions at 12:21–13:00",
+  });
+  await expect(parts.locator(".timeline-session-row")).toHaveCount(2);
+  await expect(parts).not.toContainText("13:26");
 });
 
 test("outside working hours is a one-time choice on the board, in the task form and for exact starts", async ({
