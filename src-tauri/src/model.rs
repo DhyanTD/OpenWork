@@ -569,17 +569,19 @@ pub struct Preview {
     #[serde(default)]
     pub forecast_changes: Option<Vec<String>>,
 }
-// Closed effective task work across all dates. Live elapsed time is displayed
-// separately from these totals so refreshes cannot count a session twice.
+// Closed effective task work only. Today's subtotal uses the workspace day
+// containing "now", independent of the date selected on the board.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq, TS)]
 pub struct TaskTime {
     pub confirmed_millis: i64,
     pub approximate_millis: i64,
+    pub today_millis: i64,
 }
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 pub struct Snapshot {
     pub state: Workspace,
     pub now: i64,
+    pub today_start: i64,
     pub view_start: i64,
     pub view_end: i64,
     pub active: Option<Segment>,

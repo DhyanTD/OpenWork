@@ -1085,11 +1085,8 @@ pub fn apply(state: &mut Workspace, action: Action, at: i64) -> AppResult<Option
             {
                 return Err(AppError::new("validation", "Use this task's regular timer"));
             }
-            let recorded = crate::task_time::closed_totals(state, at);
             if !state.meta.paused_task_ids.contains(&task_id)
-                && !recorded
-                    .get(&task_id)
-                    .is_some_and(|time| time.confirmed_millis > 0 || time.approximate_millis > 0)
+                && !crate::task_time::has_recorded_work(state, &task_id, at)
             {
                 return Err(AppError::new(
                     "validation",

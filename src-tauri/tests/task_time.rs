@@ -79,6 +79,7 @@ fn totals_span_dates_preserve_milliseconds_and_follow_corrections_after_reload()
     let total = &store.snapshot("2026-10-30", AT).unwrap().task_times[task_id];
     assert_eq!(total.confirmed_millis, 1200);
     assert_eq!(total.approximate_millis, 60_000);
+    assert_eq!(total.today_millis, 60_600);
     // The day response contains just one day, but task totals contain all dates.
     assert_eq!(
         store
@@ -123,6 +124,31 @@ fn totals_span_dates_preserve_milliseconds_and_follow_corrections_after_reload()
     let total = &store.snapshot("2026-11-02", AT).unwrap().task_times[task_id];
     assert_eq!(total.confirmed_millis, 2200);
     assert_eq!(total.approximate_millis, 60_000);
+    assert_eq!(total.today_millis, 60_600);
+}
+
+#[test]
+fn daily_clock_clips_overnight_work_at_workspace_midnight_on_any_viewed_date() {
+    let (_dir, mut store, activity) = setup();
+    let task_id = activity.task_id.as_ref().unwrap();
+    store.state.meta.calendar.timezone = "Asia/Kolkata".into();
+    // AT is 12:30 in Kolkata.
+    let midnight = AT - 750 * 60_000;
+    manual(
+        &mut store,
+        &activity,
+        midnight - 600_000,
+        midnight + 900_000,
+        false,
+    );
+    manual(&mut store, &activity, AT - 3600_000, AT, false);
+    let snapshot = store.snapshot("2026-10-29", AT).unwrap();
+    assert_eq!(snapshot.today_start, midnight);
+    assert_eq!(snapshot.task_times[task_id].today_millis, 4500_000);
+    assert_eq!(snapshot.task_times[task_id].confirmed_millis, 5100_000);
+    let next = store.snapshot("2026-10-30", midnight + 86_400_000).unwrap();
+    assert_eq!(next.task_times[task_id].today_millis, 0);
+    assert_eq!(next.task_times[task_id].confirmed_millis, 5100_000);
 }
 
 #[test]
@@ -152,7 +178,8 @@ fn breaks_and_interruptions_pause_task_sessions_without_double_counting_on_resum
         AT + 10_000,
     );
     assert_eq!(
-        task_time::closed_totals(&store.state, AT + 30_000)[task_id].confirmed_millis,
+        task_time::closed_totals(&store.state, AT + 30_000, snapshot.today_start)[task_id]
+            .confirmed_millis,
         10_000
     );
     apply(
@@ -165,10 +192,9 @@ fn breaks_and_interruptions_pause_task_sessions_without_double_counting_on_resum
     );
     assert_eq!(actions::active(&store.state).unwrap().start, AT + 30_000);
     apply(&mut store, Action::Stop, AT + 45_500);
-    assert_eq!(
-        task_time::closed_totals(&store.state, AT + 60_000)[task_id].confirmed_millis,
-        25_500
-    );
+    let totals = task_time::closed_totals(&store.state, AT + 60_000, snapshot.today_start);
+    assert_eq!(totals[task_id].confirmed_millis, 25_500);
+    assert_eq!(totals[task_id].today_millis, 25_500);
     assert_eq!(store.state.segments.len(), 3);
 }
 
@@ -195,10 +221,15 @@ fn totals_exclude_unknown_work_recovery_breaks_and_future_time_without_resetting
     future.start = AT - 1000;
     future.end = Some(AT + 60_000);
     store.state.segments.push(Arc::new(future));
-    assert_eq!(
-        task_time::closed_totals(&store.state, AT)[task_id].confirmed_millis,
-        31_000
-    );
+    let totals = task_time::closed_totals(&store.state, AT, AT - 60_000);
+    assert_eq!(totals[task_id].confirmed_millis, 31_000);
+    assert_eq!(totals[task_id].today_millis, 31_000);
+    assert!(task_time::has_recorded_work(&store.state, task_id, AT));
+    assert!(!task_time::has_recorded_work(
+        &store.state,
+        task_id,
+        AT - 60_000
+    ));
     assert_eq!(store.state.tasks[0].estimate_seconds, 3600);
     assert!(store.state.meta.plan.is_empty());
 }

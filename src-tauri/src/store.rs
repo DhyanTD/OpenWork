@@ -757,6 +757,8 @@ impl Store {
     }
     pub fn snapshot(&self, date: &str, at: i64) -> AppResult<Snapshot> {
         let (start, end) = planner::day_bounds(date, &self.state.meta.calendar)?;
+        let zone = planner::zone(&self.state.meta.calendar)?;
+        let today_start = planner::local_instant(planner::date_at(at, zone), 0, zone)?;
         let mut state = self.state.clone();
         state
             .segments
@@ -780,11 +782,12 @@ impl Store {
         Ok(Snapshot {
             state,
             now: at,
+            today_start,
             view_start: start,
             view_end: end,
             active,
             interrupted_break_ids,
-            task_times: crate::task_time::closed_totals(&self.state, at),
+            task_times: crate::task_time::closed_totals(&self.state, at, today_start),
             forecast: match &self.forecast_cache {
                 Some((version, instant, forecast))
                     if *version == self.state.meta.version && *instant == at =>
