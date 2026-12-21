@@ -20,11 +20,13 @@ path = "src/stdio.rs"
 
 [features]
 default = ["desktop"]
-desktop = ["dep:tauri", "dep:tauri-plugin-dialog", "dep:tauri-plugin-single-instance"]
+desktop = ["dep:gtk", "dep:tauri", "dep:tauri-plugin-dialog", "dep:tauri-plugin-single-instance", "dep:tauri-plugin-opener"]
 
 [dependencies]
+base64 = "0.23"
 serde = { version = "1", features = ["derive", "rc"] }
 serde_json = "1"
+reqwest = { version = "0.13", default-features = false, features = ["blocking", "json", "native-tls"] }
 rusqlite = { version = "0.39", features = ["bundled", "backup"] }
 chrono = { version = "0.4", features = ["serde"] }
 chrono-tz = "0.10"
@@ -33,9 +35,21 @@ uuid = { version = "1", features = ["v4", "serde"] }
 sha2 = "0.10"
 ts-rs = { version = "11", features = ["serde-compat", "no-serde-warnings"] }
 tauri = { version = "2", optional = true, features = [] }
+tauri-plugin-opener = { version = "2", optional = true }
 tauri-plugin-dialog = { version = "2", optional = true }
 tauri-plugin-single-instance = { version = "2", optional = true }
 tempfile = "3"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+gtk = { version = "0.18", optional = true }
+dbus = "0.9"
+keyring = { version = "3.6", features = ["sync-secret-service", "crypto-rust"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+keyring = { version = "3.6", features = ["apple-native"] }
+
+[target.'cfg(target_os = "windows")'.dependencies]
+keyring = { version = "3.6", features = ["windows-native"] }
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
