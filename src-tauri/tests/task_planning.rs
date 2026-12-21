@@ -112,6 +112,173 @@ fn existing_due_times_survive_upgrade_without_assuming_a_deadline_warning() {
 }
 
 #[test]
+fn later_preserves_unscheduled_work_across_upgrade_restart_and_schedule_undo() {
+    let (dir, mut store) = setup();
+    let task = create(&mut store, None);
+    let scheduled = create(&mut store, Some(at(12, 0)));
+    store
+        .conn
+        .execute_batch(
+            "DELETE FROM schema_versions WHERE version>=14;
+         UPDATE entities SET data=json_remove(data, '$.later') WHERE kind='task';",
+        )
+        .unwrap();
+    drop(store);
+    let mut store = Store::open(dir.path()).unwrap();
+    let version = |db: &rusqlite::Connection| {
+        db.query_row("SELECT max(version) FROM schema_versions", [], |row| {
+            row.get::<_, i64>(0)
+        })
+        .unwrap()
+    };
+    assert_eq!(version(&store.conn), 15);
+    assert!(std::fs::read_dir(dir.path().join("backups"))
+        .unwrap()
+        .flatten()
+        .filter(|entry| entry.path().extension().is_some_and(|ext| ext == "sqlite"))
+        .any(|entry| version(&rusqlite::Connection::open(entry.path()).unwrap()) == 13));
+    assert_eq!(store.state.tasks[0], task);
+    let before = store.state.clone();
+    let defer = |task: &Task| Action::SetTaskLater {
+        task_id: task.id.clone(),
+        later: true,
+    };
+    assert!(store
+        .execute_at(&id(), store.state.meta.version, defer(&scheduled), at(9, 3))
+        .is_err());
+    assert_eq!(store.state, before);
+    apply(&mut store, defer(&task), at(9, 5));
+    drop(store);
+    let mut store = Store::open(dir.path()).unwrap();
+    let mut expected = task.clone();
+    expected.later = true;
+    expected.version += 1;
+    assert_eq!(store.state.tasks, vec![expected, scheduled]);
+    assert_eq!(store.state.meta.plan, before.meta.plan);
+    assert_eq!(store.state.impacts, before.impacts);
+    let edit = TimelineEdit::TaskSchedule {
+        move_to_day: None,
+        later: None,
+        task_id: task.id.clone(),
+        start: Some(at(11, 0)),
+        exact: None,
+        extend_hours: None,
+    };
+    let preview = timeline::preview(&store.state, at(9, 10), &edit).unwrap();
+    assert!(store.state.tasks[0].later);
+    apply(
+        &mut store,
+        Action::ApplyTimeline {
+            edit,
+            anchor: preview.anchor,
+            extend_deadlines: vec![],
+            reason: preview.reason,
+        },
+        at(9, 10),
+    );
+    assert!(!store.state.tasks[0].later);
+    let audit_id = store.state.audit.last().unwrap().id.clone();
+    apply(&mut store, Action::UndoPlan { audit_id }, at(9, 11));
+    assert!(store.state.tasks[0].later);
+    assert_eq!(store.state.meta.plan, before.meta.plan);
+    apply(&mut store, start(&task), at(9, 12));
+    assert!(!store.state.tasks[0].later);
+    assert!(store
+        .execute_at(&id(), store.state.meta.version, defer(&task), at(9, 13))
+        .is_err());
+    apply(&mut store, Action::Stop, at(9, 15));
+    apply(&mut store, defer(&task), at(9, 16));
+    apply(&mut store, update(&task.id, Some("done"), None), at(9, 17));
+    assert!(!store.state.tasks[0].later);
+    assert_eq!(store.state.segments[0].end, Some(at(9, 15)));
+}
+
+fn move_day(task: &Task, day: &str) -> TimelineEdit {
+    TimelineEdit::TaskSchedule {
+        task_id: task.id.clone(),
+        move_to_day: Some(day.into()),
+        start: None,
+        later: None,
+        exact: None,
+        extend_hours: None,
+    }
+}
+
+fn confirm_move(preview: Preview) -> Action {
+    Action::ApplyTimeline {
+        edit: preview.edit.unwrap(),
+        anchor: preview.anchor,
+        extend_deadlines: vec![],
+        reason: preview.reason,
+    }
+}
+
+#[test]
+fn paused_yesterday_moves_only_unworked_effort_to_the_next_free_slot() {
+    let (dir, mut store) = setup();
+    let tomorrow = 86_400_000;
+    let task = create(&mut store, Some(at(11, 0)));
+    let other = create(&mut store, Some(at(9, 0) + tomorrow));
+    apply(&mut store, start(&task), at(11, 0));
+    let segment_id = actions::active(&store.state).unwrap().id.clone();
+    apply(
+        &mut store,
+        Action::PauseTask { segment_id },
+        at(11, 10) + 36000,
+    );
+    let before = store.state.clone();
+    let today = at(9, 2) + tomorrow;
+    assert!(timeline::preview(&store.state, today, &move_day(&task, "2026-11-16")).is_err());
+    let preview = timeline::preview(&store.state, today, &move_day(&task, "2026-11-17")).unwrap();
+    assert_eq!(store.state, before);
+    assert_eq!(
+        preview.task_changes[0].planned_start,
+        Some(at(9, 30) + tomorrow)
+    );
+    apply(&mut store, confirm_move(preview), today + 12000);
+    drop(store);
+    let mut store = Store::open(dir.path()).unwrap();
+    assert_eq!(store.state.segments, before.segments);
+    assert_eq!(store.state.meta.paused_task_ids, vec![task.id.clone()]);
+    assert_eq!(store.state.tasks[1], other);
+    assert_eq!(store.state.tasks[0].deadline, task.deadline);
+    assert_eq!(store.state.meta.plan[..2], before.meta.plan);
+    let moved = &store.state.meta.plan[2];
+    assert_eq!(moved.start, at(9, 30) + tomorrow);
+    assert_eq!(moved.end - moved.start, 19 * 60_000 + 24_000);
+    let audit_id = store.state.audit.last().unwrap().id.clone();
+    apply(&mut store, Action::UndoPlan { audit_id }, today + 15000);
+    assert_eq!(store.state.meta.plan, before.meta.plan);
+    assert_eq!(store.state.segments, before.segments);
+}
+
+#[test]
+fn moving_reuses_own_split_slots_but_respects_pins_and_another_timer() {
+    let (_dir, mut store) = setup();
+    let task = create(&mut store, Some(at(17, 50)));
+    let other = create(&mut store, Some(at(9, 0)));
+    apply(&mut store, start(&other), at(9, 1));
+    let edit = move_day(&task, "2026-11-17");
+    let slot = store
+        .state
+        .meta
+        .plan
+        .iter()
+        .position(|b| b.task_id == task.id)
+        .unwrap();
+    store.state.meta.plan[slot].pinned = true;
+    assert!(timeline::preview(&store.state, at(9, 2), &edit).is_err());
+    store.state.meta.plan[slot].pinned = false;
+    let before = store.state.clone();
+    let preview = timeline::preview(&store.state, at(9, 2), &edit).unwrap();
+    apply(&mut store, confirm_move(preview), at(9, 3));
+    assert_eq!(store.state.segments, before.segments);
+    assert_eq!(store.state.meta.plan.len(), 2);
+    assert_eq!(store.state.meta.plan[1].start, at(9, 0) + 86_400_000);
+    assert_eq!(store.state.meta.plan[1].end, at(9, 30) + 86_400_000);
+}
+
+#[test]
 fn unscheduling_preserves_elapsed_reservations_and_recorded_work() {
     let (_dir, mut store) = setup();
     let task = create(&mut store, Some(at(11, 0)));
