@@ -3291,6 +3291,9 @@ test("a missed deadline freezes gap displays and offers bounded review without i
   await expect(actual).toContainText("Paused · gap review");
   await expect(actual.getByRole("button")).toBeDisabled();
   await expect(banner).toHaveAttribute("data-highlighted", "false");
+  await expect(banner).toHaveCSS("border-width", "1px");
+  await expect(banner).toHaveCSS("border-radius", "12px");
+  await expect(banner).toHaveCSS("box-shadow", "none");
   await banner.locator("strong").click();
   await expect(banner).toHaveAttribute("data-highlighted", "false");
   // Press a disabled control, which does not dispatch a normal click.
@@ -3299,9 +3302,16 @@ test("a missed deadline freezes gap displays and offers bounded review without i
   await expect(stop).toBeDisabled();
   await stop.click({ force: true });
   await expect(banner).toHaveAttribute("data-highlighted", "true");
-  await expect(banner).toHaveCSS("box-shadow", /2px inset/);
+  await expect(banner).not.toHaveCSS("box-shadow", /none|inset/);
+  const bounds = (await banner.boundingBox())!;
   await page.screenshot({
     path: testInfo.outputPath("gap-highlight-dark.png"),
+    clip: {
+      x: bounds.x - 12,
+      y: bounds.y - 12,
+      width: bounds.width + 24,
+      height: bounds.height + 24,
+    },
   });
   await expect(banner).toHaveAttribute("data-highlighted", "false");
   await actual.dblclick();
@@ -3332,10 +3342,18 @@ test("a missed deadline freezes gap displays and offers bounded review without i
   await actual.press("Enter");
   await expect(banner).toHaveAttribute("data-highlighted", "true");
   await expect(banner).toHaveCSS("transition-duration", "0s");
-  await expect(banner).toHaveCSS("box-shadow", /2px inset/);
+  await expect(banner).not.toHaveCSS("box-shadow", /none|inset/);
+  await expect(banner).toHaveCSS("border-width", "1px");
   await page.screenshot({
     path: testInfo.outputPath("gap-highlight-light.png"),
   });
+  await page.setViewportSize({ width: 1000, height: 700 });
+  const actions = banner.getByRole("button");
+  await expect(actions).toHaveCount(3);
+  for (const action of await actions.all())
+    await expect(action).toBeInViewport({ ratio: 1 });
+  await banner.screenshot({ path: testInfo.outputPath("gap-compact.png") });
+  await page.setViewportSize({ width: 1440, height: 1000 });
   expect((await get()).active?.id).toBe(session.id);
   await openSidebarProject(page, project.name);
   await page
