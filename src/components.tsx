@@ -854,6 +854,7 @@ export function CategorySelect({
 }
 export function ManualForm({
   snapshot,
+  targetTask,
   segment,
   proposed,
   expected,
@@ -861,6 +862,7 @@ export function ManualForm({
   close,
 }: {
   snapshot: Snapshot;
+  targetTask?: Task;
   segment?: Segment;
   proposed?: TimeRange;
   expected?: number;
@@ -869,10 +871,15 @@ export function ManualForm({
 }) {
   const tz = snapshot.state.meta.calendar.timezone;
   const version = useRef(expected ?? snapshot.state.meta.version);
-  const originalStart = useRef(
-    proposed?.start ?? segment?.start ?? Date.now() - 1800000,
+  const now = Date.now();
+  const lastMinute =
+    Math.floor(Math.min(now, snapshot.active?.start ?? now) / 60_000) * 60_000;
+  const originalEnd = useRef(
+    proposed?.end ?? segment?.end ?? (targetTask ? lastMinute : now),
   );
-  const originalEnd = useRef(proposed?.end ?? segment?.end ?? Date.now());
+  const originalStart = useRef(
+    proposed?.start ?? segment?.start ?? originalEnd.current - 30 * 60_000,
+  );
   const [title, setTitle] = useState(segment?.activity.title ?? "");
   const [category, setCategory] = useState(
     segment?.activity.category ?? "focus",
@@ -885,17 +892,27 @@ export function ManualForm({
   const [replace, setReplace] = useState(false);
   return (
     <Dialog
-      title={segment ? "Correct recorded work" : "Add work you already did"}
+      title={
+        targetTask
+          ? "Log task time"
+          : segment
+            ? "Correct recorded work"
+            : "Add work you already did"
+      }
       close={close}
     >
       <Form
-        label={segment ? "Save correction" : "Save record"}
+        label={
+          targetTask ? "Save time" : segment ? "Save correction" : "Save record"
+        }
+        disabled={!completeDateTime(start) || !completeDateTime(end)}
         submit={async () => {
           const activity: Activity = {
-            title,
+            title: targetTask?.title ?? title,
             category,
-            task_id: task || null,
-            project_id: segment?.activity.project_id ?? null,
+            task_id: targetTask?.id ?? (task || null),
+            project_id:
+              targetTask?.project_id ?? segment?.activity.project_id ?? null,
             notes: segment?.activity.notes ?? "",
           };
           const from =
@@ -924,7 +941,7 @@ export function ManualForm({
                   end: to,
                   approximate: approx,
                   replace_overlaps: replace,
-                  reason,
+                  reason: targetTask ? "Logged missed task time" : reason,
                 },
             segment ? version.current : undefined,
           );
@@ -952,15 +969,21 @@ export function ManualForm({
             </p>
           </section>
         )}
-        <label>
-          Activity
-          <input
-            autoFocus
-            required
-            value={title}
-            onChange={(e) => setTitle(e.target.value)}
-          />
-        </label>
+        {targetTask ? (
+          <p>
+            <strong>{targetTask.title}</strong>
+          </p>
+        ) : (
+          <label>
+            Activity
+            <input
+              autoFocus
+              required
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+            />
+          </label>
+        )}
         <div className="date-time-range">
           <DateTimeField
             title={`From · ${tz}`}
@@ -977,30 +1000,34 @@ export function ManualForm({
             onChange={setEnd}
           />
         </div>
-        <label>
-          Kind
-          <CategorySelect value={category} change={setCategory} />
-        </label>
-        <label>
-          Task
-          <select value={task} onChange={(e) => setTask(e.target.value)}>
-            <option value="">General activity</option>
-            {snapshot.state.tasks.map((t) => (
-              <option key={t.id} value={t.id}>
-                {t.title}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label>
-          Reason
-          <input
-            required
-            value={reason}
-            onChange={(e) => setReason(e.target.value)}
-            placeholder="Forgot to start the timer…"
-          />
-        </label>
+        {!targetTask && (
+          <>
+            <label>
+              Kind
+              <CategorySelect value={category} change={setCategory} />
+            </label>
+            <label>
+              Task
+              <select value={task} onChange={(e) => setTask(e.target.value)}>
+                <option value="">General activity</option>
+                {snapshot.state.tasks.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.title}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              Reason
+              <input
+                required
+                value={reason}
+                onChange={(e) => setReason(e.target.value)}
+                placeholder="Forgot to start the timer…"
+              />
+            </label>
+          </>
+        )}
         <label className="checkbox">
           <input
             type="checkbox"
@@ -1016,13 +1043,22 @@ export function ManualForm({
               checked={replace}
               onChange={(e) => setReplace(e.target.checked)}
             />
-            Split and supersede overlapping closed records
+            {targetTask
+              ? "Replace overlapping recorded time"
+              : "Split and supersede overlapping closed records"}
           </label>
         )}
-        <p className="hint">
-          The original records remain in your history. Submitted time needs
-          separate reconciliation.
-        </p>
+        {targetTask && replace && (
+          <p className="hint">
+            The overlap moves to this task. The original stays in history.
+          </p>
+        )}
+        {!targetTask && (
+          <p className="hint">
+            The original records remain in your history. Submitted time needs
+            separate reconciliation.
+          </p>
+        )}
       </Form>
     </Dialog>
   );

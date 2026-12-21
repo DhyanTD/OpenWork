@@ -1387,6 +1387,7 @@ export function TaskInspector({
   segment,
   edit,
   correct,
+  logTime,
   start,
   stop,
   busy,
@@ -1402,6 +1403,7 @@ export function TaskInspector({
   segment: Segment | null;
   edit: (task: Task) => void;
   correct: (segment: Segment) => void;
+  logTime: (task: Task) => void;
   start: (task: Task) => void;
   stop: () => void;
   busy: boolean;
@@ -1565,6 +1567,13 @@ export function TaskInspector({
           )}
           <button className="button" onClick={() => edit(task)}>
             Edit task
+          </button>
+          <button
+            className="button"
+            disabled={busy}
+            onClick={() => logTime(task)}
+          >
+            Log time
           </button>
           {task.status !== "done" && (
             <TaskTimerButton

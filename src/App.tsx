@@ -79,6 +79,7 @@ type Modal =
   | { kind: "interrupt" }
   | {
       kind: "manual";
+      task?: Task;
       segment?: Segment;
       proposed?: TimeRange;
       expected?: number;
@@ -835,6 +836,7 @@ export default function App() {
       segment={inspectedSegment}
       edit={(task) => setModal({ kind: "task", task })}
       correct={(segment) => setModal({ kind: "manual", segment })}
+      logTime={(task) => setModal({ kind: "manual", task })}
       start={start}
       stop={() => run({ kind: "stop" })}
       busy={pending > 0}
@@ -1257,6 +1259,7 @@ export default function App() {
           schedule={() =>
             setModal({ kind: "schedule", task: menuTask, date: taskMenu.date })
           }
+          recordTime={() => setModal({ kind: "manual", task: menuTask })}
           update={run}
           remove={() => setModal({ kind: "delete-task", task: menuTask })}
         />
@@ -1349,6 +1352,7 @@ export default function App() {
       {modal?.kind === "manual" && (
         <ManualForm
           snapshot={snapshot}
+          targetTask={modal.task}
           segment={modal.segment}
           proposed={modal.proposed}
           expected={modal.expected}

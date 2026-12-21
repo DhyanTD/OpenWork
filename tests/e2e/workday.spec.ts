@@ -7359,3 +7359,149 @@ test("an unfinished task can resume after its auto-stop at planned finish", asyn
   expect(after.state.meta.plan).toEqual(before.state.meta.plan);
   expect(after.state.tasks.find((t) => t.id === task.id)).toEqual(task);
 });
+
+test("task actions log missed time while the timer keeps running", async ({
+  page,
+}) => {
+  const timezone = "UTC";
+  const today = localDate(Date.now(), timezone);
+  const workDate = localDate(Date.now() - 86_400_000, timezone);
+  const noon = Date.parse(`${workDate}T12:00:00Z`);
+  async function request(body: Request): Promise<Reply> {
+    const response = await page.request.post("/__openwork", { data: body });
+    const reply: Reply = await response.json();
+    expect(reply.error).toBeNull();
+    return reply;
+  }
+  const get = async (date = today) =>
+    (await request({ kind: "snapshot", date })).snapshot!;
+  const execute = async (
+    action: Extract<Request, { kind: "execute" }>["action"],
+  ) =>
+    request({
+      kind: "execute",
+      operation: randomUUID(),
+      expected: (await get()).state.meta.version,
+      action,
+    });
+  await execute({
+    kind: "save_calendar",
+    calendar: {
+      ...(await get()).state.meta.calendar,
+      timezone,
+      accepted: true,
+    },
+  });
+  await execute({
+    kind: "create_project",
+    name: "Time log fixture",
+    color: "#527ec0",
+  });
+  const project = (await get()).state.projects[0];
+  const title = "Investigate the missing timer";
+  await execute({
+    kind: "create_task",
+    title,
+    project_id: project.id,
+    priority: "normal",
+    estimate_seconds: 3600,
+    timer_mode: "manual",
+    deadline: null,
+  });
+  const task = (await get()).state.tasks[0];
+  await execute({
+    kind: "manual",
+    activity: {
+      title: "Earlier record",
+      category: "focus",
+      notes: "",
+      project_id: null,
+      task_id: null,
+    },
+    start: noon + 10 * 60_000,
+    end: noon + 45 * 60_000,
+    approximate: false,
+    replace_overlaps: false,
+    reason: "Fixture recorded work",
+  });
+  await execute({
+    kind: "start",
+    activity: {
+      title,
+      category: "focus",
+      notes: "",
+      project_id: project.id,
+      task_id: task.id,
+    },
+  });
+  const active = (await get()).active!;
+  expect(active.activity.task_id).toBe(task.id);
+
+  await page.goto("/");
+  await page.getByRole("button", { name: /^Tasks/ }).click();
+  const entry = page
+    .getByRole("region", { name: "Task list" })
+    .getByRole("button", { name: `${title} Running`, exact: true });
+  await entry.click({ button: "right" });
+  await page
+    .getByRole("menu", { name: `Actions for ${title}` })
+    .getByRole("menuitem", { name: "Log time…", exact: true })
+    .click();
+  const dialog = page.getByRole("dialog");
+  await expect(
+    dialog.getByRole("heading", { name: "Log task time" }),
+  ).toBeVisible();
+  await expect(dialog.getByText(title, { exact: true })).toBeVisible();
+  await taskDateTime(dialog, "End").expectValue(
+    localInput(active.start, timezone),
+  );
+
+  await taskDateTime(dialog, "Start").fill(`${workDate}T12:15`);
+  await taskDateTime(dialog, "End").fill(`${workDate}T12:35`);
+  const replace = dialog.getByRole("checkbox", {
+    name: "Replace overlapping recorded time",
+  });
+  await expect(replace).not.toBeChecked();
+  const original = (await get(workDate)).state.segments[0];
+  await dialog.getByRole("button", { name: "Save time", exact: true }).click();
+  await expect(dialog.getByRole("alert")).toContainText(
+    "overlaps recorded work",
+  );
+  expect((await get(workDate)).state.segments).toEqual([original]);
+
+  await replace.check();
+  await dialog.getByRole("button", { name: "Save time", exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  const recorded = await get(workDate);
+  expect(recorded.state.segments).toHaveLength(3);
+  expect(
+    recorded.state.segments
+      .filter((segment) => segment.supersedes === original.id)
+      .map(({ start, end }) => [start, end]),
+  ).toEqual([
+    [noon + 10 * 60_000, noon + 15 * 60_000],
+    [noon + 35 * 60_000, noon + 45 * 60_000],
+  ]);
+  expect(
+    recorded.state.segments.find(
+      (segment) => segment.activity.task_id === task.id,
+    ),
+  ).toMatchObject({
+    activity: { title, project_id: project.id },
+    start: noon + 15 * 60_000,
+    end: noon + 35 * 60_000,
+    status: "confirmed",
+    source: "manual",
+  });
+  expect(recorded.task_times[task.id]?.confirmed_millis).toBe(20 * 60_000);
+  expect(recorded.active?.id).toBe(active.id);
+
+  await entry.click();
+  const inspector = page.getByRole("complementary", { name: "Task inspector" });
+  await inspector
+    .getByRole("button", { name: "Log time", exact: true })
+    .click();
+  await expect(dialog.getByText(title, { exact: true })).toBeVisible();
+  await dialog.getByRole("button", { name: "Close dialog" }).click();
+  expect((await get(workDate)).state.segments).toEqual(recorded.state.segments);
+});

@@ -57,6 +57,7 @@ export function TaskMenu({
   dismiss,
   edit,
   schedule,
+  recordTime,
   update,
   remove,
 }: {
@@ -65,6 +66,7 @@ export function TaskMenu({
   dismiss: () => void;
   edit: () => void;
   schedule: () => void;
+  recordTime: () => void;
   update: (action: Action) => void;
   remove: () => void;
 }) {
@@ -87,6 +89,9 @@ export function TaskMenu({
         onClick={schedule}
       >
         Reschedule…
+      </button>
+      <button role="menuitem" onClick={recordTime}>
+        Log time…
       </button>
       <button
         role="menuitem"
