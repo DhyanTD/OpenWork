@@ -50,7 +50,8 @@ function localDevelopmentBridge(): Plugin {
         let body = "";
         for await (const chunk of request) {
           body += String(chunk);
-          if (body.length > 1_000_000) {
+          // Four 5 MiB images can occupy nearly 28 MB after base64 encoding.
+          if (body.length > 29_000_000) {
             response.writeHead(413).end();
             return;
           }

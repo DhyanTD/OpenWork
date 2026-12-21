@@ -811,6 +811,13 @@ pub struct ReportDownload {
     pub name: String,
     pub bytes: Vec<u8>,
 }
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, TS)]
+pub struct TaskImage {
+    pub name: String,
+    pub media_type: String,
+    pub data: String,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Request {
@@ -845,6 +852,12 @@ pub enum Request {
         operation: String,
         expected: u64,
         action: Action,
+        #[serde(default)]
+        #[ts(optional)]
+        images: Option<Vec<TaskImage>>,
+    },
+    TaskImages {
+        task_id: String,
     },
     Preview {
         anchor: i64,
@@ -887,6 +900,7 @@ pub enum Request {
 }
 #[derive(Debug, Clone, Serialize, Deserialize, Default, TS)]
 pub struct Reply {
+    pub created_task_id: Option<String>,
     pub zoho_tasks: Option<ZohoTaskList>,
     pub zoho_account: Option<ZohoAccount>,
     pub zoho_login: Option<ZohoLogin>,
@@ -901,6 +915,7 @@ pub struct Reply {
     pub preview: Option<Preview>,
     pub report: Option<Report>,
     pub report_download: Option<ReportDownload>,
+    pub task_images: Option<Vec<TaskImage>>,
     pub artifact: Option<String>,
     pub output: Option<String>,
     pub error: Option<AppError>,
@@ -976,6 +991,7 @@ mod bindings {
             TaskTiming::decl(),
             ReportFile::decl(),
             ReportDownload::decl(),
+            TaskImage::decl(),
             Request::decl(),
             Reply::decl(),
         ];

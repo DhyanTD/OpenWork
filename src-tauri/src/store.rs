@@ -1,5 +1,5 @@
-use crate::{actions, model::*, planner, reports};
-use rusqlite::{params, Connection as SqlConnection};
+use crate::{actions, model::*, planner, reports, task_images};
+use rusqlite::{params, Connection as SqlConnection, OptionalExtension};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 use std::{
@@ -26,6 +26,12 @@ pub fn private_directory(path: &Path) -> AppResult<()> {
     }
     Ok(())
 }
+#[derive(serde::Deserialize, Serialize)]
+struct ExecutionReceipt {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    created_task_id: Option<String>,
+}
+
 pub struct Store {
     pub conn: SqlConnection,
     pub state: Workspace,
@@ -620,6 +626,14 @@ impl Store {
         previous: &Workspace,
         receipt: Option<(&str, &str, &str)>,
     ) -> AppResult<()> {
+        self.persist_task_changes(previous, receipt, None)
+    }
+    fn persist_task_changes(
+        &mut self,
+        previous: &Workspace,
+        receipt: Option<(&str, &str, &str)>,
+        images: Option<(&str, &[task_images::StoredImage])>,
+    ) -> AppResult<()> {
         let tx = self.conn.transaction()?;
         macro_rules! save {
             ($field:ident,$kind:literal,$task:expr,$project:expr) => {
@@ -636,6 +650,9 @@ impl Store {
         }
         save!(projects, "project", |_| None, |_| None);
         save!(tasks, "task", |_| None, |x| Some(x.project_id.as_str()));
+        if let Some((task_id, images)) = images {
+            task_images::replace(&tx, task_id, images)?;
+        }
         save!(
             segments,
             "segment",
@@ -667,16 +684,44 @@ impl Store {
         action: Action,
         at: i64,
     ) -> AppResult<()> {
+        self.execute_with_images(operation, expected, action, None, at)
+            .map(|_| ())
+    }
+    fn execute_with_images(
+        &mut self,
+        operation: &str,
+        expected: u64,
+        action: Action,
+        images: Option<Vec<TaskImage>>,
+        at: i64,
+    ) -> AppResult<ExecutionReceipt> {
         text(operation, "Operation UUID")?;
-        let request_hash = hash(&serde_json::to_string(&action)?);
-        let stored = self.conn.query_row(
-            "SELECT request_hash FROM receipts WHERE id=?1",
-            [operation],
-            |r| r.get::<_, String>(0),
-        );
-        if let Ok(previous) = stored {
+        let creates_task = matches!(action, Action::CreateTask { .. });
+        let image_task = match (&images, &action) {
+            (Some(_), Action::EditTask { id, .. }) => Some(id.clone()),
+            (None, _) | (Some(_), Action::CreateTask { .. }) => None,
+            (Some(_), _) => {
+                return Err(AppError::new(
+                    "validation",
+                    "Attach images when creating or editing a task.",
+                ))
+            }
+        };
+        let request_hash = match &images {
+            Some(images) => hash(&serde_json::to_string(&(&action, images))?),
+            None => hash(&serde_json::to_string(&action)?),
+        };
+        let stored = self
+            .conn
+            .query_row(
+                "SELECT request_hash, response FROM receipts WHERE id=?1",
+                [operation],
+                |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)),
+            )
+            .optional()?;
+        if let Some((previous, response)) = stored {
             return if previous == request_hash {
-                Ok(())
+                Ok(serde_json::from_str(&response)?)
             } else {
                 Err(AppError::new(
                     "validation",
@@ -690,11 +735,20 @@ impl Store {
                 "The workspace changed. Refresh and try again.",
             ));
         }
+        let images = images.map(task_images::decode).transpose()?;
         let old = self.state.clone();
         let outcome = actions::apply(&mut self.state, action, at).and_then(|forecast| {
-            self.persist(&old, Some((operation, &request_hash, "{}")))?;
+            let receipt = ExecutionReceipt {
+                created_task_id: creates_task.then(|| self.state.tasks[old.tasks.len()].id.clone()),
+            };
+            let image_task = image_task.as_deref().or(receipt.created_task_id.as_deref());
+            self.persist_task_changes(
+                &old,
+                Some((operation, &request_hash, &serde_json::to_string(&receipt)?)),
+                image_task.zip(images.as_deref()),
+            )?;
             self.forecast_cache = forecast.map(|f| (self.state.meta.version, at, f));
-            Ok(())
+            Ok(receipt)
         });
         if outcome.is_err() {
             self.state = old;
@@ -980,10 +1034,27 @@ impl Store {
                 operation,
                 expected,
                 action,
+                images,
             } => {
                 self.heartbeat(at)?;
-                self.execute_at(&operation, expected, action, at)?;
+                reply.created_task_id = self
+                    .execute_with_images(&operation, expected, action, images, at)?
+                    .created_task_id;
                 reply.snapshot = Some(self.snapshot(&today, at)?);
+            }
+            Request::TaskImages { task_id } => {
+                if !self
+                    .state
+                    .tasks
+                    .iter()
+                    .any(|task| task.id == task_id && task.deleted_at.is_none())
+                {
+                    return Err(AppError::new(
+                        "validation",
+                        "This Open Work task is unavailable.",
+                    ));
+                }
+                reply.task_images = Some(task_images::read(&self.conn, &task_id)?);
             }
             Request::Preview {
                 anchor,

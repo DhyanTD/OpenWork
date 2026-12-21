@@ -10,6 +10,7 @@ pub mod reports;
 pub mod store;
 mod zoho;
 
+mod task_images;
 pub mod task_planning;
 pub mod task_time;
 pub mod task_timing;

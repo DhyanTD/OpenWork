@@ -107,6 +107,54 @@ fn save_report(
     Ok(reply)
 }
 
+#[tauri::command]
+async fn read_clipboard_image(window: WebviewWindow) -> Result<Option<TaskImage>, String> {
+    #[cfg(target_os = "linux")]
+    {
+        use base64::{engine::general_purpose::STANDARD, Engine};
+        let (tx, rx) = std::sync::mpsc::channel();
+        window
+            .run_on_main_thread(move || {
+                let Some(display) = gtk::gdk::Display::default() else {
+                    let _ = tx.send(Err("The desktop clipboard is unavailable.".into()));
+                    return;
+                };
+                let clipboard =
+                    gtk::Clipboard::for_display(&display, &gtk::gdk::SELECTION_CLIPBOARD);
+                clipboard.request_image(move |_, image| {
+                    let bytes = image
+                        .map(|image| image.save_to_bufferv("png", &[]))
+                        .transpose()
+                        .map_err(|_| "Could not read the clipboard image.".to_owned());
+                    let _ = tx.send(bytes);
+                });
+            })
+            .map_err(|_| "The desktop clipboard is unavailable.".to_owned())?;
+        let bytes = tauri::async_runtime::spawn_blocking(move || {
+            rx.recv_timeout(std::time::Duration::from_secs(5))
+        })
+        .await
+        .map_err(|_| "The desktop clipboard is unavailable.".to_owned())?
+        .map_err(|_| "Could not read the clipboard. Try copying the image again.".to_owned())??;
+        let Some(bytes) = bytes else {
+            return Ok(None);
+        };
+        if bytes.len() > crate::task_images::MAX_BYTES {
+            return Err("Each image can be up to 5 MB.".into());
+        }
+        Ok(Some(TaskImage {
+            name: "Pasted image.png".into(),
+            media_type: "image/png".into(),
+            data: STANDARD.encode(bytes),
+        }))
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = window;
+        Ok(None)
+    }
+}
+
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
@@ -136,7 +184,7 @@ pub fn run() {
             });
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![dispatch])
+        .invoke_handler(tauri::generate_handler![dispatch, read_clipboard_image])
         .run(tauri::generate_context!())
         .expect("Open Work could not start");
 }
