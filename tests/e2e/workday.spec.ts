@@ -5888,6 +5888,10 @@ test("the two-day board uses real reservations and drops changes into review", a
   expect(calendar.x - right.x - right.width).toBeCloseTo(12, 0);
   expect(calendar.y).toBe(78);
   expect(calendar.width).toBeCloseTo(327, 0);
+  await page.setViewportSize({ width: 2560, height: 1440 });
+  expect((await timeline.boundingBox())!.height).toBe(
+    (await board.boundingBox())!.height,
+  );
   await page.getByRole("button", { name: "Switch to light mode" }).click();
   await page.reload();
   await expect(page.locator("html")).toHaveAttribute(

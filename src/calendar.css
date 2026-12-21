@@ -2,7 +2,6 @@
   container: calendar / inline-size;
   border-radius: 14px;
   padding: 14px var(--timeline-pad) 12px;
-  max-height: 1004px;
 }
 .day-calendar-heading {
   flex: none;

@@ -566,7 +566,6 @@ h2.board-drop-empty {
   }
   .day-calendar {
     flex: 1;
-    max-height: none;
   }
   .board-day-heading {
     min-height: 50px;
