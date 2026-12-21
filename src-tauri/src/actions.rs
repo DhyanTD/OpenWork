@@ -311,21 +311,24 @@ fn validate_interval(
             "Use a positive interval ending in the past",
         ));
     }
-    if state
-        .segments
-        .iter()
-        .filter(|s| !s.superseded && Some(s.id.as_str()) != exclude)
-        .any(|s| start < s.end.unwrap_or(now) && end > s.start)
-    {
-        return Err(AppError::new(
-            "overlap",
-            "This overlaps recorded work. Review or split the existing interval.",
-        ));
+    if let Some(record) = state.segments.iter().find(|s| {
+        !s.superseded
+            && Some(s.id.as_str()) != exclude
+            && start < s.end.unwrap_or(now)
+            && end > s.start
+    }) {
+        let message = if record.end.is_none() {
+            "This overlaps an open timer session. Stop or resolve the timer, then review the time again."
+        } else {
+            "This overlaps recorded work. Review or split the existing interval."
+        };
+        return Err(AppError::new("overlap", message));
     }
     Ok(())
 }
-fn split_overlaps(state: &mut Workspace, start: i64, end: i64, at: i64) {
+fn split_overlaps(state: &mut Workspace, start: i64, end: i64, at: i64) -> Vec<String> {
     let mut additions = vec![];
+    let mut replaced = vec![];
     for s in state
         .segments
         .iter_mut()
@@ -337,6 +340,7 @@ fn split_overlaps(state: &mut Workspace, start: i64, end: i64, at: i64) {
         }
         let s = Arc::make_mut(s);
         s.superseded = true;
+        replaced.push(s.id.clone());
         for (a, b) in [(s.start, start.min(old_end)), (end.max(s.start), old_end)] {
             if b > a {
                 let mut part = s.clone();
@@ -350,6 +354,7 @@ fn split_overlaps(state: &mut Workspace, start: i64, end: i64, at: i64) {
         }
     }
     state.segments.extend(additions);
+    replaced
 }
 fn label(action: &Action) -> (String, String) {
     // Keep the legacy command compatible, but name the recorded action for both policies.
@@ -1152,12 +1157,12 @@ pub fn apply(state: &mut Workspace, action: Action, at: i64) -> AppResult<Option
             text(&reason, "Correction reason")?;
             validate_activity(state, &mut activity)?;
             if replace_overlaps {
-                split_overlaps(state, from, end, at);
+                let replaced = split_overlaps(state, from, end, at);
                 for allocation in &mut state.allocations {
                     if allocation
                         .segment_ids
                         .iter()
-                        .any(|id| state.segments.iter().any(|s| s.id == *id && s.superseded))
+                        .any(|id| replaced.contains(id))
                     {
                         if allocation.state != "submitting" {
                             allocation.state = "review_required".into();

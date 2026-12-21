@@ -453,6 +453,46 @@ fn corrections_preserve_original_and_reject_overlap() {
     assert_eq!(s.state.segments[1].supersedes, Some(original));
 }
 #[test]
+fn manual_replacement_preserves_a_running_timer_and_closed_records_on_conflict() {
+    let (_dir, mut store, task) = setup();
+    apply(
+        &mut store,
+        Action::Start {
+            activity: activity(&task),
+        },
+        time(9, 0),
+    );
+    apply(&mut store, Action::Stop, time(9, 30));
+    apply(
+        &mut store,
+        Action::Start {
+            activity: activity(&task),
+        },
+        time(9, 30),
+    );
+
+    let before = store.state.clone();
+    let error = store
+        .execute_at(
+            &id(),
+            store.state.meta.version,
+            Action::Manual {
+                activity: activity(&task),
+                start: time(9, 20),
+                end: time(9, 40),
+                approximate: false,
+                replace_overlaps: true,
+                reason: "Reviewed replacement".into(),
+            },
+            time(10, 0),
+        )
+        .unwrap_err();
+    assert_eq!(error.code, "overlap");
+    assert!(error.message.contains("open timer session"));
+    assert_eq!(store.state, before);
+}
+
+#[test]
 fn day_view_includes_after_hours_actual_work() {
     let (_d, mut store, task) = setup();
     let empty = store.snapshot("2026-10-30", time(9, 0)).unwrap();
