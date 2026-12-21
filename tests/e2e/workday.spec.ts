@@ -7155,7 +7155,7 @@ test("break context menus control tracking and review changes to the plan", asyn
   await expect.poll(() => Date.now()).toBeGreaterThan(start);
   await rightClick();
   await expect(item("Start break")).toBeFocused();
-  await item("End planned break…").click();
+  await item("Finish break…").click();
   await expect(
     dialog.getByRole("heading", { name: "Review changes" }),
   ).toBeVisible();
@@ -7191,7 +7191,8 @@ test("break context menus control tracking and review changes to the plan", asyn
   await item("Resume break").press("Enter");
   await expect(live).toBeVisible();
   await rightClick(live);
-  await item("End break & resume previous").click();
+  await expect(item("Shorten planned break…")).toBeVisible();
+  await item("Finish break & resume previous").click();
   await expect(live).toHaveCount(0);
   await expect(
     page.getByRole("region", { name: "Activity timer" }),
@@ -7210,7 +7211,7 @@ test("break context menus control tracking and review changes to the plan", asyn
   await item("Start break").click();
   await expect(live).toBeVisible();
   await rightClick();
-  await item("End break").click();
+  await item("Finish break").click();
   await expect(live).toHaveCount(0);
   const ended = await get();
   expect(ended.active).toBeNull();
@@ -7219,7 +7220,7 @@ test("break context menus control tracking and review changes to the plan", asyn
   ).toHaveLength(3);
 
   await rightClick();
-  await item("End planned break…").click();
+  await item("Finish break…").click();
   await applyReviewedSchedule(page);
   await expect(dialog).toHaveCount(0);
   const shortened = await get();

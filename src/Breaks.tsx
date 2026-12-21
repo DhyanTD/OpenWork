@@ -283,7 +283,7 @@ export function BreakMenu({
             )
           }
         >
-          End break
+          Finish break
         </button>
       )}
       {running && snapshot.state.meta.resume_stack.length > 0 && (
@@ -293,7 +293,7 @@ export function BreakMenu({
             timer({ kind: "finish", resume: true, recovery: false })
           }
         >
-          End break & resume previous
+          Finish break & resume previous
         </button>
       )}
       {!entry.archived && (
@@ -307,7 +307,7 @@ export function BreakMenu({
                 if (end < entry.end) void review({ ...entry, end });
               }}
             >
-              End planned break…
+              {running || paused ? "Shorten planned break…" : "Finish break…"}
             </button>
           )}
           <button role="menuitem" onClick={edit}>
