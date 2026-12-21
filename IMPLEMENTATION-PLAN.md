@@ -274,77 +274,15 @@ Use neutral descriptions such as "Client hotfix, 45 minutes; task A forecast mov
 
 Export Markdown and CSV; copy report text through an explicit user action. JSON export preserves record IDs, revision lineage and timezone metadata. Escape CSV cells that could be interpreted as formulas. The user can redact the report without altering source notes. Save an immutable report snapshot and a new revision after later edits; previously shared reports must remain reproducible from their saved inputs.
 
-## 9. Optional OZT integration
+## 9. Zoho integration
 
-### Provider boundary
+Use the optional direct Zoho connection for project discovery, task import, creation, and reviewed time submission. Open Work uses the existing broker for device authorization and token refresh. Keep credentials in the OS keyring. The desktop calls Zoho Projects directly using the verified account and project. Accept HTTPS brokers and numeric loopback HTTP for local development.
 
-Define an internal provider interface for capability checks, connection status, task import, export validation, submission and local reconciliation. Capabilities must distinguish local queue lookup from remote timesheet lookup. Ship `manual export` and `OZT process` implementations. A future direct Zoho connector is a separate phase and must not require changing the timer, planner or reporting model.
+Start task browsing with Active and offer named statuses and All statuses. Keep remote IDs as strings and preserve the local task's original commitments and estimates. From the task menu, a signed-in user can create a ticket in a chosen Zoho project and task list. Persist the attempt before sending and link the exact ID returned by Zoho. Review an uncertain result before retrying.
 
-Do not add OZT as a mandatory package dependency. Colleagues can install and use the complete tracker without Node, OZT, a Zoho account, Redis or a broker. Connecting OZT requires a user-selected installed executable and its Node 22+ runtime. Do not automatically download a package with `npx` or execute an arbitrary command string.
+Export reviewed actual time only. Split actual work by its recorded local date, group by connection and target, and round the reviewed group once to the whole minute. Keep the source coverage and immutable payload. A confirmed response includes a verified Zoho log ID. Require reconciliation for uncertain outcomes and restored submissions.
 
-### Isolated connection and profile lifecycle
-
-1. Resolve a trusted absolute executable path, check executable/runtime availability, inspect `--version` and required command help, and validate supported JSON fixtures. Version `0.1.0` alone is not proof of the inspected behavior.
-2. Create a tracker-owned profile under the app data directory, for example `integrations/ozt/{connectionUuid}/`. Bind it to one user-confirmed account label and one immutable portal ID. Portal changes create a new profile. OZT's CLI does not verify account identity through `auth status`; label the account as user-confirmed.
-3. Set `OZT_DATA_DIR` explicitly for every command. Use a controlled environment so an inherited data-dir, broker override or credential-key variable cannot silently redirect the profile. A managed key override must be separately configured, not inherited accidentally.
-4. Select a trusted broker and perform a separate device login. Parse newline-delimited login records, show the URL/code, and open the validated verification URL in the external browser on user action. Never load the remote login page in the privileged app webview.
-5. Obtain portal/project IDs through explicit setup. The current CLI cannot list them. Offer instructions for looking them up in OZT's TUI or Zoho. A user-approved read of normal OZT `config get` may prefill non-secret defaults; never copy credentials or the normal queue.
-6. All operations for the profile pass through one process-wide queue and a tracker profile lock. Project changes, task import and time enqueue are serialized as complete operations. Recheck portal/project configuration before and after each operation.
-7. Never call `config set portalId` on an established profile or operate on the user's normal profile. An unexpected profile identity/config change pauses the connection.
-8. Disconnect stops new work but retains local tracking and submission history. Offer logout/revoke only for the isolated profile; distinguish failed revocation from local disconnect.
-
-Use narrow Rust commands such as `ozt_connect`, `ozt_import_tasks`, `ozt_prepare_batch`, `ozt_submit_batch` and `ozt_reconcile`. Never expose `run_command` or a renderer-supplied environment map. This is ordinary process execution controlled by Rust, not a bundled Tauri sidecar. [Tauri's sidecar guide](https://v2.tauri.app/develop/sidecar/) describes a different packaging option, deferred here.
-
-### Existing OZT sign-in
-
-The updated OZT TUI and `ozt app-server` expose the same-user Unix socket. OZT owns credentials and checks the login session, portal, and project on every request. Open Work stores the connection identity and sends explicit reviewed work through its existing submission ledger. Each request posts one time log independently of the terminal queue. Unknown outcomes require manual reconciliation before any replacement.
-
-### Task import rules
-
-Invoke `ozt --json --no-input task list` in the isolated profile's selected project. Cache a string-ID mapping with provider, account label, portal, project, task and fetch time. Imports never overwrite local actual work, original deadlines, user estimates or audit history.
-
-Display remote title/status/due-date as imported metadata with provenance. Require an explicit action to adopt a changed remote deadline as a new local agreed deadline. A date-only deadline maps to the selected workday's end only after the user reviews that convention. Preserve the original remote value.
-
-Manual entry of a known remote task ID is allowed, with validation before submission. Missing/archived remote tasks preserve local records and enter review. A failed or partial import does not erase cached tasks. Show stale/partial state instead of claiming a complete portal replica.
-
-### Actual-work export and rounding
-
-Export reviewed actual work only. Planned blocks, forecast delays and unused reservations produce no time logs.
-
-1. Split actual work by local date using the recorded timezone, then allocate it to one remote task or one named general activity. The activity done during an interruption is the time-log target; the displaced task is impact context, not an extra billable entry.
-2. Group unsent allocations by connection/portal/project/target/date/billing and reviewed note policy. Preserve source segment revisions and portion boundaries. A unique coverage constraint prevents the same source portion from being allocated twice.
-3. Keep raw seconds. Round a reviewed group once to the nearest whole minute, half up, with no per-segment one-minute minimum. Show zero-minute groups and rounding residuals; never silently promote them. Freeze the rounded payload when approved.
-4. A later addition exports only newly unexported source portions. It must not resend the entire prior daily total. Corrections to previously submitted portions become `remote correction required`; v1 does not silently send negative time or replacement logs.
-5. Always pass an explicit work date, duration in whole minutes and billing status. Notes contain only user-reviewed shareable text plus an export marker, for example `[WIT:<exportUuid>:r1]`. The marker is a reconciliation aid, not server-enforced idempotency.
-
-Commands used after approval are the existing `init`/`config` commands, `auth login/status/logout`, `task list/show`, `time add`, `time list` and reviewed `time sync`. Do not use OZT's timer or task mutation commands.
-
-### Durable handoff and submission states
-
-Keep tracker state separate from OZT's state. Use states such as draft, ready, handing-off, queued-in-OZT, submitting, submitted, review-required, uncertain and cancelled-before-handoff. Retain each attempt and payload hash.
-
-1. Persist the approved allocation, unique export ID and payload before starting a child process.
-2. Enqueue with `ozt --json --no-input time add <stringTaskId> --duration <minutes> --date <date> --billing <value> --notes=<reviewedTextAndMarker>`, or `--general=<name>` instead of a task. Use argument arrays, not a shell. Treat text beginning with a dash as an option value, never as a new flag.
-3. Parse the returned local record ID and reconcile it with `time list`. Queueing is not external acceptance.
-4. If the process exits or loses output during handoff, read the local list and search the exact marker. Adopt a single matching ID; multiple matches require review. Never blindly call `time add` again.
-5. Before sync, enumerate all `pending` OZT records. Every one must belong to an approved tracker allocation that has not been remotely attempted, or to a specifically reviewed retry. OZT cannot selectively exclude records. Unexpected pending records block the operation.
-6. Persist an attempt-start record for every pending item before invoking `time sync`. Hold the profile lock for the complete operation. Disable timer-driven/background POST retries in v1.
-7. Inspect each result and re-read `time list`. Mark submitted only with OZT `submitted` plus a valid `zohoId`. Exit 0 alone is insufficient.
-8. Any timed-out, abandoned, malformed or failed submission whose remote effect is not proved absent becomes tracker `uncertain` or `review-required`, even if OZT calls it `pending`.
-
-Automatically retry safe reads with bounded backoff. A retryable process exit or HTTP error does not authorize repeating a time-create operation. OZT can return pending after an ambiguous 5xx or successful-but-unparseable response. It also has no remote time-log query command, selective sync, immutable-record edit, or queue-resolution command.
-
-The review screen therefore supports inspecting the original payload, opening Zoho for manual lookup, recording an observed remote log ID, confirming absence before an explicit retry, or leaving the item unresolved. Mark a manually observed ID as user-reconciled, with its evidence, rather than claiming the app verified it remotely.
-
-If an unsafe old `pending` entry would be swept up again, freeze that profile's bulk sync. Do not edit OZT JSON or delete a queue entry behind its back. Keep manual export available. After the user reconciles the old attempts, offer a replacement isolated profile and fresh login; retain the retired profile and ledger. Recreate only confirmed-unsubmitted corrected allocations with new revisions. This limitation must be visible in the feature documentation and release acceptance.
-
-Stale OZT lock files or `submitting` entries require review. Do not delete locks without checking ownership/process state and explicit recovery action. Test process termination as an uncertain outcome. The app must never claim exactly-once remote delivery; it provides durable handoff, duplicate checks and conservative manual reconciliation within the unchanged CLI's limits.
-
-### Process containment
-
-Validate supported subcommands and DTOs in Rust. Bound output, batch size and runtime; initial limits can be 32 MiB for task-list JSON, 50 allocations per reviewed batch and two minutes per ordinary child operation, with login bounded by the device flow expiry. Reject truncated output rather than importing it as a complete response. Terminating a submit process enters uncertainty handling.
-
-Keep profile directories private, redact tokens/authorization and sensitive notes from logs, and sanitize all child output before rendering. A malicious task title or note must remain plain text. No credential or Zoho client secret is added to frontend assets, SQLite, exports or backups.
+Schema 12 retires the process and local socket adapters while retaining their historical links and receipts. Keep credentials out of workspace backups, reports, and audit data. Local work and manual file exports remain available offline.
 
 ## 10. Desktop operation, security and data recovery
 

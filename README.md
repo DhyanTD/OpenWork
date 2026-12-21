@@ -2,7 +2,7 @@
 
 A local desktop work journal for the day you planned and the work that actually happened. Built with Tauri 2, React, TypeScript and SQLite. The first target is CachyOS with Hyprland.
 
-Create projects and tasks, start a timer, capture interruptions, review a new schedule and prepare a daily manager report. Your original commitments, remaining estimates and current forecasts stay separate. Everything needed for tracking works offline without an account. OZT/Zoho integration is optional and uses an isolated profile.
+Create projects and tasks, start a timer, capture interruptions, review a new schedule and prepare a daily manager report. Your original commitments, remaining estimates and current forecasts stay separate. Everything needed for tracking works offline without an account. The optional Zoho connection signs in through a broker and sends tasks and reviewed time directly to Zoho.
 
 ## Run locally
 
@@ -21,7 +21,7 @@ For browser development with the same Rust engine and real SQLite persistence:
 pnpm dev:browser
 ```
 
-Open `http://127.0.0.1:1420`. This mode has a local development bridge and a separate `.dev-data/` database. It is not a mock and does not access the native app's data. The bridge only exists in the development server; it is absent from production assets. Use the native app for real OZT connections so slow external commands run independently of recording work.
+Open `http://127.0.0.1:1420`. This mode has a local development bridge and a separate `.dev-data/` database. It is not a mock and does not access the native app's data. The bridge only exists in the development server; it is absent from production assets. Use the native app for Zoho connections so network requests run independently of recording work.
 
 The native database lives in Tauri's app-data directory for `io.dhyantd.openwork`, normally `~/.local/share/io.dhyantd.openwork/` on Linux. Settings shows its exact location. Source checkout and user data are separate.
 
@@ -43,16 +43,16 @@ The desktop build creates a native binary and requests an AppImage under `src-ta
 - Moving a planned block never creates actual hours or silently changes a deadline. Resize changes reservation capacity; change the remaining estimate explicitly in the task editor.
 - Local work notes and backup databases are not encrypted. Keep backups private. Report text excludes private requester names and activity notes by default.
 - Backup produces a SQLite snapshot and matching checksum manifest. Keep both files. Restore validates the backup and saves current data first. Restored external submissions require reconciliation.
-- Optional OZT operations never use its normal profile or timer. Review every export batch. An uncertain outcome pauses repeat submission, even if OZT returned exit code zero.
+- Review Zoho task creation and time exports before sending. Check uncertain results in Zoho before retrying.
 - Live Zoho acceptance needs a user-authorized low-risk project and separate device login. No live Zoho time logs have been created by implementation tests.
 
-See [the approved plan](IMPLEMENTATION-PLAN.md), [domain glossary](GLOSSARY.md), [core behavior](documentation/core.md), [OZT integration guide](documentation/ozt-integration.md) and [acceptance evidence](documentation/acceptance.md).
+See [the approved plan](IMPLEMENTATION-PLAN.md), [domain glossary](GLOSSARY.md), [core behavior](documentation/core.md), [Zoho integration guide](documentation/direct-zoho.md) and [acceptance evidence](documentation/acceptance.md).
 
 Start with the [user guide](documentation/user-guide.md) and [backup/recovery guide](documentation/recovery.md). Release metadata and the AppImage checksum are recorded in [release.json](documentation/release.json). Packager downloads are cached inside `.build-cache/` when no custom cache location is configured.
 
 ## Workspace desktop update (0.1.1)
 
-The approved Workspace layout uses fixed desktop panes, a persistent timer, searchable commands (`Ctrl+K`) and task/activity inspectors. Resize or hide the side panes, and select System/Light/Dark appearance in Settings. The native window has its own title-bar controls and keeps the existing timer-close safeguard. SQLite records, original commitments and OZT isolation are unchanged by the interface update. Details and shortcuts are in [the interface guide](documentation/interface.md).
+The approved Workspace layout uses fixed desktop panes, a persistent timer, searchable commands (`Ctrl+K`) and task/activity inspectors. Resize or hide the side panes, and select System/Light/Dark appearance in Settings. The native window has its own title-bar controls and keeps the existing timer-close safeguard. Details and shortcuts are in [the interface guide](documentation/interface.md).
 
 ## Explicit task scheduling (0.1.3)
 

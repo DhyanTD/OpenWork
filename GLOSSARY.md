@@ -142,5 +142,14 @@ The interval being recorded for the task now. Starting again creates another ses
 _Avoid_: Lifetime total, planned block
 
 
+**Zoho task status**:
+The status assigned to a task in Zoho Projects. Active Zoho tasks are those that Zoho has not closed or completed.
+
 **Local OZT connection**:
 A connection to the signed-in OZT session and project already selected on this computer. It lets Open Work browse Zoho tasks and submit reviewed time while keeping its own submission history.
+
+**Direct Zoho connection**:
+A link from Open Work to one Zoho Projects project for a signed-in Zoho account. A single sign-in can be used with several project connections.
+
+**Zoho task publication**:
+The act of creating a Zoho ticket for a task already in Open Work. The local task links to the new ticket once Zoho confirms creation.
