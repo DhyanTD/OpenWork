@@ -7589,47 +7589,25 @@ test("break context menus control tracking and review changes to the plan", asyn
 test("an unfinished task can resume after its auto-stop at planned finish", async ({
   page,
 }) => {
-  const date = localDate(Date.now(), "UTC");
-  const request = async (body: Request): Promise<Reply> => {
-    const reply: Reply = await (
-      await page.request.post("/__openwork", { data: body })
-    ).json();
-    expect(reply.error).toBeNull();
-    return reply;
-  };
-  const get = async () => (await request({ kind: "snapshot", date })).snapshot!;
-  const execute = async (
-    action: Extract<Request, { kind: "execute" }>["action"],
-  ) =>
-    request({
-      kind: "execute",
-      operation: randomUUID(),
-      expected: (await get()).state.meta.version,
-      action,
+  const { get, execute, project } = await boardFixture(
+    page,
+    "Resume after finish fixture",
+  );
+  // A previous browser scenario may have booked the slot needed for this real-time stop.
+  const { state, now } = await get();
+  const conflicts = new Set(
+    state.meta.plan
+      .filter((block) => block.start < now + 60_000 && block.end > now)
+      .map((block) => block.task_id),
+  );
+  for (const id of conflicts) {
+    await execute({
+      kind: "update_task",
+      id,
+      status: "blocked",
+      reason: "Free the auto-stop test slot",
     });
-  await execute({ kind: "stop" });
-  await execute({
-    kind: "save_calendar",
-    calendar: {
-      ...(await get()).state.meta.calendar,
-      timezone: "UTC",
-      accepted: true,
-      workdays: [1, 2, 3, 4, 5, 6, 7],
-      start_minute: 0,
-      end_minute: 1440,
-      break_start: 0,
-      break_end: 0,
-      holidays: [],
-    },
-  });
-  await execute({
-    kind: "create_project",
-    name: "Resume after finish fixture",
-    color: "#729ce7",
-  });
-  const project = (await get()).state.projects.find(
-    (p) => p.name === "Resume after finish fixture",
-  )!;
+  }
   const title = "Finish the remaining work";
   await execute({
     kind: "create_task",
@@ -8069,4 +8047,99 @@ test("outside working hours is a one-time choice on the board, in the task form 
   expect(after.state.meta.calendar).toEqual(before.state.meta.calendar);
   expect(after.state.projects).toEqual(before.state.projects);
   expect(after.state.segments).toEqual(before.state.segments);
+});
+
+test("resumed task clocks and progress include earlier work today only", async ({
+  page,
+}, testInfo) => {
+  const { execute, get, draft } = await boardFixture(page, "Daily clock");
+  const now = (await get()).now;
+  const offset = 12 - new Date(now).getUTCHours();
+  const timezone =
+    offset === 0
+      ? "UTC"
+      : `Etc/GMT${offset > 0 ? "-" : "+"}${Math.abs(offset)}`;
+  await execute({
+    kind: "save_calendar",
+    calendar: { ...(await get()).state.meta.calendar, timezone },
+  });
+  const title = "Review inventory";
+  const hour = 3600_000;
+  await execute({
+    ...draft,
+    title,
+    planned_start: now,
+    estimate_seconds: 3 * 3600,
+  });
+  const task = (await get()).state.tasks.find(
+    (t) => t.project_id === draft.project_id,
+  )!;
+  const activity = {
+    task_id: task.id,
+    project_id: task.project_id,
+    title,
+    category: "focus",
+    notes: "",
+  };
+  // Reserve two exact hours in the private fixture, even if a prior scenario
+  // placed a test record in one of these windows.
+  for (const hoursAgo of [26, 2]) {
+    await execute({
+      kind: "manual",
+      activity,
+      start: now - hoursAgo * hour,
+      end: now - (hoursAgo - 1) * hour,
+      approximate: false,
+      replace_overlaps: true,
+      reason: "Earlier work on the same ticket",
+    });
+  }
+  await execute({ kind: "start", activity });
+  await page.emulateMedia({ colorScheme: "dark" });
+  await page.goto("/");
+  const timer = page.getByRole("region", { name: "Activity timer" });
+  const elapsed = timer.getByLabel("Elapsed activity time");
+  const card = page.locator(`.board-task[data-task-id="${task.id}"]`);
+  const daily = card.getByLabel(`Time today for ${title}`);
+  await expect(elapsed).toHaveText(/^01:00:/);
+  await expect(timer.getByLabel("Active task total time")).toHaveText(
+    /^02:00:/,
+  );
+  await expect(daily).toHaveText(/^01:00:/);
+  await timer.getByRole("button", { name: "Pause timer" }).click();
+  const resume = timer.getByRole("button", { name: "Resume timer" });
+  await expect(resume).toBeVisible();
+  const paused = (await get()).task_times[task.id]!.today_millis;
+  const frozen = new Date(paused).toISOString().slice(11, 19);
+  await expect(elapsed).toHaveText(frozen);
+  await expect(daily).toHaveText(frozen);
+  await resume.click();
+  await expect(
+    timer.getByRole("button", { name: "Pause timer" }),
+  ).toBeVisible();
+  await expect(elapsed).not.toHaveText(frozen);
+  await expect(elapsed).toHaveText(/^01:00:/);
+  await expect(daily).toHaveText(/^01:00:/);
+  const progress = await card
+    .locator(".board-progress span")
+    .evaluate((el) => parseFloat(el.style.width));
+  expect(progress).toBeGreaterThanOrEqual(33);
+  expect(progress).toBeLessThan(34);
+  await page.screenshot({ path: testInfo.outputPath("daily-clock.png") });
+  await timer.getByRole("button", { name: "Open focus view" }).click();
+  await expect(
+    page.getByRole("dialog").getByLabel("Elapsed activity time"),
+  ).toHaveText(/^01:00:/);
+  await page.keyboard.press("Escape");
+  await page.setViewportSize({ width: 1000, height: 700 });
+  await page.reload();
+  await expect(elapsed).toHaveText(/^01:00:/);
+  await expect(timer.getByLabel("Active task total time")).toHaveText(
+    /^02:00:/,
+  );
+  await page.screenshot({
+    path: testInfo.outputPath("daily-clock-compact.png"),
+  });
+  await timer.getByRole("button", { name: "Stop current activity" }).click();
+  await expect(timer).toContainText("Not tracking");
 });

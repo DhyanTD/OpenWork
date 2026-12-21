@@ -141,14 +141,14 @@ fn daily_clock_clips_overnight_work_at_workspace_midnight_on_any_viewed_date() {
         midnight + 900_000,
         false,
     );
-    manual(&mut store, &activity, AT - 3600_000, AT, false);
+    manual(&mut store, &activity, AT - 3_600_000, AT, false);
     let snapshot = store.snapshot("2026-10-29", AT).unwrap();
     assert_eq!(snapshot.today_start, midnight);
-    assert_eq!(snapshot.task_times[task_id].today_millis, 4500_000);
-    assert_eq!(snapshot.task_times[task_id].confirmed_millis, 5100_000);
+    assert_eq!(snapshot.task_times[task_id].today_millis, 4_500_000);
+    assert_eq!(snapshot.task_times[task_id].confirmed_millis, 5_100_000);
     let next = store.snapshot("2026-10-30", midnight + 86_400_000).unwrap();
     assert_eq!(next.task_times[task_id].today_millis, 0);
-    assert_eq!(next.task_times[task_id].confirmed_millis, 5100_000);
+    assert_eq!(next.task_times[task_id].confirmed_millis, 5_100_000);
 }
 
 #[test]
