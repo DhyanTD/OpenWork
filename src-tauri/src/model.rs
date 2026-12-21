@@ -60,6 +60,15 @@ pub struct Task {
     pub order: i64,
     pub version: u64,
     pub external: Option<ExternalTask>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub zoho_create: Option<ZohoCreate>,
+}
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, TS)]
+pub struct ZohoCreate {
+    pub connection_id: String,
+    pub tasklist: String,
+    pub title: String,
 }
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, TS)]
 pub struct ExternalTask {
@@ -70,13 +79,54 @@ pub struct ExternalTask {
     pub due_date: Option<String>,
     pub status: Option<String>,
     pub fetched_at: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub published: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub zoho_synced: Option<Box<ZohoTaskFields>>,
+}
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, TS)]
+pub struct ZohoTaskFields {
+    pub name: String,
+    pub description: String,
+    pub priority: String,
+}
+
+impl From<&Task> for ZohoTaskFields {
+    fn from(task: &Task) -> Self {
+        Self {
+            name: task.title.clone(),
+            description: task.description.clone(),
+            priority: task.priority.clone(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, TS)]
+pub struct ZohoTaskChange {
+    pub field: String,
+    pub before: String,
+    pub after: String,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, TS)]
+pub struct ZohoTimeSummary {
+    pub pending_millis: i64,
+    pub needs_review: bool,
+    pub uploaded: bool,
 }
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 pub struct ZohoTask {
     pub id: String,
     pub key: Option<String>,
     pub name: String,
+    pub description: Option<String>,
+    pub priority: Option<String>,
     pub status: Option<String>,
+    pub status_id: Option<String>,
+    pub tasklist_id: Option<String>,
+    pub closed: bool,
     pub due_date: Option<String>,
 }
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
@@ -284,19 +334,123 @@ pub struct Total {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, TS)]
 pub struct Connection {
     pub id: String,
-    pub executable: String,
-    pub broker: String,
     pub portal: String,
     pub project: String,
     pub account: String,
     pub retired: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
-    pub local_session: Option<String>,
+    pub direct_zoho: Option<DirectZoho>,
 }
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, TS)]
+pub struct DirectZoho {
+    pub account_id: String,
+    pub project_name: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+pub struct ZohoAccount {
+    pub id: String,
+    pub name: String,
+    #[serde(default)]
+    pub session_only: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+pub struct ZohoName {
+    pub id: String,
+    pub name: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+pub struct ZohoLogin {
+    pub id: String,
+    pub code: String,
+    pub url: String,
+    pub poll_ms: u64,
+    pub expires_at: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum ZohoCommand {
+    Account,
+    Begin {
+        broker: String,
+        remember: bool,
+    },
+    Poll {
+        id: String,
+    },
+    OpenVerification {
+        id: String,
+    },
+    Cancel {
+        id: String,
+    },
+    Portals,
+    Projects {
+        portal: String,
+    },
+    SelectProject {
+        portal: String,
+        project: String,
+    },
+    TaskLists {
+        connection_id: String,
+        #[serde(default)]
+        #[ts(optional)]
+        include_closed: Option<bool>,
+    },
+    TaskStatuses {
+        connection_id: String,
+    },
+    SetTaskStatus {
+        connection_id: String,
+        task_id: String,
+        status_id: String,
+    },
+    TaskTime {
+        task_id: String,
+    },
+    TaskTimeSummary,
+    TaskChanges {
+        task_id: String,
+    },
+    UpdateTaskDetails {
+        task_id: String,
+        version: u64,
+        changes: Vec<ZohoTaskChange>,
+    },
+    UploadTaskTime {
+        task_id: String,
+        date: String,
+        segment_ids: Vec<String>,
+        minutes: i64,
+        billing: String,
+        #[serde(default)]
+        #[ts(optional)]
+        general: Option<ZohoGeneralTime>,
+    },
+    PublishTask {
+        task_id: String,
+        version: u64,
+        connection_id: String,
+        tasklist: String,
+    },
+    ReviewTaskPublication {
+        task_id: String,
+        remote_id: Option<String>,
+    },
+    Disconnect,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, TS)]
 pub struct Allocation {
     pub id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub source_task_id: Option<String>,
     pub connection_id: String,
     pub segment_ids: Vec<String>,
     #[serde(default)]
@@ -326,6 +480,19 @@ pub struct AllocationPreview {
     pub seconds: i64,
     pub minutes: i64,
 }
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+pub struct ZohoGeneralTime {
+    pub connection_id: String,
+    pub name: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+pub struct ZohoTimeDay {
+    pub date: String,
+    pub segment_ids: Vec<String>,
+    pub millis: i64,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq, Eq, TS)]
 pub struct Meta {
     pub version: u64,
@@ -601,13 +768,6 @@ pub enum Action {
         report: Report,
     },
     Demo,
-    AddConnection {
-        executable: String,
-        broker: String,
-        portal: String,
-        project: String,
-        account: String,
-    },
     RetireConnection {
         id: String,
     },
@@ -716,8 +876,10 @@ pub enum Request {
         format: String,
         date: String,
     },
-    ConnectLocalOzt,
-    Ozt {
+    Zoho {
+        command: ZohoCommand,
+    },
+    Integration {
         connection_id: String,
         operation: String,
         allocation_ids: Vec<String>,
@@ -726,6 +888,13 @@ pub enum Request {
 #[derive(Debug, Clone, Serialize, Deserialize, Default, TS)]
 pub struct Reply {
     pub zoho_tasks: Option<ZohoTaskList>,
+    pub zoho_account: Option<ZohoAccount>,
+    pub zoho_login: Option<ZohoLogin>,
+    pub zoho_choices: Option<Vec<ZohoName>>,
+    pub zoho_project: Option<Connection>,
+    pub zoho_time: Option<Vec<ZohoTimeDay>>,
+    pub zoho_time_summary: Option<std::collections::BTreeMap<String, ZohoTimeSummary>>,
+    pub zoho_task_changes: Option<Vec<ZohoTaskChange>>,
     pub task_timing: Option<TaskTiming>,
     pub allocation_preview: Option<AllocationPreview>,
     pub snapshot: Option<Snapshot>,
@@ -765,6 +934,10 @@ mod bindings {
             Task::decl(),
             TaskSchedule::decl(),
             ExternalTask::decl(),
+            ZohoCreate::decl(),
+            ZohoTaskFields::decl(),
+            ZohoTaskChange::decl(),
+            ZohoTimeSummary::decl(),
             ZohoTask::decl(),
             ZohoTaskList::decl(),
             CalendarEvent::decl(),
@@ -782,6 +955,13 @@ mod bindings {
             Report::decl(),
             Total::decl(),
             Connection::decl(),
+            DirectZoho::decl(),
+            ZohoAccount::decl(),
+            ZohoName::decl(),
+            ZohoLogin::decl(),
+            ZohoCommand::decl(),
+            ZohoTimeDay::decl(),
+            ZohoGeneralTime::decl(),
             Allocation::decl(),
             Portion::decl(),
             AllocationPreview::decl(),

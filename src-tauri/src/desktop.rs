@@ -19,14 +19,15 @@ async fn dispatch(
             error: Some(error),
             ..Reply::default()
         }),
-        Request::ConnectLocalOzt => {
-            crate::integration::connect_local(&mut crate::integration::Shared(store))
-                .unwrap_or_else(|error| Reply {
+        Request::Zoho { command } => {
+            crate::zoho::dispatch(&mut crate::integration::Shared(store), command).unwrap_or_else(
+                |error| Reply {
                     error: Some(error),
                     ..Reply::default()
-                })
+                },
+            )
         }
-        Request::Ozt {
+        Request::Integration {
             connection_id,
             operation,
             allocation_ids,

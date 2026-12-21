@@ -194,7 +194,7 @@ fn version_seven_workspace_is_backed_up_and_loads_without_paused_tasks() {
         })
         .unwrap()
     };
-    assert_eq!(version(&upgraded.conn), 10);
+    assert_eq!(version(&upgraded.conn), 15);
     assert_eq!(upgraded.state, before);
     assert!(std::fs::read_dir(dir.path().join("backups"))
         .unwrap()

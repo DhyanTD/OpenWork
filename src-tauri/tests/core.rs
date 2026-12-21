@@ -8,18 +8,21 @@ fn bundled_sqlite_contains_wal_reset_fix() {
     );
 }
 fn connection(s: &mut Store) -> String {
-    apply(
-        s,
-        Action::AddConnection {
-            executable: "/example/ozt".into(),
-            broker: "https://example.com".into(),
-            portal: "7".into(),
-            project: "9".into(),
-            account: "Test".into(),
-        },
-        time(9, 0),
-    );
-    s.state.connections.last().unwrap().id.clone()
+    let previous = s.state.clone();
+    let connection_id = id();
+    s.state.connections.push(Connection {
+        id: connection_id.clone(),
+        portal: "7".into(),
+        project: "9".into(),
+        account: "Test".into(),
+        retired: false,
+        direct_zoho: Some(DirectZoho {
+            account_id: "fixture".into(),
+            project_name: "Fixture project".into(),
+        }),
+    });
+    s.persist(&previous, None).unwrap();
+    connection_id
 }
 fn allocate(s: &mut Store, connection_id: &str, ids: Vec<String>, date: &str, at: i64) {
     apply(

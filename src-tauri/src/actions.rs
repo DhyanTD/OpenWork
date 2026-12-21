@@ -10,7 +10,7 @@ pub fn active(state: &Workspace) -> Option<&Segment> {
         .map(AsRef::as_ref)
 }
 
-fn validate_task_link(
+pub(crate) fn validate_task_link(
     state: &Workspace,
     mut link: ExternalTask,
     at: i64,
@@ -18,11 +18,11 @@ fn validate_task_link(
     if !state
         .connections
         .iter()
-        .any(|c| c.id == link.connection_id && !c.retired)
+        .any(|c| c.id == link.connection_id && !c.retired && c.direct_zoho.is_some())
     {
         return Err(AppError::new(
             "validation",
-            "Choose an active OZT connection",
+            "Choose an active Zoho connection",
         ));
     }
     if link.task_id.is_empty() || !link.task_id.bytes().all(|c| c.is_ascii_digit()) {
@@ -565,6 +565,7 @@ pub fn apply(state: &mut Workspace, action: Action, at: i64) -> AppResult<Option
                 order: state.tasks.len() as i64,
                 version: 0,
                 external: Some(external),
+                zoho_create: None,
             });
         }
         Action::SaveEvent {
@@ -691,6 +692,7 @@ pub fn apply(state: &mut Workspace, action: Action, at: i64) -> AppResult<Option
                 order: state.tasks.len() as i64,
                 version: 0,
                 external,
+                zoho_create: None,
             });
             if let Some(start) = planned_start {
                 let task_id = state.tasks.last().unwrap().id.clone();
@@ -841,6 +843,12 @@ pub fn apply(state: &mut Workspace, action: Action, at: i64) -> AppResult<Option
                 .ok_or_else(|| AppError::new("validation", "Task not found"))?;
             if task.deleted_at.is_some() && deleted != Some(false) {
                 return Err(AppError::new("validation", "This task has been deleted"));
+            }
+            if deleted == Some(true) && task.zoho_create.is_some() {
+                return Err(AppError::new(
+                    "review_required",
+                    "Review the pending Zoho ticket before deleting this task.",
+                ));
             }
             let before = serde_json::to_string(task)?;
             if let Some(status) = status {
@@ -1390,40 +1398,17 @@ pub fn apply(state: &mut Workspace, action: Action, at: i64) -> AppResult<Option
             }
             demo(state, at)?;
         }
-        Action::AddConnection {
-            executable,
-            broker,
-            portal,
-            project,
-            account,
-        } => {
-            for (value, name) in [
-                (&portal, "Portal"),
-                (&project, "Project"),
-                (&account, "Account label"),
-            ] {
-                text(value, name)?;
-            }
-            if !std::path::Path::new(&executable).is_absolute()
-                || !(broker.starts_with("https://") || broker.starts_with("http://127.0.0.1:"))
-            {
+        Action::RetireConnection { id } => {
+            if state.tasks.iter().any(|task| {
+                task.zoho_create
+                    .as_ref()
+                    .is_some_and(|pending| pending.connection_id == id)
+            }) {
                 return Err(AppError::new(
-                    "validation",
-                    "Choose an absolute executable path and trusted HTTPS broker",
+                    "review_required",
+                    "Review the pending Zoho ticket before disconnecting this project.",
                 ));
             }
-            state.connections.push(Connection {
-                id: id(),
-                executable,
-                broker,
-                portal,
-                project,
-                account,
-                retired: false,
-                local_session: None,
-            });
-        }
-        Action::RetireConnection { id } => {
             let c = state
                 .connections
                 .iter_mut()
@@ -1440,78 +1425,20 @@ pub fn apply(state: &mut Workspace, action: Action, at: i64) -> AppResult<Option
             billing,
             notes,
         } => {
-            if !state
-                .connections
-                .iter()
-                .any(|c| c.id == connection_id && !c.retired)
-            {
-                return Err(AppError::new("validation", "Connection not found"));
-            }
-            text(&target, "Export target")?;
-            if notes.len() > 9500 {
-                return Err(AppError::new(
-                    "validation",
-                    "Shareable notes must be under 9,500 characters",
-                ));
-            }
-            if !general && !target.chars().all(|c| c.is_ascii_digit()) {
-                return Err(AppError::new(
-                    "validation",
-                    "Use the exact numeric Zoho task ID",
-                ));
-            }
-            planner::day_bounds(&date, &state.meta.calendar)?;
-            if !["Billable", "Non Billable"].contains(&billing.as_str()) {
-                return Err(AppError::new("validation", "Choose billing status"));
-            }
-            let prepared = export_preview(state, &segment_ids, &date)?;
-            let seconds = prepared.seconds;
-            let portions = prepared.portions;
-            for portion in &portions {
-                if state
-                    .allocations
-                    .iter()
-                    .filter(|a| a.state != "confirmed_unsubmitted")
-                    .any(|a| {
-                        a.portions.iter().any(|p| {
-                            p.segment_id == portion.segment_id
-                                && p.start < portion.end
-                                && p.end > portion.start
-                        }) || (a.portions.is_empty() && a.segment_ids.contains(&portion.segment_id))
-                    })
-                {
-                    return Err(AppError::new(
-                        "validation",
-                        "This source portion already has an export allocation",
-                    ));
-                }
-            }
-            if seconds < 30 {
-                return Err(AppError::new(
-                    "validation",
-                    "This group rounds to zero minutes. Add more reviewed work first.",
-                ));
-            }
-            let mut a = Allocation {
-                id: id(),
-                connection_id,
-                segment_ids,
-                portions,
-                target,
-                general,
-                date,
-                billing,
-                notes,
-                seconds,
-                minutes: (seconds + 30) / 60,
-                state: "ready".into(),
-                local_id: None,
-                zoho_id: None,
-                error: None,
-                payload_hash: String::new(),
-            };
-            a.payload_hash = crate::store::hash(&serde_json::to_string(&a)?);
-            state.allocations.push(a);
+            prepare_allocation(
+                state,
+                ExportDraft {
+                    source_task_id: None,
+                    connection_id,
+                    segment_ids,
+                    target,
+                    general,
+                    date,
+                    billing,
+                    notes,
+                },
+                None,
+            )?;
         }
         Action::Reconcile {
             id,
@@ -1674,6 +1601,7 @@ fn demo(state: &mut Workspace, at: i64) -> AppResult<()> {
             order: index as i64,
             version: 0,
             external: None,
+            zoho_create: None,
         });
     }
     state.projects = vec![project, client];
@@ -1693,7 +1621,7 @@ pub fn export_preview(
     date: &str,
 ) -> AppResult<AllocationPreview> {
     let mut portions = vec![];
-    let mut seconds = 0;
+    let mut millis = 0;
     let unique: std::collections::HashSet<_> = ids.iter().collect();
     if unique.len() != ids.len() {
         return Err(AppError::new("validation", "Duplicate source segments"));
@@ -1722,12 +1650,159 @@ pub fn export_preview(
                 "Selected work does not fall on the export date",
             ));
         }
-        seconds += (portion.end - portion.start) / 1000;
+        millis += portion.end - portion.start;
         portions.push(portion);
     }
     Ok(AllocationPreview {
         portions,
-        seconds,
-        minutes: (seconds + 30) / 60,
+        seconds: millis / 1000,
+        minutes: (millis + 30_000) / 60_000,
     })
+}
+
+pub(crate) struct ExportDraft {
+    pub source_task_id: Option<String>,
+    pub connection_id: String,
+    pub segment_ids: Vec<String>,
+    pub target: String,
+    pub general: bool,
+    pub date: String,
+    pub billing: String,
+    pub notes: String,
+}
+
+pub(crate) fn prepare_allocation(
+    state: &mut Workspace,
+    draft: ExportDraft,
+    upload_minutes: Option<i64>,
+) -> AppResult<String> {
+    let ExportDraft {
+        source_task_id,
+        connection_id,
+        segment_ids,
+        target,
+        general,
+        date,
+        billing,
+        notes,
+    } = draft;
+    if !state
+        .connections
+        .iter()
+        .any(|c| c.id == connection_id && !c.retired && c.direct_zoho.is_some())
+    {
+        return Err(AppError::new("validation", "Connection not found"));
+    }
+    text(&target, "Export target")?;
+    if notes.len() > 9500 {
+        return Err(AppError::new(
+            "validation",
+            "Shareable notes must be under 9,500 characters",
+        ));
+    }
+    if !general && !target.chars().all(|c| c.is_ascii_digit()) {
+        return Err(AppError::new(
+            "validation",
+            "Use the exact numeric Zoho task ID",
+        ));
+    }
+    planner::day_bounds(&date, &state.meta.calendar)?;
+    if !["Billable", "Non Billable"].contains(&billing.as_str()) {
+        return Err(AppError::new("validation", "Choose billing status"));
+    }
+    let prepared = export_preview(state, &segment_ids, &date)?;
+    let seconds = prepared.seconds;
+    let portions = prepared.portions;
+    if portions.iter().any(|portion| {
+        let parent = state
+            .segments
+            .iter()
+            .find(|segment| segment.id == portion.segment_id)
+            .and_then(|segment| segment.supersedes.as_deref());
+        portion_allocated(state, portion, parent)
+    }) {
+        return Err(AppError::new(
+            "validation",
+            "This source portion already has an export allocation",
+        ));
+    }
+    let minutes = upload_minutes.unwrap_or(prepared.minutes);
+    if portions.is_empty() || (upload_minutes.is_none() && minutes == 0) {
+        return Err(AppError::new(
+            "validation",
+            "This group rounds to zero minutes. Add more reviewed work first.",
+        ));
+    }
+    if minutes <= 0 {
+        return Err(AppError::new(
+            "validation",
+            "Choose a positive duration to upload.",
+        ));
+    }
+    if upload_minutes.is_some() && minutes > 1440 {
+        return Err(AppError::new(
+            "validation",
+            "Upload at most 24 hours on one date.",
+        ));
+    }
+    let mut a = Allocation {
+        id: id(),
+        source_task_id,
+        connection_id,
+        segment_ids,
+        portions,
+        target,
+        general,
+        date,
+        billing,
+        notes,
+        seconds,
+        minutes,
+        state: "ready".into(),
+        local_id: None,
+        zoho_id: None,
+        error: None,
+        payload_hash: String::new(),
+    };
+    a.payload_hash = crate::store::hash(&serde_json::to_string(&a)?);
+    let id = a.id.clone();
+    state.allocations.push(a);
+    Ok(id)
+}
+
+pub(crate) fn portion_allocated<'a>(
+    state: &'a Workspace,
+    portion: &Portion,
+    mut parent: Option<&'a str>,
+) -> bool {
+    if state.allocations.is_empty() {
+        return false;
+    }
+    // A correction gets a new ID. Keep the original receipt reserved until
+    // the user confirms it is absent in Zoho.
+    let mut ancestors = Vec::new();
+    while let Some(previous) = parent {
+        if previous == portion.segment_id || ancestors.contains(&previous) {
+            break;
+        }
+        ancestors.push(previous);
+        parent = state
+            .segments
+            .iter()
+            .find(|s| s.id == previous)
+            .and_then(|s| s.supersedes.as_deref());
+    }
+    state
+        .allocations
+        .iter()
+        .filter(|a| a.state != "confirmed_unsubmitted")
+        .any(|a| {
+            a.portions
+                .iter()
+                .any(|p| p.start < portion.end && p.end > portion.start)
+                || a.segment_ids
+                    .iter()
+                    .any(|id| ancestors.contains(&id.as_str()))
+                || (a.portions.is_empty() && a.segment_ids.contains(&portion.segment_id))
+        })
 }

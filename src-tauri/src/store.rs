@@ -5,6 +5,7 @@ use sha2::{Digest, Sha256};
 use std::{
     collections::HashMap,
     path::{Path, PathBuf},
+    sync::{Arc, Mutex},
 };
 
 pub fn hash(input: &str) -> String {
@@ -29,6 +30,7 @@ pub struct Store {
     pub conn: SqlConnection,
     pub state: Workspace,
     pub directory: PathBuf,
+    pub(crate) zoho: Arc<Mutex<crate::zoho::Session>>,
     last_tick: std::time::Instant,
     auto_start_floor: i64,
     auto_start_check: i64,
@@ -56,6 +58,7 @@ impl Store {
             auto_start_floor: now(),
             auto_start_check: now(),
             forecast_cache: None,
+            zoho: Default::default(),
         };
         store.load()?;
         store.upgrade_planned_breaks()?;
@@ -67,6 +70,9 @@ impl Store {
         store.upgrade_task_pauses()?;
         store.upgrade_break_pauses()?;
         store.upgrade_manual_resumes()?;
+        store.upgrade_direct_zoho()?;
+        store.upgrade_zoho_publication()?;
+        store.upgrade_task_storage()?;
         let recovering_timer = actions::active(&store.state).is_some();
         if recovering_timer
             || store
@@ -485,6 +491,81 @@ impl Store {
             .execute_batch(include_str!("../migrations/010-manual-resumes.sql"))?;
         Ok(())
     }
+    fn upgrade_direct_zoho(&mut self) -> AppResult<()> {
+        let version: i64 =
+            self.conn
+                .query_row("SELECT max(version) FROM schema_versions", [], |row| {
+                    row.get(0)
+                })?;
+        if version >= 11 {
+            return Ok(());
+        }
+        let populated: bool =
+            self.conn
+                .query_row("SELECT EXISTS(SELECT 1 FROM entities)", [], |row| {
+                    row.get(0)
+                })?;
+        if populated || self.state.meta.version > 6 {
+            self.backup()?;
+        }
+        self.conn
+            .execute_batch(include_str!("../migrations/011-direct-zoho.sql"))?;
+        Ok(())
+    }
+    fn upgrade_zoho_publication(&mut self) -> AppResult<()> {
+        let version: i64 =
+            self.conn
+                .query_row("SELECT max(version) FROM schema_versions", [], |row| {
+                    row.get(0)
+                })?;
+        if version >= 12 {
+            return Ok(());
+        }
+        let populated: bool =
+            self.conn
+                .query_row("SELECT EXISTS(SELECT 1 FROM entities)", [], |row| {
+                    row.get(0)
+                })?;
+        if populated || self.state.meta.version > 6 {
+            self.backup()?;
+        }
+        self.conn
+            .execute_batch(include_str!("../migrations/012-zoho-publication.sql"))?;
+        for connection in &mut self.state.connections {
+            if connection.direct_zoho.is_none() {
+                connection.retired = true;
+            }
+        }
+        Ok(())
+    }
+    fn upgrade_task_storage(&mut self) -> AppResult<()> {
+        let version: i64 =
+            self.conn
+                .query_row("SELECT max(version) FROM schema_versions", [], |row| {
+                    row.get(0)
+                })?;
+        if version < 15 {
+            let populated: bool =
+                self.conn
+                    .query_row("SELECT EXISTS(SELECT 1 FROM entities)", [], |row| {
+                        row.get(0)
+                    })?;
+            if populated || self.state.meta.version > 6 {
+                self.backup()?;
+            }
+            if version < 13 {
+                self.conn
+                    .execute_batch(include_str!("../migrations/013-task-images.sql"))?;
+            }
+            if version < 14 {
+                self.conn
+                    .execute_batch(include_str!("../migrations/014-task-later.sql"))?;
+            }
+            self.conn
+                .execute_batch(include_str!("../migrations/015-deadline-warnings.sql"))?;
+        }
+        Ok(())
+    }
     fn upgrade_project_hours(&mut self) -> AppResult<()> {
         let version: i64 =
             self.conn
@@ -747,6 +828,17 @@ impl Store {
     fn restore(&mut self, path: &str) -> AppResult<()> {
         if self
             .state
+            .tasks
+            .iter()
+            .any(|task| task.zoho_create.is_some())
+        {
+            return Err(AppError::new(
+                "review_required",
+                "Review the pending Zoho task before restoring a backup.",
+            ));
+        }
+        if self
+            .state
             .allocations
             .iter()
             .any(|a| a.state == "submitting")
@@ -791,6 +883,9 @@ impl Store {
         self.upgrade_task_pauses()?;
         self.upgrade_break_pauses()?;
         self.upgrade_manual_resumes()?;
+        self.upgrade_direct_zoho()?;
+        self.upgrade_zoho_publication()?;
+        self.upgrade_task_storage()?;
         self.auto_start_floor = now();
         self.auto_start_check = self.auto_start_floor;
         let old = self.state.clone();
@@ -813,6 +908,7 @@ impl Store {
             auto_start_floor: now(),
             auto_start_check: now(),
             forecast_cache: None,
+            zoho: Default::default(),
         })
     }
     pub fn handle(&mut self, request: Request) -> Reply {
@@ -932,8 +1028,8 @@ impl Store {
                 std::fs::write(&path, content)?;
                 reply.artifact = Some(path.to_string_lossy().into());
             }
-            Request::ConnectLocalOzt => reply = crate::integration::connect_local(self)?,
-            Request::Ozt {
+            Request::Zoho { command } => reply = crate::zoho::dispatch(self, command)?,
+            Request::Integration {
                 connection_id,
                 operation,
                 allocation_ids,
@@ -995,7 +1091,7 @@ fn check_schema(conn: &SqlConnection) -> AppResult<()> {
             [],
             |r| r.get(0),
         )?;
-        if !(1..=10).contains(&version) {
+        if !(1..=15).contains(&version) {
             return Err(AppError::new(
                 "schema_version",
                 "This database belongs to an unsupported schema version. It has been preserved.",
