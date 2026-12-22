@@ -1,5 +1,6 @@
 import { useEffect, useId, useState, type ReactNode } from "react";
 import { ChevronRight } from "lucide-react";
+import { profilePreference } from "./api";
 
 export function SidebarDisclosure({
   label,
@@ -25,7 +26,7 @@ export function SidebarDisclosure({
   onExpandedChange?: (expanded: boolean) => void;
 }) {
   const id = useId();
-  const storageKey = `open-work.ui.sidebar.${preference}`;
+  const storageKey = profilePreference(`sidebar.${preference}`);
   const [expanded, setExpanded] = useState(() => {
     try {
       const value: unknown = JSON.parse(

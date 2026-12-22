@@ -1059,6 +1059,7 @@ textarea {
   margin-bottom: 16px;
 }
 .modal h2 {
+  overflow-wrap: anywhere;
   font-size: 18px;
   font-weight: 600;
   letter-spacing: -0.02em;

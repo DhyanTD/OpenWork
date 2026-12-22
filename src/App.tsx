@@ -30,6 +30,7 @@ import type {
   Action,
   CalendarEvent,
   ExternalTask,
+  ProfileList,
   Preview,
   Segment,
   Snapshot,
@@ -37,7 +38,16 @@ import type {
   TaskImage,
   Project,
 } from "./contracts";
-import { call, clock, localDate, mutate, duration } from "./api";
+import {
+  call,
+  clock,
+  localDate,
+  mutate,
+  duration,
+  loadProfiles,
+  profilePreference,
+} from "./api";
+import { ProfileDialog } from "./Profiles";
 import { timerDisplay } from "./timer-display";
 import {
   EventForm,
@@ -92,6 +102,7 @@ type Modal =
   | { kind: "zoho-workspace" }
   | { kind: "project"; project?: Project; mode?: ProjectMode }
   | { kind: "projects" }
+  | { kind: "profiles" }
   | { kind: "interrupt" }
   | {
       kind: "manual";
@@ -115,11 +126,11 @@ function usePreference<T extends string | number | boolean>(
   key: string,
   fallback: T,
 ) {
+  const storageKey =
+    key === "selected-task" ? profilePreference(key) : `open-work.ui.${key}`;
   const [value, set] = useState<T>(() => {
     try {
-      const saved = JSON.parse(
-        localStorage.getItem(`open-work.ui.${key}`) ?? "null",
-      ) as T;
+      const saved = JSON.parse(localStorage.getItem(storageKey) ?? "null") as T;
       return typeof saved === typeof fallback &&
         (typeof saved !== "number" || Number.isFinite(saved))
         ? saved
@@ -130,11 +141,11 @@ function usePreference<T extends string | number | boolean>(
   });
   useEffect(() => {
     try {
-      localStorage.setItem(`open-work.ui.${key}`, JSON.stringify(value));
+      localStorage.setItem(storageKey, JSON.stringify(value));
     } catch {
       /* The workspace remains usable when preference storage is unavailable. */
     }
-  }, [key, value]);
+  }, [storageKey, value]);
   return [value, set] as const;
 }
 
@@ -194,6 +205,34 @@ function RecoveryBanner({ children }: { children: ReactNode }) {
 }
 
 export default function App() {
+  const profiles = useQuery({
+    queryKey: ["profiles"],
+    queryFn: loadProfiles,
+    staleTime: Infinity,
+  });
+  if (profiles.data) return <WorkspaceApp profiles={profiles.data} />;
+  return (
+    <div className="boot">
+      <PanelsTopLeft size={24} />
+      <h1>
+        {profiles.error ? "Could not open profiles" : "Opening Open Work…"}
+      </h1>
+      {profiles.error && (
+        <>
+          <p>{profiles.error.message}</p>
+          <button className="button" onClick={() => void profiles.refetch()}>
+            Try again
+          </button>
+        </>
+      )}
+    </div>
+  );
+}
+
+function WorkspaceApp({ profiles }: { profiles: ProfileList }) {
+  const profile = profiles.items.find(
+    (item) => item.id === profiles.active_id,
+  )!;
   const client = useQueryClient();
   const [page, setPage] = useState<Page>("Day plan");
   const [date, setDate] = useState(localDate());
@@ -738,6 +777,12 @@ export default function App() {
     },
     { id: "settings", title: "Open settings", run: () => navigate("Settings") },
     {
+      id: "profiles",
+      title: "Switch or create a profile",
+      detail: profile.name,
+      run: () => setModal({ kind: "profiles" }),
+    },
+    {
       id: "sidebar",
       title: sidebarOpen ? "Hide sidebar" : "Show sidebar",
       shortcut: "Ctrl B",
@@ -982,6 +1027,8 @@ export default function App() {
             setCommandsOpen(true);
           }}
           toggleSidebar={toggleSidebar}
+          profileName={profile.name}
+          openProfiles={() => setModal({ kind: "profiles" })}
           accountName={zohoAccount?.name}
           saving={pending > 0}
           now={now}
@@ -1555,7 +1602,20 @@ export default function App() {
         />
       )}
       {modal?.kind === "welcome" && (
-        <Welcome snapshot={snapshot} act={act} close={() => setModal(null)} />
+        <Welcome
+          profileName={profile.id === "work" ? undefined : profile.name}
+          snapshot={snapshot}
+          act={act}
+          close={() => setModal(null)}
+        />
+      )}
+      {modal?.kind === "profiles" && (
+        <ProfileDialog
+          profiles={profiles}
+          snapshot={snapshot}
+          saving={pending > 0}
+          close={() => setModal(null)}
+        />
       )}
       {proposal && (
         <ScheduleReview

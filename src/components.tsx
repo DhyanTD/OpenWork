@@ -66,6 +66,7 @@ export function Dialog({
   wide?: boolean;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
+  const titleId = useId();
   useEffect(() => {
     const dialog = ref.current;
     dialog?.showModal();
@@ -80,6 +81,7 @@ export function Dialog({
   return (
     <dialog
       ref={ref}
+      aria-labelledby={titleId}
       className={wide ? "modal wide" : "modal"}
       onCancel={(event) => {
         event.preventDefault();
@@ -98,7 +100,7 @@ export function Dialog({
       }}
     >
       <header>
-        <h2>{title}</h2>
+        <h2 id={titleId}>{title}</h2>
         <div className="actions">
           {action}
           <button
@@ -1666,17 +1668,26 @@ export function CalendarForm({
   );
 }
 export function Welcome({
+  profileName,
   snapshot,
   act,
   close,
 }: {
+  profileName?: string;
   snapshot: Snapshot;
   act: Act;
   close: () => void;
 }) {
   return (
-    <Dialog title="Welcome to Open Work" close={close}>
-      <p>Plan the day. Keep a record of the work that happens along the way.</p>
+    <Dialog
+      title={profileName ? `Set up ${profileName}` : "Welcome to Open Work"}
+      close={close}
+    >
+      {!profileName && (
+        <p>
+          Plan the day. Keep a record of the work that happens along the way.
+        </p>
+      )}
       <CalendarForm
         value={{
           ...snapshot.state.meta.calendar,

@@ -1,6 +1,36 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
-import type { Request, Reply, Action, Snapshot, TaskImage } from "./contracts";
-export async function call(request: Request): Promise<Reply> {
+import type {
+  Request,
+  Reply,
+  Action,
+  Snapshot,
+  TaskImage,
+  ProfileList,
+} from "./contracts";
+
+// Bind the page once, before loading workspace data or checking Zoho. A switch
+// reloads the renderer so even delayed callbacks retain their original scope.
+let profileId: string | undefined;
+export async function loadProfiles(): Promise<ProfileList> {
+  const { profiles } = await call({
+    kind: "profiles",
+    command: { kind: "list" },
+  });
+  if (!profiles || (profileId && profileId !== profiles.active_id))
+    throw new Error("Could not load profiles. Reopen Open Work.");
+  profileId = profiles.active_id;
+  return profiles;
+}
+
+export function profilePreference(key: string) {
+  // Keep the original Work keys for existing installations.
+  return profileId && profileId !== "work"
+    ? `open-work.ui.profiles.${profileId}.${key}`
+    : `open-work.ui.${key}`;
+}
+
+export async function call(input: Request): Promise<Reply> {
+  const request = { ...input, profile_id: profileId };
   const reply = isTauri()
     ? await invoke<Reply>("dispatch", { request })
     : await fetch("/__openwork", {

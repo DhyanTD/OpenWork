@@ -14,6 +14,7 @@ import {
   Calendar,
   Clock,
   ChartNoAxesColumn,
+  ChevronsUpDown,
   CircleCheck,
   PanelLeft,
   Pause,
@@ -49,7 +50,7 @@ import type {
   Snapshot,
   Task,
 } from "./contracts";
-import { clock, duration, localDate } from "./api";
+import { clock, duration, localDate, profilePreference } from "./api";
 import { Dialog, Empty } from "./components";
 import { SavedTaskImages } from "./TaskImages";
 import { SidebarDisclosure } from "./SidebarDisclosure";
@@ -932,6 +933,8 @@ export function DayBoard({
 export function Sidebar({
   toggleSidebar,
   commands,
+  profileName,
+  openProfiles,
   accountName,
   saving,
   snapshot,
@@ -960,6 +963,8 @@ export function Sidebar({
   page: Page;
   toggleSidebar: () => void;
   commands: () => void;
+  profileName: string;
+  openProfiles: () => void;
   accountName?: string;
   saving: boolean;
   navigate: (page: Page) => void;
@@ -1016,7 +1021,9 @@ export function Sidebar({
     string | null | undefined
   >(() => {
     try {
-      const saved = localStorage.getItem("open-work.ui.sidebar.open-project");
+      const saved = localStorage.getItem(
+        profilePreference("sidebar.open-project"),
+      );
       const value: unknown = saved === null ? undefined : JSON.parse(saved);
       return value === null || typeof value === "string" ? value : undefined;
     } catch {
@@ -1037,7 +1044,7 @@ export function Sidebar({
     if (expandedProject === undefined) return;
     try {
       localStorage.setItem(
-        "open-work.ui.sidebar.open-project",
+        profilePreference("sidebar.open-project"),
         JSON.stringify(expandedProject),
       );
     } catch {
@@ -1199,11 +1206,10 @@ export function Sidebar({
       </section>
     );
   };
-  const profile = accountName || "Local workspace";
-  const initials = profile
+  const initials = profileName
     .split(/\s+/)
     .slice(0, 2)
-    .map((word) => word.charAt(0))
+    .map((word) => Array.from(word)[0])
     .join("")
     .toUpperCase();
   return (
@@ -1397,22 +1403,35 @@ export function Sidebar({
           <Settings size={18} />
           <span>Settings</span>
         </button>
-        <button
-          className={`sidebar-profile ${page === "Integrations" ? "selected" : ""}`}
-          onClick={() => navigate("Integrations")}
-          title="Integrations"
-          aria-label="Integrations"
-        >
-          <span className="avatar">{initials}</span>
-          <span className="profile-name">
-            <strong>{profile}</strong>
-            <small>
-              <i />
-              {saving ? "Saving…" : "Saved locally"}
-            </small>
-          </span>
-          <Plug size={15} />
-        </button>
+        <div className="profile-footer">
+          <button
+            className="sidebar-profile"
+            onClick={openProfiles}
+            title={`Switch profile · ${profileName}`}
+            aria-label={`Switch profile · ${profileName}`}
+            aria-haspopup="dialog"
+          >
+            <span className="avatar">{initials}</span>
+            <span className="profile-name">
+              <strong>{profileName}</strong>
+              <small>
+                <i />
+                {saving ? "Saving…" : "Saved locally"}
+              </small>
+            </span>
+            <ChevronsUpDown size={15} />
+          </button>
+          <button
+            className={`icon-button profile-integrations ${page === "Integrations" ? "selected" : ""}`}
+            onClick={() => navigate("Integrations")}
+            title={
+              accountName ? `Integrations · ${accountName}` : "Integrations"
+            }
+            aria-label="Integrations"
+          >
+            <Plug size={16} />
+          </button>
+        </div>
       </nav>
     </aside>
   );

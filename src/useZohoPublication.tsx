@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ZohoProjectField, zoho } from "./DirectZoho";
+import { profilePreference } from "./api";
 import type { Connection, Task, ZohoAccount, ZohoCreate } from "./contracts";
 
 type PublicationDestination = Pick<ZohoCreate, "connection_id" | "tasklist">;
@@ -32,7 +33,7 @@ export function useZohoPublication(
 ) {
   const queryClient = useQueryClient();
   const preferenceKey =
-    account && `open-work.ui.zoho-publication.${account.id}`;
+    account && profilePreference(`zoho-publication.${account.id}`);
   const saved = useMemo(
     () => (preferenceKey ? readDestination(preferenceKey) : undefined),
     [preferenceKey],
