@@ -1,60 +1,49 @@
-use crate::{model::*, store::Store};
+use crate::{
+    model::*,
+    profiles::{ProfileHost, ScopedRequest},
+    store::Store,
+};
 use std::sync::{Arc, Mutex};
 use tauri::{Emitter, Manager, WebviewWindow};
 use tauri_plugin_dialog::DialogExt;
 
 #[tauri::command]
 async fn dispatch(
-    request: Request,
+    request: ScopedRequest,
     window: WebviewWindow,
-    store: tauri::State<'_, Arc<Mutex<Store>>>,
+    host: tauri::State<'_, Arc<ProfileHost>>,
 ) -> Result<Reply, String> {
-    let store = store.inner().clone();
-    Ok(tauri::async_runtime::spawn_blocking(move || match request {
-        Request::ExportReport {
-            date,
-            file,
-            project_id,
-        } => save_report(&window, &store, date, file, project_id).unwrap_or_else(|error| Reply {
-            error: Some(error),
-            ..Reply::default()
-        }),
-        Request::Zoho { command } => {
-            crate::zoho::dispatch(&mut crate::integration::Shared(store), command).unwrap_or_else(
-                |error| Reply {
-                    error: Some(error),
-                    ..Reply::default()
-                },
-            )
-        }
-        Request::Integration {
-            connection_id,
-            operation,
-            allocation_ids,
-        } => crate::integration::operate(
-            &mut crate::integration::Shared(store),
-            &connection_id,
-            &operation,
-            &allocation_ids,
-        )
-        .unwrap_or_else(|error| Reply {
-            error: Some(error),
-            ..Reply::default()
-        }),
-        other => match store.lock() {
-            Ok(mut store) => store.handle(other),
-            Err(_) => Reply {
-                error: Some(AppError::new(
-                    "persistence",
-                    "The database worker is unavailable",
-                )),
-                ..Reply::default()
-            },
-        },
+    let host = host.inner().clone();
+    Ok(tauri::async_runtime::spawn_blocking(move || {
+        host.dispatch(request, |store, request| match request {
+            Request::ExportReport {
+                date,
+                file,
+                project_id,
+            } => save_report(&window, &store, date, file, project_id),
+            Request::Zoho { command } => {
+                crate::zoho::dispatch(&mut crate::integration::Shared(store), command)
+            }
+            Request::Integration {
+                connection_id,
+                operation,
+                allocation_ids,
+            } => crate::integration::operate(
+                &mut crate::integration::Shared(store),
+                &connection_id,
+                &operation,
+                &allocation_ids,
+            ),
+            other => Ok(store
+                .lock()
+                .map_err(|_| AppError::new("persistence", "The database worker is unavailable"))?
+                .handle(other)),
+        })
     })
     .await
-    .unwrap_or_else(|_| Reply {
-        error: Some(AppError::new("persistence", "The database worker stopped")),
+    .unwrap_or_else(|_| Err(AppError::new("persistence", "The database worker stopped")))
+    .unwrap_or_else(|error| Reply {
+        error: Some(error),
         ..Reply::default()
     }))
 }
@@ -169,10 +158,9 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             let path = app.path().app_data_dir()?;
-            let store = Store::open(&path).map_err(|e| std::io::Error::other(e.message))?;
-            let store = Arc::new(Mutex::new(store));
-            app.manage(store.clone());
-            let worker = Arc::downgrade(&store);
+            let host = ProfileHost::open(&path).map_err(|e| std::io::Error::other(e.message))?;
+            let worker = host.timer_store();
+            app.manage(Arc::new(host));
             let handle = app.handle().clone();
             crate::timer::spawn_worker(worker, move |outcome| match outcome {
                 Ok(()) => {

@@ -1,5 +1,9 @@
 # Work interruption tracker implementation plan
 
+## Local profiles · 22 December 2026
+
+Work keeps the original application data directory and Zoho keyring identity. Personal and user-created profiles each have a separate local database, calendar, reports, backups and integration identity. An atomic profile index stores display names, stable IDs and the last selection outside the databases. Switching requires an idle timer and no outstanding workspace operation. Only the selected profile services timers. Missed auto-starts follow normal app startup rules. Profiles organize work for one device user and do not provide OS-level access control.
+
 Status: approved by Dhyan on 30 October 2026. Implementation started under the product name Open Work. Commits were explicitly authorized in a follow-up request; keep them in coherent, reviewable stages.
 
 Prepared on 29 October 2026. Proposed project directory: `/home/dhyan/Documents/Github/dhyan/hobby/open-work/`. This is a descriptive working name, not a settled product brand. Plan documents currently live in the Codex outputs directory, outside OZT and outside the proposed project.

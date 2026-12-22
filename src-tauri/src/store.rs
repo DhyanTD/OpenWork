@@ -983,6 +983,12 @@ impl Store {
         let today = planner::date_at(at, planner::zone(&self.state.meta.calendar)?).to_string();
         let mut reply = Reply::default();
         match request {
+            Request::Profiles { .. } => {
+                return Err(AppError::new(
+                    "validation",
+                    "Open profiles through the app.",
+                ))
+            }
             Request::PreviewProject {
                 project,
                 replan,

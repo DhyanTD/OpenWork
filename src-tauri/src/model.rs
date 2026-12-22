@@ -871,8 +871,32 @@ pub struct TaskImage {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
+pub struct Profile {
+    pub id: String,
+    pub name: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+pub struct ProfileList {
+    pub active_id: String,
+    pub items: Vec<Profile>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum ProfileCommand {
+    List,
+    Create { name: String },
+    Rename { id: String, name: String },
+    Switch { id: String },
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Request {
+    Profiles {
+        command: ProfileCommand,
+    },
     PreviewProject {
         project: Project,
         replan: bool,
@@ -956,6 +980,7 @@ pub enum Request {
 }
 #[derive(Debug, Clone, Serialize, Deserialize, Default, TS)]
 pub struct Reply {
+    pub profiles: Option<ProfileList>,
     pub created_task_id: Option<String>,
     pub zoho_tasks: Option<ZohoTaskList>,
     pub zoho_account: Option<ZohoAccount>,
@@ -1050,6 +1075,9 @@ mod bindings {
             ReportFile::decl(),
             ReportDownload::decl(),
             TaskImage::decl(),
+            Profile::decl(),
+            ProfileList::decl(),
+            ProfileCommand::decl(),
             Request::decl(),
             Reply::decl(),
         ];
