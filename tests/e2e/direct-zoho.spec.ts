@@ -338,6 +338,27 @@ test("Zoho links existing local tasks and sends reviewed time to the selected pr
     await expect(dialog).toHaveCount(0);
     expect(polls).toBe(2);
     await expect(zohoButton).toBeEnabled();
+    await test.step("a new profile has no Zoho session and Work keeps its sign-in", async () => {
+      await page.getByRole("button", { name: "Switch profile · Work" }).click();
+      await dialog.getByRole("button", { name: "New profile" }).click();
+      await dialog.getByLabel("Profile name").fill("Off hours");
+      await dialog.getByRole("button", { name: "Create & switch" }).click();
+      await expect(
+        page.getByRole("dialog", { name: "Set up Off hours" }),
+      ).toBeVisible();
+      await dialog.getByRole("button", { name: "Close dialog" }).click();
+      await integrations.click();
+      await expect(
+        page.getByRole("button", { name: "Connect Zoho", exact: true }),
+      ).toBeVisible();
+      await expect(zohoButton).toBeDisabled();
+      await page
+        .getByRole("button", { name: "Switch profile · Off hours" })
+        .click();
+      await dialog.getByRole("button", { name: "Work", exact: true }).click();
+      await expect(zohoButton).toBeEnabled();
+      expect(polls).toBe(2);
+    });
     await expect(
       page.getByText("OZT connections", { exact: true }),
     ).toHaveCount(0);
