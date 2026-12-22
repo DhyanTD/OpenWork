@@ -297,6 +297,21 @@ test("a workday keeps plans, interruptions, actual records and reports separate"
       }),
     ).toBeVisible();
     await expect(inspector.getByText("Running", { exact: true })).toBeVisible();
+    await sidebar
+      .getByRole("button", { name: "Show Client services tasks", exact: true })
+      .click();
+    await expect(page.locator(".time-lane.actual")).not.toContainText(
+      "Build the authentication flow",
+    );
+    await expect(page.locator(".active-bar")).toContainText(
+      "Build the authentication flow",
+    );
+    await page
+      .getByRole("button", { name: "Remove Client services filter" })
+      .click();
+    await expect(page.locator(".time-lane.actual")).toContainText(
+      "Build the authentication flow",
+    );
     await page
       .getByRole("button", { name: /^Tasks(?: \d+)?$/, exact: true })
       .click();
@@ -547,7 +562,12 @@ test("a workday keeps plans, interruptions, actual records and reports separate"
     await expect(page.getByRole("status")).toContainText(
       "Report snapshot saved",
     );
-    await project.selectOption({ label: "Client services" });
+    await navigation
+      .getByRole("button", { name: "Show Client services tasks", exact: true })
+      .click();
+    await expect(project.locator("option:checked")).toHaveText(
+      "Client services",
+    );
     await expect(report).toHaveValue(/Work report.*Client services/);
     await expect(report).not.toHaveValue(
       /Build the authentication flow|Platform-only update/,
@@ -571,6 +591,21 @@ test("a workday keeps plans, interruptions, actual records and reports separate"
   });
   await test.step("review history, keep integration optional, and back up locally", async () => {
     await page.getByRole("button", { name: "Activity", exact: true }).click();
+    await navigation
+      .getByRole("button", { name: "Show Platform tasks", exact: true })
+      .click();
+    await expect(
+      page
+        .locator(".activity-row")
+        .filter({ hasText: "Build the authentication flow" })
+        .first(),
+    ).toBeVisible();
+    await expect(
+      page
+        .locator(".activity-row")
+        .filter({ hasText: "Investigate a client incident" }),
+    ).toHaveCount(0);
+    await page.getByRole("button", { name: "Remove Platform filter" }).click();
     await expect(
       page.getByRole("heading", { name: "Change history" }),
     ).toBeVisible();
@@ -635,6 +670,12 @@ test("a workday keeps plans, interruptions, actual records and reports separate"
     }),
   ).toHaveCount(0);
   await page.getByRole("button", { name: "Day plan", exact: true }).click();
+  await expect(
+    page.getByRole("region", { name: "Tasks by day" }),
+  ).toBeVisible();
+  await page
+    .getByRole("button", { name: "Remove Client services filter" })
+    .click();
   await expect(
     navigation.getByRole("button", {
       name: "Resume Build the authentication flow",
@@ -1936,7 +1977,7 @@ test("the sidebar keeps one project open and collapses history at the bottom", a
     );
   await expect(settledToggle).toHaveAttribute("aria-expanded", "false");
   await expect(expanded()).toHaveCount(0);
-  await test.step("project names filter Tasks independently of sidebar expansion", async () => {
+  await test.step("project filters stay on the current view and follow navigation", async () => {
     const list = page.getByRole("region", { name: "Task list", exact: true });
     const primaryButton = active.getByRole("button", {
       name: "Show Sidebar controls tasks",
@@ -1948,10 +1989,60 @@ test("the sidebar keeps one project open and collapses history at the bottom", a
       page.getByRole("button", { name: `Remove ${name} filter`, exact: true });
     const search = sidebar.getByLabel("Find a task", { exact: true });
 
+    const board = page.getByRole("region", { name: "Tasks by day" });
+    const todayButton = sidebar.getByRole("button", {
+      name: "Day plan",
+      exact: true,
+    });
+    const tasksButton = sidebar.getByRole("button", {
+      name: "Tasks",
+      exact: true,
+    });
+    const timelineDate = page.getByLabel("Timeline date", { exact: true });
+    await expect(board.getByText("Sidebar second project work")).toBeVisible();
     await active.getByText(primary.name, { exact: true }).click();
     await expect(primaryButton).toHaveAttribute("aria-pressed", "true");
     await expect(expanded()).toHaveCount(0);
     await expect(remove(primary.name)).toHaveText(primary.name);
+    await expect(todayButton).toHaveAttribute("aria-current", "page");
+    await expect(timelineDate).toHaveValue(date);
+    await expect(list).toHaveCount(0);
+    await expect(board.getByText("Sidebar future work")).toBeVisible();
+    await expect(board.getByText(backlog.title)).toBeVisible();
+    await expect(board.getByText("Sidebar second project work")).toHaveCount(0);
+    await page.screenshot({
+      path: testInfo.outputPath("day-project-filter.png"),
+      animations: "disabled",
+    });
+
+    await timelineDate.fill(next);
+    const plans = page.locator(".time-lane.planned");
+    await expect(plans).toContainText("Sidebar future work");
+    await expect(plans).not.toContainText("Sidebar second project work");
+    await secondaryButton.click();
+    await expect(timelineDate).toHaveValue(next);
+    await expect(board.getByText(backlog.title)).toHaveCount(0);
+    await expect(plans).toContainText("Sidebar second project work");
+    await expect(plans).not.toContainText("Sidebar future work");
+    await page.getByRole("button", { name: "Week", exact: true }).click();
+    await expect(page.locator(".week-grid")).toContainText(
+      "Sidebar second project work",
+    );
+    await expect(page.locator(".week-grid")).not.toContainText(
+      "Sidebar future work",
+    );
+    await primaryButton.click();
+    await expect(page.locator(".week-grid")).toContainText(
+      "Sidebar future work",
+    );
+    await expect(page.locator(".week-grid")).not.toContainText(
+      "Sidebar second project work",
+    );
+    await page.getByRole("button", { name: "Day", exact: true }).click();
+    await timelineDate.fill(date);
+    await tasksButton.click();
+    await expect(tasksButton).toHaveAttribute("aria-current", "page");
+    await expect(remove(primary.name)).toBeVisible();
     await expect(list.locator("tbody tr")).toHaveCount(5);
     await expect(list.getByText(backlog.title)).toBeVisible();
     await expect(list.getByText(finished.title)).toBeVisible();
@@ -1965,9 +2056,31 @@ test("the sidebar keeps one project open and collapses history at the bottom", a
     await expect(list.locator("tbody tr")).toHaveCount(1);
     await expect(list.getByText("Sidebar second project work")).toBeVisible();
     await expect(expanded()).toHaveCount(0);
+    await todayButton.click();
+    await expect(remove(secondary.name)).toBeVisible();
+    await expect(board.getByText("Sidebar second project work")).toBeVisible();
+    await expect(board.getByText("Sidebar future work")).toHaveCount(0);
+    await board.getByRole("button", { name: "Add task for Tomorrow" }).click();
+    await expect(
+      page.getByRole("dialog").getByLabel("Project", { exact: true }),
+    ).toHaveValue(secondary.id);
+    await page.keyboard.press("Escape");
     await page.setViewportSize({ width: 1000, height: 700 });
     await page.getByRole("button", { name: "Switch to light mode" }).click();
     await expect(remove(secondary.name)).toBeInViewport();
+    await page.screenshot({
+      animations: "disabled",
+      path: testInfo.outputPath("day-project-filter-light.png"),
+    });
+    await page.setViewportSize({ width: 480, height: 700 });
+    await page.getByRole("button", { name: "Show timeline" }).click();
+    await expect(remove(secondary.name)).toBeInViewport();
+    await remove(secondary.name).click();
+    await page.getByRole("button", { name: "Show tasks" }).click();
+    await expect(board.getByText("Sidebar future work")).toBeVisible();
+    await page.setViewportSize({ width: 1000, height: 700 });
+    await secondaryButton.click();
+    await tasksButton.click();
     await page.screenshot({
       animations: "disabled",
       path: testInfo.outputPath("project-filter-light.png"),
@@ -2153,6 +2266,7 @@ test("the sidebar keeps one project open and collapses history at the bottom", a
     await page.reload();
     const list = page.getByRole("region", { name: "Task list", exact: true });
     await active.getByText(primary.name, { exact: true }).click();
+    await sidebar.getByRole("button", { name: "Tasks", exact: true }).click();
     await expect(list.locator("tbody tr")).toHaveCount(100);
     await list.getByRole("button", { name: "Show more · 5 remaining" }).click();
     await expect(list.locator("tbody tr")).toHaveCount(105);
