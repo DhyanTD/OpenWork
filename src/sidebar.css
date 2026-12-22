@@ -71,6 +71,11 @@
 .sidebar-search input::placeholder {
   color: var(--sub);
 }
+.sidebar-search-results {
+  max-height: 25vh;
+  overflow-y: auto;
+  margin: -12px 0 12px;
+}
 .command-trigger {
   padding: 0;
   display: flex;
@@ -150,40 +155,56 @@
   width: 33px;
   min-height: 26px;
 }
+.project-filter-row {
+  display: flex;
+  align-items: center;
+  position: relative;
+}
+.project-filter-row .nav-item span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .project-disclosure > .sidebar-disclosure-header {
   position: relative;
 }
-.sidebar-disclosure-actions {
+.sidebar-project-actions {
   display: flex;
   position: absolute;
   right: 4px;
   background: var(--sidebar);
   border-radius: 6px;
 }
-.sidebar-disclosure-actions .icon-button[aria-expanded="true"] svg {
-  transform: rotate(90deg);
+.project-filter-row:is(:hover, :focus-within) .nav-item {
+  padding-right: 36px;
 }
 .project-disclosure
   > .sidebar-disclosure-header:is(:hover, :focus-within)
   .sidebar-disclosure-toggle {
   padding-right: 60px;
 }
+.project-filter-row:is(:hover, :focus-within) small,
 .project-disclosure
   > .sidebar-disclosure-header:is(:hover, :focus-within)
   small {
   display: none;
 }
 @media (hover: hover) {
+  .project-filter-row:not(:hover, :focus-within) .sidebar-project-actions,
   .sidebar-disclosure-header:not(:hover, :focus-within)
-    .sidebar-disclosure-actions,
+    .sidebar-project-actions,
   .sidebar-section-title:not(:hover, :focus-within) .project-manage {
     opacity: 0;
   }
 }
 @media (hover: none) {
+  .project-filter-row .nav-item {
+    padding-right: 36px;
+  }
   .project-disclosure > .sidebar-disclosure-header .sidebar-disclosure-toggle {
     padding-right: 60px;
   }
+  .project-filter-row small,
   .project-disclosure > .sidebar-disclosure-header small {
     display: none;
   }

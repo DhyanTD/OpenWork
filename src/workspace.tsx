@@ -1000,7 +1000,7 @@ export function Sidebar({
 }) {
   const { state } = snapshot;
   const query = filter.trim();
-  // Only the shortcut tree is capped. Project filters must still reach every match.
+  // Limit sidebar shortcuts without limiting project counts or filters.
   const groups = sidebarTaskGroups(snapshot, searchedTasks.slice(0, 100), date);
   const projectCounts = new Map<string, number>();
   for (const task of searchedTasks) {
@@ -1016,26 +1016,17 @@ export function Sidebar({
       (projectCounts.get(task.project_id) ?? 0) + 1,
     );
   }
-  const projectIds = state.projects.filter((p) => !p.archived).map((p) => p.id);
-  const activeTasks = [
-    ...groups.scheduled.flatMap((g) => g.tasks),
-    ...groups.unscheduled,
-  ];
+  const projects = state.projects.filter((p) => !p.archived);
+  const searchResults = query
+    ? [
+        ...groups.scheduled.flatMap((g) => g.tasks),
+        ...groups.unscheduled,
+      ].filter((t) => !projectFilter || t.project_id === projectFilter)
+    : [];
   const unsettledTasks = [
     ...groups.unsettledScheduled,
     ...groups.unsettledUnscheduled,
   ].flatMap((g) => g.tasks);
-  const projectKeys = [
-    ...projectIds
-      .filter((id) => !query || activeTasks.some((t) => t.project_id === id))
-      .map((id) => `active.${id}`),
-    ...projectIds
-      .filter((id) => unsettledTasks.some((t) => t.project_id === id))
-      .map((id) => `unsettled.${id}`),
-    ...projectIds
-      .filter((id) => groups.settled.some((t) => t.project_id === id))
-      .map((id) => `settled.${id}`),
-  ];
   const [expandedProject, setExpandedProject] = useState<
     string | null | undefined
   >(() => {
@@ -1057,7 +1048,15 @@ export function Sidebar({
   // Filtering the table should never expand a sidebar group automatically.
   let openProject = expandedProject;
   if (query || projectFilter) {
-    openProject = projectFilter ? null : projectKeys[0];
+    openProject = null;
+    if (!projectFilter && !searchResults.length) {
+      const matches = unsettledTasks.length ? unsettledTasks : groups.settled;
+      const first = projects.find((p) =>
+        matches.some((t) => t.project_id === p.id),
+      );
+      if (first)
+        openProject = `${unsettledTasks.length ? "unsettled" : "settled"}.${first.id}`;
+    }
     if (
       temporaryExpansion?.query === query &&
       temporaryExpansion.filter === projectFilter
@@ -1090,11 +1089,53 @@ export function Sidebar({
       showTaskMenu={showTaskMenu}
     />
   );
-  const projectSection = (
+  const projectTitle = (item: Project, count: number) => {
+    const Icon = projectFilter === item.id ? FolderOpen : Folder;
+    return (
+      <>
+        <Icon size={17} style={{ color: item.color }} />
+        <span title={item.name}>{item.name}</span>
+        <small>{count}</small>
+      </>
+    );
+  };
+  const projectMenu = (item: Project) => (
+    <ProjectMenu
+      project={item}
+      busy={busy || state.meta.recovery_required}
+      edit={editProject}
+    />
+  );
+  const projectRow = (item: Project) => {
+    const count = projectCounts.get(item.id) ?? 0;
+    const selectedProject = projectFilter === item.id;
+    if (query && !count && !selectedProject) return null;
+    return (
+      <section
+        key={item.id}
+        className="project-filter-row"
+        aria-label={`${item.name} project`}
+      >
+        <button
+          className={`nav-item ${selectedProject ? "selected" : ""}`}
+          aria-label={`Show ${item.name} tasks`}
+          aria-pressed={selectedProject}
+          onClick={() => {
+            setTemporaryExpansion(null);
+            project(selectedProject ? null : item.id);
+          }}
+        >
+          {projectTitle(item, count)}
+        </button>
+        <span className="sidebar-project-actions">{projectMenu(item)}</span>
+      </section>
+    );
+  };
+  const historyProject = (
     item: Project,
     scheduledGroups: SidebarTaskGroup[],
     unscheduledTasks: Task[],
-    scope: "active" | "settled" | "unsettled" = "active",
+    scope: "settled" | "unsettled",
     unscheduledDateGroups: SidebarTaskGroup[] = [],
   ) => {
     const scheduled = scheduledGroups
@@ -1119,19 +1160,14 @@ export function Sidebar({
     const unscheduledCount =
       unscheduled.length +
       unscheduledDates.reduce((sum, group) => sum + group.tasks.length, 0);
-    const count =
-      scope === "active"
-        ? (projectCounts.get(item.id) ?? 0)
-        : scheduledCount + unscheduledCount;
-    const selectedProject = projectFilter === item.id;
-    if (count === 0 && (scope !== "active" || (query && !selectedProject)))
-      return null;
+    const count = scheduledCount + unscheduledCount;
+    if (!count) return null;
     const preference = `${scope}.${item.id}`;
     return (
       <section
         key={item.id}
         className="sidebar-project"
-        aria-label={`${scope === "active" ? "" : scope === "settled" ? "Settled " : "Unsettled "}${item.name} project`}
+        aria-label={`${scope === "settled" ? "Settled " : "Unsettled "}${item.name} project`}
       >
         <SidebarDisclosure
           label={`${item.name} project`}
@@ -1147,47 +1183,19 @@ export function Sidebar({
                 })
               : setExpandedProject(expanded ? preference : null)
           }
-          primaryAction={
-            scope === "active"
-              ? {
-                  label: `Show ${item.name} tasks`,
-                  selected: selectedProject,
-                  run: () => {
-                    setTemporaryExpansion(null);
-                    project(selectedProject ? null : item.id);
-                  },
-                }
-              : undefined
-          }
-          className={`project-disclosure ${selectedProject ? "selected" : ""}`}
-          title={
-            <>
-              {selectedProject ? (
-                <FolderOpen size={17} style={{ color: item.color }} />
-              ) : (
-                <Folder size={17} style={{ color: item.color }} />
-              )}
-              <span title={item.name}>{item.name}</span>
-              <small>{count}</small>
-            </>
-          }
+          className={`project-disclosure ${projectFilter === item.id ? "selected" : ""}`}
+          title={projectTitle(item, count)}
           action={
             <>
-              {scope !== "active" && (
-                <button
-                  className="icon-button project-filter-action"
-                  aria-label={`Show all ${item.name} tasks`}
-                  title={`Show ${item.name} tasks`}
-                  onClick={() => project(item.id)}
-                >
-                  <ListTodo size={13} />
-                </button>
-              )}
-              <ProjectMenu
-                project={item}
-                busy={busy || state.meta.recovery_required}
-                edit={editProject}
-              />
+              <button
+                className="icon-button project-filter-action"
+                aria-label={`Show all ${item.name} tasks`}
+                title={`Show ${item.name} tasks`}
+                onClick={() => project(item.id)}
+              >
+                <ListTodo size={13} />
+              </button>
+              {projectMenu(item)}
             </>
           }
         >
@@ -1295,6 +1303,11 @@ export function Sidebar({
           <kbd>Ctrl K</kbd>
         </button>
       </div>
+      {searchResults.length > 0 && (
+        <section className="sidebar-search-results" aria-label="Matching tasks">
+          {searchResults.map(taskRow)}
+        </section>
+      )}
       <nav aria-label="Workspace views">
         {navigation.slice(0, 4).map(({ name, icon: Icon }) => (
           <button
@@ -1354,16 +1367,14 @@ export function Sidebar({
         </div>
       </div>
       <div className="project-tree">
-        {state.projects
-          .filter((p) => !p.archived)
-          .map((p) => projectSection(p, groups.scheduled, groups.unscheduled))}
+        {projects.map(projectRow)}
         {state.projects.length === 0 && (
           <button className="text-button" onClick={createProject}>
             <Plus size={14} />
             Create a project
           </button>
         )}
-        {searchedTasks.length > 100 && (
+        {query && searchedTasks.length > 100 && (
           <p className="hint">Sidebar shows the first 100 matches.</p>
         )}
         {state.tasks.length === 0 && (
@@ -1398,17 +1409,15 @@ export function Sidebar({
             }
           >
             {!unsettledTasks.length && <p>No unsettled tasks</p>}
-            {state.projects
-              .filter((p) => !p.archived)
-              .map((p) =>
-                projectSection(
-                  p,
-                  groups.unsettledScheduled,
-                  [],
-                  "unsettled",
-                  groups.unsettledUnscheduled,
-                ),
-              )}
+            {projects.map((p) =>
+              historyProject(
+                p,
+                groups.unsettledScheduled,
+                [],
+                "unsettled",
+                groups.unsettledUnscheduled,
+              ),
+            )}
           </SidebarDisclosure>
         </section>
         <section className="settled-section" aria-label="Settled tasks">
@@ -1427,16 +1436,14 @@ export function Sidebar({
             }
           >
             {!groups.settled.length && <p>No settled tasks</p>}
-            {state.projects
-              .filter((project) => !project.archived)
-              .map((project) =>
-                projectSection(
-                  project,
-                  groups.settledScheduled,
-                  groups.settledUnscheduled,
-                  "settled",
-                ),
-              )}
+            {projects.map((project) =>
+              historyProject(
+                project,
+                groups.settledScheduled,
+                groups.settledUnscheduled,
+                "settled",
+              ),
+            )}
           </SidebarDisclosure>
         </section>
       </div>
