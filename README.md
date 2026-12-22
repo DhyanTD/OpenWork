@@ -6,6 +6,8 @@ Create projects and tasks, start a timer, capture interruptions, review a new sc
 
 ## Run locally
 
+Use the [profile switcher](documentation/user-guide.md#switch-profiles) at the bottom of the sidebar to separate Work, Personal and any profiles you create. Each profile has its own local database and Zoho sign-in.
+
 Development requires Node 22+, pnpm, Rust, and the Linux GTK/WebKitGTK prerequisites documented by [Tauri](https://v2.tauri.app/start/prerequisites/). Dependencies and lockfiles are included.
 
 ```sh

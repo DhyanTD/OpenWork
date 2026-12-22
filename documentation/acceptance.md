@@ -662,3 +662,9 @@ The board, inspector and footer use the elapsed time since a confirmed due time.
 Schema 15 defaults existing tasks to warnings off because earlier versions did not distinguish estimated due times from user selections. A populated schema 14 upgrade test checked the backup, task and plan. Rust tests also checked the warning setting when accepting and undoing deadline extensions.
 
 Seven isolated Chromium workflows passed, covering compact warnings, enabling a warning without moving a deadline, editing and clearing due times, reload, Unscheduled, Later, schedule review, auto-start cutoff repair and project hours. `pnpm verify` passed with 38 frontend and 140 Rust tests. The separate volume test remains ignored. The Linux desktop executable built without bundling. Native interaction was not tested.
+
+## Local profiles
+
+Rust checks used temporary databases to verify the original Work path, saved reports, isolated projects and calendars, per-profile backups, restart, stale requests, timer gaps and failed switches. Chromium checks covered Work, Personal, creating and renaming a custom profile, duplicate names, the keyboard shortcut, pausing and returning to a task, plus both themes. A local Zoho fixture confirmed that a new profile opens disconnected and switching back preserves the original session.
+
+`pnpm verify` passed with 42 frontend and 147 Rust tests. The release volume benchmark is separate. The Linux desktop executable built without bundling. The profile UI was exercised in Chromium. Native window interactions and live Zoho accounts remain untested.

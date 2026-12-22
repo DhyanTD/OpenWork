@@ -1,5 +1,7 @@
 # Backup and recovery
 
+Back up each profile separately. Before restoring, check the name in the sidebar. Restore replaces the open profile’s data. The original **Work** database stays in the application data folder. Other profiles use `profiles/<id>/` inside that folder. The local `profiles.json` file records the names, IDs and last selection. Keep it with the profile folders during file-level recovery.
+
 Use **Settings → Create a consistent backup**. Keep the generated `.sqlite` file and matching `.manifest.json` together. The snapshot uses SQLite's backup API, which includes committed data even while WAL is active. Keep backups private; work records are not encrypted. Zoho credentials are stored in the device keyring. Sign in again when restoring on another device.
 
 To restore, enter the absolute backup path in Settings and confirm. Open Work checks the manifest checksum, database integrity and supported schema before replacing local state. It saves the current workspace first. Restored time-log allocations enter reconciliation so a backup cannot silently cause repeat remote submission. A restored running timer requires gap review.

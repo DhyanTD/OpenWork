@@ -1,5 +1,13 @@
 # Using Open Work
 
+## Switch profiles
+
+Click the profile name at the bottom of the sidebar or press **Ctrl+K** and search for **profile**. Pick **Work**, **Personal** or **New profile**. Use the pencil to rename a profile. Open Work remembers your last selection.
+
+**Work** keeps your existing data. Other profiles start empty, with their own projects, calendar, timeline, reports, backups and Zoho sign-in. The plug beside the profile name opens Integrations for the current profile. Theme and pane sizes are shared.
+
+Pause or stop your timer before switching. You can resume a paused task when you return. Only the open profile can start timers automatically. A missed start in another profile adds no time.
+
 ## Plan a day
 
 **Today** and **Tomorrow** sit beside the day timeline. **Add task** under either day sets the start date in the draft. Drag a task onto **Planned** to review a new time. For keyboard scheduling, open the task and choose **Schedule task**.
