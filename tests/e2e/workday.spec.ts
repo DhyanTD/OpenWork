@@ -66,25 +66,27 @@ async function expectLatestRecordedSession(page: Page, title: string) {
   ).toBeVisible();
   await page.keyboard.press("Escape");
 }
-async function openSidebarProject(
+async function searchSidebar(page: Page, query: string) {
+  await page.getByLabel("Find a task", { exact: true }).fill(query);
+}
+
+async function openHistoryProject(
   page: Page,
   name: string,
-  scope: "active" | "settled" | "unsettled" = "active",
+  scope: "settled" | "unsettled",
 ) {
   const sidebar = page.getByRole("complementary", {
     name: "Workspace navigation",
     exact: true,
   });
-  if (scope !== "active") {
-    const history = sidebar.getByRole("button", {
-      name: scope === "settled" ? "Settled" : "Unsettled",
-      exact: true,
-    });
-    if ((await history.getAttribute("aria-expanded")) !== "true")
-      await history.click();
-  }
+  const history = sidebar.getByRole("button", {
+    name: scope === "settled" ? "Settled" : "Unsettled",
+    exact: true,
+  });
+  if ((await history.getAttribute("aria-expanded")) !== "true")
+    await history.click();
   const region = sidebar.getByRole("region", {
-    name: `${scope === "active" ? "" : scope === "settled" ? "Settled " : "Unsettled "}${name} project`,
+    name: `${scope === "settled" ? "Settled " : "Unsettled "}${name} project`,
     exact: true,
   });
   const toggle = region.getByRole("button", {
@@ -121,7 +123,7 @@ test("a workday keeps plans, interruptions, actual records and reports separate"
     .getByRole("button", { name: "Save working hours", exact: true })
     .click();
   await page.getByRole("button", { name: "Explore an example day" }).click();
-  await openSidebarProject(page, "Platform");
+  await searchSidebar(page, "authentication");
   const navigation = page.getByRole("complementary", {
     name: "Workspace navigation",
   });
@@ -136,9 +138,10 @@ test("a workday keeps plans, interruptions, actual records and reports separate"
       name: "Workspace navigation",
       exact: true,
     });
+    await searchSidebar(page, "");
     await expect(
-      sidebar.getByRole("heading", { name: /Selected/, exact: false }),
-    ).toBeVisible();
+      sidebar.getByRole("button", { name: "Show Platform tasks" }),
+    ).toContainText("3");
     await page.getByRole("button", { name: "Next day", exact: true }).click();
     const settled = sidebar.getByRole("region", {
       name: "Unsettled tasks",
@@ -147,22 +150,25 @@ test("a workday keeps plans, interruptions, actual records and reports separate"
     await expect(
       settled.getByRole("button", { name: "Unsettled", exact: true }),
     ).toHaveAttribute("aria-expanded", "false");
-    await openSidebarProject(page, "Platform", "unsettled");
+    await openHistoryProject(page, "Platform", "unsettled");
     await expect(settled).toContainText("Build the authentication flow");
     await page
       .getByRole("button", { name: "Previous day", exact: true })
       .click();
-    await openSidebarProject(page, "Platform");
+    await expect(
+      sidebar.getByRole("button", { name: "Show Platform tasks" }),
+    ).toContainText("3");
   });
   await test.step("desktop panes, command search and presentation preferences", async () => {
     const inspector = page.getByRole("complementary", {
       name: "Task inspector",
       exact: true,
     });
-    await page
-      .getByRole("complementary", { name: "Workspace navigation" })
+    await searchSidebar(page, "API contracts");
+    await navigation
       .getByRole("button", { name: "Review the API contracts", exact: true })
       .click();
+    await searchSidebar(page, "");
     await expect(
       inspector.getByRole("heading", {
         name: "Review the API contracts",
@@ -271,6 +277,7 @@ test("a workday keeps plans, interruptions, actual records and reports separate"
     await expect(page.getByRole("dialog")).toHaveCount(0);
   });
   await test.step("capture and resume an interruption through the real Rust store", async () => {
+    await searchSidebar(page, "authentication");
     await navigation
       .getByRole("button", {
         name: "Start Build the authentication flow",
@@ -297,6 +304,7 @@ test("a workday keeps plans, interruptions, actual records and reports separate"
       }),
     ).toBeVisible();
     await expect(inspector.getByText("Running", { exact: true })).toBeVisible();
+    await searchSidebar(page, "");
     await sidebar
       .getByRole("button", { name: "Show Client services tasks", exact: true })
       .click();
@@ -327,6 +335,7 @@ test("a workday keeps plans, interruptions, actual records and reports separate"
     await expect(
       inspector.getByText("Not running", { exact: true }),
     ).toBeVisible();
+    await searchSidebar(page, "authentication");
     await expect(
       sidebar.getByRole("button", {
         name: "Resume Build the authentication flow",
@@ -340,6 +349,7 @@ test("a workday keeps plans, interruptions, actual records and reports separate"
       })
       .click();
     await page.reload();
+    await searchSidebar(page, "authentication");
     await expect(
       sidebar.getByRole("button", {
         name: "Stop Build the authentication flow",
@@ -356,6 +366,7 @@ test("a workday keeps plans, interruptions, actual records and reports separate"
       }),
     ).toBeVisible();
     // Switching tasks updates every surface, not just the persistent timer.
+    await searchSidebar(page, "the");
     await sidebar
       .getByRole("button", {
         name: "Start Review the API contracts",
@@ -380,6 +391,7 @@ test("a workday keeps plans, interruptions, actual records and reports separate"
     await expect(
       inspector.getByRole("button", { name: "Stop task", exact: true }),
     ).toBeVisible();
+    await searchSidebar(page, "");
     await page.getByRole("button", { name: "Day plan", exact: true }).click();
     await page.getByRole("button", { name: "Interrupt", exact: true }).click();
     await page
@@ -396,12 +408,14 @@ test("a workday keeps plans, interruptions, actual records and reports separate"
     await page.getByRole("button", { name: "Stop current activity" }).click();
     await expect(page.locator(".active-bar")).toHaveCount(0);
     await page.reload();
+    await searchSidebar(page, "authentication");
     await expect(
       navigation.getByRole("button", {
         name: "Resume Build the authentication flow",
         exact: true,
       }),
     ).toBeVisible();
+    await searchSidebar(page, "");
   });
   await test.step("preview, apply and cancel timeline changes", async () => {
     await page
@@ -663,6 +677,7 @@ test("a workday keeps plans, interruptions, actual records and reports separate"
   await page
     .getByRole("button", { name: "Show Client services tasks", exact: true })
     .click();
+  await searchSidebar(page, "authentication");
   await expect(
     navigation.getByRole("button", {
       name: "Resume Build the authentication flow",
@@ -682,6 +697,7 @@ test("a workday keeps plans, interruptions, actual records and reports separate"
       exact: true,
     }),
   ).toBeVisible();
+  await searchSidebar(page, "");
   await page.getByRole("button", { name: "Dismiss notification" }).click();
   await page.setViewportSize({ width: 1000, height: 700 });
   const inspectorBox = await page
@@ -877,10 +893,11 @@ test("a workday keeps plans, interruptions, actual records and reports separate"
       name: "Task inspector",
       exact: true,
     });
-    await page
-      .getByRole("complementary", { name: "Workspace navigation" })
+    await searchSidebar(page, "API contracts");
+    await navigation
       .getByRole("button", { name: "Review the API contracts", exact: true })
       .click();
+    await searchSidebar(page, "");
     // Domain commitments remain independent of reservations. The task editor
     // now deliberately links its two draft fields, so seed this conflict via Rust.
     const seed = (await request({ kind: "snapshot", date })).snapshot!;
@@ -1848,7 +1865,7 @@ test("auto-stop task type stops at its agreed deadline and can switch back to ma
   await expect(page.locator(".active-bar")).toHaveCount(0);
 });
 
-test("the sidebar keeps one project open and collapses history at the bottom", async ({
+test("the sidebar keeps project filters flat and history collapsible", async ({
   page,
 }, testInfo) => {
   await page.emulateMedia({ colorScheme: "dark" });
@@ -1930,13 +1947,11 @@ test("the sidebar keeps one project open and collapses history at the bottom", a
       reason: "Completed sidebar fixture",
     });
   const before = (await get()).state;
-  await page.addInitScript(
-    ({ first, second }) => {
-      localStorage.setItem(`open-work.ui.sidebar.active.${first}`, "true");
-      localStorage.setItem(`open-work.ui.sidebar.active.${second}`, "true");
-    },
-    { first: primary.id, second: secondary.id },
-  );
+  await page.addInitScript((id) => {
+    const key = "open-work.ui.sidebar.open-project";
+    if (!localStorage.getItem(key))
+      localStorage.setItem(key, JSON.stringify(`active.${id}`));
+  }, primary.id);
   await page.goto("/");
   await page.getByLabel("Timeline date", { exact: true }).fill(date);
   const sidebar = page.getByRole("complementary", {
@@ -1959,14 +1974,14 @@ test("the sidebar keeps one project open and collapses history at the bottom", a
     name: "Settled Sidebar controls project",
     exact: true,
   });
-  const toggle = active.getByRole("button", {
-    name: "Sidebar controls project",
-    exact: true,
-  });
-  const otherToggle = other.getByRole("button", {
-    name: "Sidebar secondary project",
-    exact: true,
-  });
+  const projects = sidebar.locator(".project-tree");
+  await expect(active.getByRole("button")).toHaveCount(2);
+  await expect(other.getByRole("button")).toHaveCount(2);
+  await expect(active.locator("small")).toHaveText("3");
+  await expect(other.locator("small")).toHaveText("1");
+  await expect(projects.locator("[aria-controls], [data-task-id]")).toHaveCount(
+    0,
+  );
   const settledToggle = settledRoot.getByRole("button", {
     name: "Settled",
     exact: true,
@@ -2101,34 +2116,30 @@ test("the sidebar keeps one project open and collapses history at the bottom", a
       .getByRole("button", { name: "Day plan", exact: true })
       .click();
   });
-  await toggle.click();
-  await expect(toggle).toHaveAttribute("aria-expanded", "true");
-  await expect(expanded()).toHaveCount(1);
-  await expect(
-    active.getByRole("button", { name: "Scheduled", exact: true }),
-  ).toHaveAttribute("aria-expanded", "true");
-  const backlogToggle = active.getByRole("button", {
-    name: "Unscheduled",
-    exact: true,
+  await test.step("project menus and task search do not expand projects", async () => {
+    const menu = active.getByRole("button", {
+      name: "Project actions for Sidebar controls",
+    });
+    await menu.press("ArrowDown");
+    await expect(
+      page.getByRole("menuitem", { name: "Edit project & working hours" }),
+    ).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(menu).toBeFocused();
+    await searchSidebar(page, backlog.title);
+    const results = sidebar.getByRole("region", { name: "Matching tasks" });
+    await expect(
+      results.getByRole("button", { name: backlog.title, exact: true }),
+    ).toBeVisible();
+    await expect(
+      projects.locator("[aria-controls], [data-task-id]"),
+    ).toHaveCount(0);
+    await searchSidebar(page, "");
+    await expect(results).toHaveCount(0);
+    await page.reload();
+    await page.getByLabel("Timeline date", { exact: true }).fill(date);
+    await expect(active.getByRole("button")).toHaveCount(2);
   });
-  await expect(backlogToggle).toHaveAttribute("aria-expanded", "false");
-  await backlogToggle.press("Enter");
-  await expect(
-    active.getByRole("button", { name: backlog.title, exact: true }),
-  ).toBeVisible();
-  await otherToggle.click();
-  await expect(toggle).toHaveAttribute("aria-expanded", "false");
-  await expect(expanded()).toHaveCount(1);
-  await expect(
-    other.getByRole("button", { name: "Scheduled", exact: true }),
-  ).toBeVisible();
-  await expect(
-    other.getByRole("button", { name: "Unscheduled", exact: true }),
-  ).toHaveCount(0);
-  await page.reload();
-  await page.getByLabel("Timeline date", { exact: true }).fill(date);
-  await expect(otherToggle).toHaveAttribute("aria-expanded", "true");
-  await expect(toggle).toHaveAttribute("aria-expanded", "false");
   await settledToggle.click();
   const settledProject = settled.getByRole("button", {
     name: "Sidebar controls project",
@@ -2136,7 +2147,6 @@ test("the sidebar keeps one project open and collapses history at the bottom", a
   });
   await expect(settledProject).toHaveAttribute("aria-expanded", "false");
   await settledProject.click();
-  await expect(otherToggle).toHaveAttribute("aria-expanded", "false");
   await expect(expanded()).toHaveCount(1);
   await expect(
     settled.getByRole("button", { name: finished.title, exact: true }),
@@ -2189,7 +2199,9 @@ test("the sidebar keeps one project open and collapses history at the bottom", a
     unsettled.getByRole("button", { name: "Unscheduled", exact: true }),
   ).toHaveAttribute("aria-expanded", "false");
   await unsettledToggle.click();
-  await otherToggle.click();
+  await settledToggle.click();
+  await settledProject.click();
+  await settledToggle.click();
   const search = sidebar.getByLabel("Find a task", { exact: true });
   await search.fill(backlog.title);
   await expect(unsettledToggle).toHaveAttribute("aria-expanded", "true");
@@ -2198,16 +2210,15 @@ test("the sidebar keeps one project open and collapses history at the bottom", a
   ).toBeVisible();
   await expect(expanded()).toHaveCount(1);
   await search.fill("");
-  await expect(otherToggle).toHaveAttribute("aria-expanded", "true");
   await expect(unsettledToggle).toHaveAttribute("aria-expanded", "false");
   await expect(settledToggle).toHaveAttribute("aria-expanded", "false");
-  await toggle.click();
-  await expect(
-    active.getByRole("button", { name: "Unscheduled", exact: true }),
-  ).toHaveCount(0);
-  await expect(
-    active.getByRole("button", { name: "Scheduled", exact: true }),
-  ).toBeVisible();
+  await settledToggle.click();
+  await expect(settledProject).toHaveAttribute("aria-expanded", "true");
+  await settledToggle.click();
+  await expect(active.locator("small")).toHaveText("1");
+  await expect(projects.locator("[aria-controls], [data-task-id]")).toHaveCount(
+    0,
+  );
   await page.screenshot({
     path: testInfo.outputPath("open-work-sidebar-bottom.png"),
   });
@@ -2452,7 +2463,7 @@ test("new tasks reserve their start automatically and sidebar menus preserve wor
     name: "Settled tasks",
     exact: true,
   });
-  await openSidebarProject(page, project.name, "settled");
+  await openHistoryProject(page, project.name, "settled");
   await expect(
     settled.getByRole("button", { name: task.title, exact: true }),
   ).toBeVisible();
@@ -2462,7 +2473,7 @@ test("new tasks reserve their start automatically and sidebar menus preserve wor
     name: "Unsettled tasks",
     exact: true,
   });
-  await openSidebarProject(page, project.name, "unsettled");
+  await openHistoryProject(page, project.name, "unsettled");
   await expect(
     unsettled.getByRole("button", {
       name: "Today's second reservation",
@@ -2475,7 +2486,7 @@ test("new tasks reserve their start automatically and sidebar menus preserve wor
       timeZone: "UTC",
     }).format(chosenStart),
   );
-  await openSidebarProject(page, project.name, "settled");
+  await openHistoryProject(page, project.name, "settled");
   await actionsButton.click();
   await menu
     .getByRole("menuitem", { name: "Delete task…", exact: true })
@@ -3549,7 +3560,7 @@ test("a missed deadline freezes gap displays and offers bounded review without i
   await banner.screenshot({ path: testInfo.outputPath("gap-compact.png") });
   await page.setViewportSize({ width: 1440, height: 1000 });
   expect((await get()).active?.id).toBe(session.id);
-  await openSidebarProject(page, project.name);
+  await searchSidebar(page, task.title);
   await page
     .getByRole("complementary", { name: "Workspace navigation" })
     .getByRole("button", { name: task.title, exact: true })
@@ -3818,7 +3829,7 @@ test("project hours review late work and projects archive and restore with histo
   expect(applied.state.segments).toEqual(before.state.segments);
   await page.reload();
   await page.getByLabel("Timeline date", { exact: true }).fill(date);
-  await openSidebarProject(page, project.name);
+  await searchSidebar(page, "Late evening fixture");
   await sidebar
     .getByRole("button", { name: "Late evening fixture", exact: true })
     .click();
@@ -4224,7 +4235,7 @@ test("deleted tasks stay out of planned lanes after creation, readjustment and r
     return (await get()).state.tasks.find((t) => t.title === name)!;
   };
   const task = await create(title, Date.now() - 60_000);
-  await openSidebarProject(page, project.name);
+  await searchSidebar(page, title);
   const card = planned.getByRole("button", {
     name: new RegExp(`^${title}, planned`),
     includeHidden: true,
@@ -4240,7 +4251,7 @@ test("deleted tasks stay out of planned lanes after creation, readjustment and r
   await execute({ kind: "save_report", report });
   const savedReports = (await get()).state.reports;
   await page.reload();
-  await openSidebarProject(page, project.name);
+  await searchSidebar(page, title);
   await sidebar
     .getByRole("button", { name: `Task actions for ${title}`, exact: true })
     .click();
@@ -5179,8 +5190,7 @@ test("planned-finish timers follow resizing and coffee while Actual records only
     name: "Workspace navigation",
     exact: true,
   });
-  await sidebar.getByLabel("Find a task", { exact: true }).fill(task.title);
-  await openSidebarProject(page, project.name);
+  await searchSidebar(page, task.title);
   await sidebar.getByRole("button", { name: task.title, exact: true }).click();
   const inspector = page.getByRole("complementary", {
     name: "Task inspector",
@@ -5386,7 +5396,7 @@ test("task clocks retain earlier work and pause for interruptions without counti
     reason: "Approximate private history",
   });
   await page.reload();
-  await openSidebarProject(page, "Task timer fixture");
+  await searchSidebar(page, title);
   await page
     .getByRole("navigation", { name: "Workspace views" })
     .getByRole("button", { name: /^Tasks/ })
@@ -6778,7 +6788,7 @@ test("the day board moves tasks between Scheduled and Unscheduled", async ({
   );
   await expect(backlog.getByRole("button", row)).toBeVisible();
   await expect(board.getByRole("button", row)).toHaveCount(1);
-  await openSidebarProject(page, project.name, "unsettled");
+  await openHistoryProject(page, project.name, "unsettled");
   const unsettled = page.getByRole("region", {
     name: `Unsettled ${project.name} project`,
     exact: true,

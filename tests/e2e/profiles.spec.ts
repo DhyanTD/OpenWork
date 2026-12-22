@@ -28,10 +28,9 @@ test("profiles keep separate calendars, tasks and timers across switches", async
   ).toBeVisible();
   await choose("Save working hours").click();
   await button("Explore an example day").click();
-  await sidebar
-    .getByRole("button", { name: "Platform project", exact: true })
-    .click();
   const title = "Build the authentication flow";
+  const findTask = sidebar.getByLabel("Find a task", { exact: true });
+  await findTask.fill(title);
   await sidebar
     .getByRole("button", { name: `Start ${title}`, exact: true })
     .click();
@@ -85,6 +84,7 @@ test("profiles keep separate calendars, tasks and timers across switches", async
   await current("Freelance").click();
   await choose("Personal").click();
   await expect(current("Personal")).toBeVisible();
+  await findTask.fill(title);
   await expect(resume).toBeEnabled();
   await current("Personal").click();
   await expect(choose("Freelance")).toBeEnabled();
