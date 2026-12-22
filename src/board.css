@@ -40,7 +40,17 @@
   gap: 6px;
   min-height: 52px;
 }
+.board-date-title {
+  min-width: 0;
+}
+.board-title-line {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
 .board-day-heading h1 {
+  flex: none;
   font-size: var(--heading);
   font-weight: 700;
   line-height: 34px;
@@ -484,12 +494,29 @@ h2.board-drop-empty {
   justify-content: space-between;
   flex-wrap: wrap;
 }
+@container planner (width > 760px) {
+  .day-calendar-heading > .project-filter-chip {
+    display: none;
+  }
+}
 @container planner (min-width:1450px) {
   .board-task:not(.tracking) {
     padding-block: 13px;
   }
 }
 @container planner (max-width:1110px) {
+  .board-day-heading:has(.project-filter-chip) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    row-gap: 0;
+  }
+  .board-date-title:has(.project-filter-chip) {
+    display: contents;
+  }
+  .board-title-line {
+    grid-column: 1 / -1;
+  }
   .board-task {
     gap: 10px;
   }

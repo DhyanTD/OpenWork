@@ -399,6 +399,8 @@ function compactDuration(seconds: number) {
 }
 
 export function DayBoard({
+  projectId,
+  projectChip,
   now,
   goTo,
   toggleDone,
@@ -417,6 +419,8 @@ export function DayBoard({
   busy,
   moveTask,
 }: {
+  projectId?: string;
+  projectChip?: ReactNode;
   snapshot: Snapshot;
   overdue: ReadonlyMap<string, string>;
   tomorrow?: Pick<Snapshot, "view_start" | "view_end">;
@@ -446,8 +450,12 @@ export function DayBoard({
   const [reviewingDrop, setReviewingDrop] = useState(false);
   const projects = useMemo(
     () =>
-      new Map(state.projects.filter((p) => !p.archived).map((p) => [p.id, p])),
-    [state.projects],
+      new Map(
+        state.projects
+          .filter((p) => !p.archived && (!projectId || p.id === projectId))
+          .map((p) => [p.id, p]),
+      ),
+    [state.projects, projectId],
   );
   const forecasts = useMemo(
     () => new Map(snapshot.forecast.forecasts.map((f) => [f.task_id, f])),
@@ -795,7 +803,10 @@ export function DayBoard({
             <header {...dropZone({ day }, "board-day-heading")}>
               <div className="board-date-title">
                 {i === 0 ? (
-                  <h1>{title}</h1>
+                  <div className="board-title-line">
+                    <h1>{title}</h1>
+                    {projectChip}
+                  </div>
                 ) : (
                   <h2>
                     <button onClick={() => goTo(day)}>{title}</button>
@@ -1288,11 +1299,11 @@ export function Sidebar({
         {navigation.slice(0, 4).map(({ name, icon: Icon }) => (
           <button
             key={name}
-            className={`nav-item ${page === name && !projectFilter ? "selected" : ""}`}
+            className={`nav-item ${page === name ? "selected" : ""}`}
             aria-label={
               name === "Day plan" || name === "Tasks" ? name : undefined
             }
-            aria-current={page === name && !projectFilter ? "page" : undefined}
+            aria-current={page === name ? "page" : undefined}
             onClick={() => navigate(name)}
           >
             <Icon size={18} />
@@ -1308,6 +1319,7 @@ export function Sidebar({
                 {
                   state.tasks.filter(
                     (t) =>
+                      (!projectFilter || t.project_id === projectFilter) &&
                       t.status !== "done" &&
                       t.deleted_at == null &&
                       state.projects.some(

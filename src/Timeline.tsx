@@ -54,6 +54,7 @@ import {
 import { boardTaskDragType } from "./workspace";
 type Props = {
   snapshot: Snapshot;
+  projectId?: string;
   propose: (preview: Preview) => void;
   notify: (message: string) => void;
   task: (task: Task) => void;
@@ -71,6 +72,7 @@ type Props = {
 };
 export default function Timeline({
   snapshot,
+  projectId,
   propose,
   notify,
   task,
@@ -121,16 +123,21 @@ export default function Timeline({
   } | null>(null);
   const scale = compact ? 35 : 70;
   const height = ((to - from) / 3600000) * scale;
-  // Deletion retains past reservations and original baselines for history.
-  // Those records must not return as cards when a new snapshot is rendered.
-  const deletedTaskIds = new Set(
-    state.tasks.filter((t) => t.deleted_at != null).map((t) => t.id),
+  // Scope the drawn reservations and their baselines. The scheduler and timer
+  // still use the entire workspace, including other projects' reservations.
+  const hiddenTaskIds = new Set(
+    state.tasks
+      .filter(
+        (t) =>
+          t.deleted_at != null || (projectId && t.project_id !== projectId),
+      )
+      .map((t) => t.id),
   );
   const acceptedBlocks = state.meta.plan.filter(
-    (b) => !deletedTaskIds.has(b.task_id),
+    (b) => !hiddenTaskIds.has(b.task_id),
   );
   const plannedBlocks = (proposal?.blocks ?? acceptedBlocks)
-    .filter((b) => !deletedTaskIds.has(b.task_id))
+    .filter((b) => !hiddenTaskIds.has(b.task_id))
     .map((block) => (actualDraft?.id === block.id ? actualDraft : block))
     .sort((a, b) => a.start - b.start || a.id.localeCompare(b.id));
   const blocks = plannedBlocks.filter((b) => b.start < to && b.end > from);
@@ -378,7 +385,12 @@ export default function Timeline({
     (_, i) => from + i * 3600000,
   );
   const actualPositions = arrangeSegments(
-    state.segments,
+    projectId
+      ? state.segments.filter(
+          ({ activity }) =>
+            activity.project_id === projectId || activity.category === "break",
+        )
+      : state.segments,
     from,
     to,
     snapshot.active
@@ -475,7 +487,7 @@ export default function Timeline({
             {state.meta.baseline_blocks
               .filter(
                 (b) =>
-                  !deletedTaskIds.has(b.task_id) &&
+                  !hiddenTaskIds.has(b.task_id) &&
                   (showEarlier || !earlier.has(b.id)) &&
                   b.start < to &&
                   b.end > from,

@@ -237,6 +237,7 @@ export function OutsideHoursNotice({
 export function TaskForm({
   snapshot,
   task,
+  initialProjectId,
   act,
   close,
   date,
@@ -249,6 +250,7 @@ export function TaskForm({
 }: {
   snapshot: Snapshot;
   task?: Task;
+  initialProjectId?: string;
   initialTitle?: string;
   initialExternal?: ExternalTask;
   zohoAccount?: ZohoAccount | null;
@@ -326,6 +328,7 @@ export function TaskForm({
   const descriptionId = useId();
   const [project, setProject] = useState(
     task?.project_id ??
+      initialProjectId ??
       snapshot.state.projects.find((p) => !p.archived)?.id ??
       "",
   );

@@ -35,10 +35,16 @@ export function deadlineDuration(seconds: number) {
 
 // Count each scheduled task once, even when its plan spans multiple days.
 // A forecast beyond a future deadline does not mean the deadline has passed.
-export function overdueTasks(snapshot: Snapshot, now: number) {
+export function overdueTasks(
+  snapshot: Snapshot,
+  now: number,
+  projectId?: string,
+) {
   const { tasks, projects, meta } = snapshot.state;
   const activeProjects = new Set(
-    projects.filter((p) => !p.archived).map((p) => p.id),
+    projects
+      .filter((p) => !p.archived && (!projectId || p.id === projectId))
+      .map((p) => p.id),
   );
   const lastEnd = new Map<string, number>();
   for (const block of meta.plan) {
