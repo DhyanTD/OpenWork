@@ -1932,10 +1932,62 @@ test("the sidebar keeps one project open and collapses history at the bottom", a
   });
   const expanded = () =>
     sidebar.locator(
-      '.project-disclosure > .sidebar-disclosure-header > button[aria-expanded="true"]',
+      '.project-disclosure > .sidebar-disclosure-header button[aria-expanded="true"]',
     );
   await expect(settledToggle).toHaveAttribute("aria-expanded", "false");
   await expect(expanded()).toHaveCount(0);
+  await test.step("project names filter Tasks independently of sidebar expansion", async () => {
+    const list = page.getByRole("region", { name: "Task list", exact: true });
+    const primaryButton = active.getByRole("button", {
+      name: "Show Sidebar controls tasks",
+    });
+    const secondaryButton = other.getByRole("button", {
+      name: "Show Sidebar secondary tasks",
+    });
+    const remove = (name: string) =>
+      page.getByRole("button", { name: `Remove ${name} filter`, exact: true });
+    const search = sidebar.getByLabel("Find a task", { exact: true });
+
+    await active.getByText(primary.name, { exact: true }).click();
+    await expect(primaryButton).toHaveAttribute("aria-pressed", "true");
+    await expect(expanded()).toHaveCount(0);
+    await expect(remove(primary.name)).toHaveText(primary.name);
+    await expect(list.locator("tbody tr")).toHaveCount(5);
+    await expect(list.getByText(backlog.title)).toBeVisible();
+    await expect(list.getByText(finished.title)).toBeVisible();
+    await expect(list.getByText("Sidebar second project work")).toHaveCount(0);
+    await page.screenshot({ path: testInfo.outputPath("project-filter.png") });
+
+    await search.fill("Sidebar");
+    await secondaryButton.press("Enter");
+    await expect(primaryButton).toHaveAttribute("aria-pressed", "false");
+    await expect(remove(primary.name)).toHaveCount(0);
+    await expect(list.locator("tbody tr")).toHaveCount(1);
+    await expect(list.getByText("Sidebar second project work")).toBeVisible();
+    await expect(expanded()).toHaveCount(0);
+    await page.setViewportSize({ width: 1000, height: 700 });
+    await page.getByRole("button", { name: "Switch to light mode" }).click();
+    await expect(remove(secondary.name)).toBeInViewport();
+    await page.screenshot({
+      animations: "disabled",
+      path: testInfo.outputPath("project-filter-light.png"),
+    });
+    await page.getByRole("button", { name: "Switch to dark mode" }).click();
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    await search.fill(backlog.title);
+    await expect(list.getByText("No matching tasks")).toBeVisible();
+    await remove(secondary.name).click();
+    await expect(search).toHaveValue(backlog.title);
+    await expect(list.getByText(backlog.title)).toBeVisible();
+    await search.fill("");
+    await primaryButton.click();
+    await primaryButton.click();
+    await expect(remove(primary.name)).toHaveCount(0);
+    await expect(list.getByText("Sidebar second project work")).toBeVisible();
+    await sidebar
+      .getByRole("button", { name: "Day plan", exact: true })
+      .click();
+  });
   await toggle.click();
   await expect(toggle).toHaveAttribute("aria-expanded", "true");
   await expect(expanded()).toHaveCount(1);
@@ -2081,6 +2133,34 @@ test("the sidebar keeps one project open and collapses history at the bottom", a
   await expect(expanded()).toHaveCount(1);
   await page.screenshot({
     path: testInfo.outputPath("open-work-sidebar-bottom-expanded.png"),
+  });
+  await test.step("project filters apply before the first 100 results", async () => {
+    // Simulate a long backlog without writing extra tasks to the workday fixture.
+    await page.route("**/__openwork", async (route) => {
+      if (route.request().postDataJSON().kind !== "snapshot")
+        return route.continue();
+      const response = await route.fetch();
+      const reply: Reply = await response.json();
+      reply.snapshot!.state.tasks.unshift(
+        ...Array.from({ length: 100 }, (_, i) => ({
+          ...backlog,
+          id: `extra-${i}`,
+          title: `Extra work ${i}`,
+        })),
+      );
+      await route.fulfill({ response, json: reply });
+    });
+    await page.reload();
+    const list = page.getByRole("region", { name: "Task list", exact: true });
+    await active.getByText(primary.name, { exact: true }).click();
+    await expect(list.locator("tbody tr")).toHaveCount(100);
+    await list.getByRole("button", { name: "Show more · 5 remaining" }).click();
+    await expect(list.locator("tbody tr")).toHaveCount(105);
+    await expect(list.getByText(backlog.title)).toBeVisible();
+    await search.fill("work");
+    await other.getByText(secondary.name, { exact: true }).click();
+    await expect(list.locator("tbody tr")).toHaveCount(1);
+    await expect(list.getByText("Sidebar second project work")).toBeVisible();
   });
   const after = (await get()).state;
   expect(after.meta.version).toBe(before.meta.version);

@@ -106,7 +106,9 @@ Click **Later** to see the tasks you put there. The board remembers whether you 
 
 Each project groups tasks by their intended start date in the workspace timezone. The actual reservation may be later when that time is occupied. Move to another day with the date controls and the sidebar updates with it. Unscheduled tasks use their creation date. Forecasts alone do not count as reservations in the sidebar or Planned lane.
 
-Click a project name or its chevron to collapse or expand it. Only one project is expanded at a time across the active list, Unsettled and Settled; opening another closes the previous one. Inside, **Scheduled** opens by default with a line separating each date's tasks. **Unscheduled** appears only when it has tasks and starts collapsed. The section toggles remain independent. The list icon beside the project name opens that project's task table. Use Tab to focus a disclosure control and Enter or Space to toggle it.
+Click a name under **Projects** to filter **Tasks** across dates. Choose another project to switch. Click **×** beside the project name above the list, or click the selected project again, to clear the filter. Your search stays in place. For more than 100 matches, use **Show more** at the bottom of the list.
+
+To browse tasks in the sidebar, use the chevron beside a project. Only one project opens at a time. **Scheduled** opens by default and groups tasks by date. **Unscheduled** appears when it has tasks and starts collapsed. Use Tab to focus a control and Enter or Space to toggle it.
 
 **Unsettled** contains unfinished tasks from dates before the day you are reviewing, with their original work dates separated by lines. They stay open until you explicitly settle or reschedule them; they are not silently carried forward into tomorrow's plan. When the app stays open across midnight while viewing today, it follows the new day automatically.
 
