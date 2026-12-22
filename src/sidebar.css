@@ -153,11 +153,15 @@
 .project-disclosure > .sidebar-disclosure-header {
   position: relative;
 }
-.project-actions {
+.sidebar-disclosure-actions {
+  display: flex;
   position: absolute;
   right: 4px;
   background: var(--sidebar);
   border-radius: 6px;
+}
+.sidebar-disclosure-actions .icon-button[aria-expanded="true"] svg {
+  transform: rotate(90deg);
 }
 .project-disclosure
   > .sidebar-disclosure-header:is(:hover, :focus-within)
@@ -170,7 +174,8 @@
   display: none;
 }
 @media (hover: hover) {
-  .sidebar-disclosure-header:not(:hover, :focus-within) .project-actions,
+  .sidebar-disclosure-header:not(:hover, :focus-within)
+    .sidebar-disclosure-actions,
   .sidebar-section-title:not(:hover, :focus-within) .project-manage {
     opacity: 0;
   }

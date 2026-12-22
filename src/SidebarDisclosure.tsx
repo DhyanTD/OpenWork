@@ -8,6 +8,7 @@ export function SidebarDisclosure({
   defaultOpen = true,
   search,
   title,
+  primaryAction,
   action,
   children,
   className = "",
@@ -19,6 +20,7 @@ export function SidebarDisclosure({
   defaultOpen?: boolean;
   search: string;
   title: ReactNode;
+  primaryAction?: { label: string; selected: boolean; run: () => void };
   action?: ReactNode;
   children: ReactNode;
   className?: string;
@@ -55,30 +57,49 @@ export function SidebarDisclosure({
     }
   }, [storageKey, expanded, controlledExpanded]);
 
+  const toggle = () => {
+    if (onExpandedChange) onExpandedChange(!open);
+    else if (search) setSearchState({ query: search, expanded: !open });
+    else setExpanded(!open);
+  };
+
   return (
     <div className={`sidebar-disclosure ${className}`}>
       <div className="sidebar-disclosure-header">
         <button
           className="sidebar-disclosure-toggle"
-          aria-label={label}
-          aria-expanded={open}
-          aria-controls={id}
-          onClick={() =>
-            onExpandedChange
-              ? onExpandedChange(!open)
-              : search
-                ? setSearchState({ query: search, expanded: !open })
-                : setExpanded(!open)
-          }
+          aria-label={primaryAction?.label ?? label}
+          aria-pressed={primaryAction?.selected}
+          aria-expanded={primaryAction ? undefined : open}
+          aria-controls={primaryAction ? undefined : id}
+          onClick={primaryAction?.run ?? toggle}
         >
-          <ChevronRight
-            size={12}
-            className="disclosure-chevron"
-            aria-hidden="true"
-          />
+          {!primaryAction && (
+            <ChevronRight
+              size={12}
+              className="disclosure-chevron"
+              aria-hidden="true"
+            />
+          )}
           {title}
         </button>
-        {action}
+        {(primaryAction || action) && (
+          <span className="sidebar-disclosure-actions">
+            {primaryAction && (
+              <button
+                className="icon-button"
+                title={open ? "Collapse tasks" : "Expand tasks"}
+                aria-label={label}
+                aria-expanded={open}
+                aria-controls={id}
+                onClick={toggle}
+              >
+                <ChevronRight size={15} aria-hidden="true" />
+              </button>
+            )}
+            {action}
+          </span>
+        )}
       </div>
       <div id={id} className="sidebar-disclosure-content" hidden={!open}>
         {children}
