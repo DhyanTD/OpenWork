@@ -363,6 +363,29 @@ textarea {
   font-size: 13px;
   margin-right: 4px;
 }
+.project-filter-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: min(18rem, 100%);
+  min-height: 28px;
+  padding: 3px 7px 3px 9px;
+  border: 1px solid var(--accent-line);
+  border-radius: 16px;
+  background: var(--accent-bg);
+  color: var(--accent-text);
+  font-size: 0.8125rem;
+  font-weight: 500;
+}
+.project-filter-chip span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.project-filter-chip:hover {
+  border-color: var(--accent);
+  background: var(--accent-bg);
+}
 .date-controls {
   display: flex;
   align-items: center;
@@ -2217,10 +2240,6 @@ kbd {
   margin: 10px 0;
 }
 
-.project-actions {
-  display: flex;
-  flex-shrink: 0;
-}
 .project-fields {
   border: 0;
   padding: 0;

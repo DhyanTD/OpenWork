@@ -945,6 +945,7 @@ export function Sidebar({
   select,
   projectFilter,
   project,
+  searchedTasks,
   filter,
   setFilter,
   createProject,
@@ -971,7 +972,8 @@ export function Sidebar({
   selected: string | null;
   select: (task: Task) => void;
   projectFilter: string | null;
-  project: (id: string) => void;
+  project: (id: string | null) => void;
+  searchedTasks: Task[];
   filter: string;
   setFilter: (value: string) => void;
   createProject: () => void;
@@ -986,17 +988,23 @@ export function Sidebar({
   showTaskMenu: (anchor: TaskMenuAnchor | null) => void;
 }) {
   const { state } = snapshot;
-  const matching = state.tasks
-    .filter(
-      (t) =>
-        (!projectFilter || t.project_id === projectFilter) &&
-        t.deleted_at == null &&
-        state.projects.some((p) => p.id === t.project_id && !p.archived) &&
-        t.title.toLowerCase().includes(filter.toLowerCase()),
-    )
-    .slice(0, 100);
-  const groups = sidebarTaskGroups(snapshot, matching, date);
   const query = filter.trim();
+  // Only the shortcut tree is capped. Project filters must still reach every match.
+  const groups = sidebarTaskGroups(snapshot, searchedTasks.slice(0, 100), date);
+  const projectCounts = new Map<string, number>();
+  for (const task of searchedTasks) {
+    if (
+      !query &&
+      (task.status === "done" ||
+        task.settled_at != null ||
+        taskWorkTimestamp(task) < snapshot.view_start)
+    )
+      continue;
+    projectCounts.set(
+      task.project_id,
+      (projectCounts.get(task.project_id) ?? 0) + 1,
+    );
+  }
   const projectIds = state.projects.filter((p) => !p.archived).map((p) => p.id);
   const activeTasks = [
     ...groups.scheduled.flatMap((g) => g.tasks),
@@ -1030,16 +1038,21 @@ export function Sidebar({
       return undefined;
     }
   });
-  const [searchProject, setSearchProject] = useState<{
+  const [temporaryExpansion, setTemporaryExpansion] = useState<{
     query: string;
+    filter: string | null;
     project: string | null;
-  }>({ query: "", project: null });
-  const browsingProject = expandedProject ?? null;
-  const openProject = query
-    ? searchProject.query === query
-      ? searchProject.project
-      : (projectKeys[0] ?? null)
-    : browsingProject;
+  } | null>(null);
+  // Filtering the table should never expand a sidebar group automatically.
+  let openProject = expandedProject;
+  if (query || projectFilter) {
+    openProject = projectFilter ? null : projectKeys[0];
+    if (
+      temporaryExpansion?.query === query &&
+      temporaryExpansion.filter === projectFilter
+    )
+      openProject = temporaryExpansion.project;
+  }
   useEffect(() => {
     if (expandedProject === undefined) return;
     try {
@@ -1095,8 +1108,13 @@ export function Sidebar({
     const unscheduledCount =
       unscheduled.length +
       unscheduledDates.reduce((sum, group) => sum + group.tasks.length, 0);
-    const count = scheduledCount + unscheduledCount;
-    if ((scope !== "active" || filter.trim()) && count === 0) return null;
+    const count =
+      scope === "active"
+        ? (projectCounts.get(item.id) ?? 0)
+        : scheduledCount + unscheduledCount;
+    const selectedProject = projectFilter === item.id;
+    if (count === 0 && (scope !== "active" || (query && !selectedProject)))
+      return null;
     const preference = `${scope}.${item.id}`;
     return (
       <section
@@ -1110,41 +1128,56 @@ export function Sidebar({
           search={query}
           expanded={openProject === preference}
           onExpandedChange={(expanded) =>
-            query
-              ? setSearchProject({
+            query || projectFilter
+              ? setTemporaryExpansion({
                   query,
+                  filter: projectFilter,
                   project: expanded ? preference : null,
                 })
               : setExpandedProject(expanded ? preference : null)
           }
-          className={`project-disclosure ${projectFilter === item.id ? "selected" : ""}`}
+          primaryAction={
+            scope === "active"
+              ? {
+                  label: `Show ${item.name} tasks`,
+                  selected: selectedProject,
+                  run: () => {
+                    setTemporaryExpansion(null);
+                    project(selectedProject ? null : item.id);
+                  },
+                }
+              : undefined
+          }
+          className={`project-disclosure ${selectedProject ? "selected" : ""}`}
           title={
             <>
-              {projectFilter === item.id ? (
+              {selectedProject ? (
                 <FolderOpen size={17} style={{ color: item.color }} />
               ) : (
                 <Folder size={17} style={{ color: item.color }} />
               )}
-              <span>{item.name}</span>
+              <span title={item.name}>{item.name}</span>
               <small>{count}</small>
             </>
           }
           action={
-            <span className="project-actions">
-              <button
-                className="icon-button project-filter-action"
-                aria-label={`Show ${item.name} tasks`}
-                title={`Show ${item.name} tasks`}
-                onClick={() => project(item.id)}
-              >
-                <ListTodo size={13} />
-              </button>
+            <>
+              {scope !== "active" && (
+                <button
+                  className="icon-button project-filter-action"
+                  aria-label={`Show all ${item.name} tasks`}
+                  title={`Show ${item.name} tasks`}
+                  onClick={() => project(item.id)}
+                >
+                  <ListTodo size={13} />
+                </button>
+              )}
               <ProjectMenu
                 project={item}
                 busy={busy || state.meta.recovery_required}
                 edit={editProject}
               />
-            </span>
+            </>
           }
         >
           <SidebarDisclosure
@@ -1318,8 +1351,8 @@ export function Sidebar({
             Create a project
           </button>
         )}
-        {state.tasks.length > 100 && (
-          <p className="hint">Showing up to 100 matches. Refine your search.</p>
+        {searchedTasks.length > 100 && (
+          <p className="hint">Sidebar shows the first 100 matches.</p>
         )}
         {state.tasks.length === 0 && (
           <button className="example-button" onClick={demo}>
@@ -1961,6 +1994,7 @@ export function TaskTable({
   busy: boolean;
   create: () => void;
 }) {
+  const [limit, setLimit] = useState(100);
   return (
     <section className="task-table-panel" aria-label="Task list">
       {tasks.length ? (
@@ -1977,7 +2011,7 @@ export function TaskTable({
             </tr>
           </thead>
           <tbody>
-            {tasks.map((t) => {
+            {tasks.slice(0, limit).map((t) => {
               const f = snapshot.forecast.forecasts.find(
                 (f) => f.task_id === t.id,
               );
@@ -2083,6 +2117,11 @@ export function TaskTable({
             </button>
           }
         />
+      )}
+      {tasks.length > limit && (
+        <button className="button" onClick={() => setLimit((n) => n + 100)}>
+          Show more · {tasks.length - limit} remaining
+        </button>
       )}
     </section>
   );
