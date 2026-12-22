@@ -78,13 +78,9 @@ Task blocks have visible duration grips in both timeline lanes and the compact w
 
 Choose **Auto-stop at deadline** in New/Edit task to stop its running timer at the agreed due time. Tasks stay open for review; standard tasks keep manual stopping. A Rust background worker handles hidden windows, and restart/sleep gaps retain explicit review. Schema 3 preserves existing manual defaults and backs up modified/populated workspaces before upgrade. See [deadline timers](documentation/user-guide.md#stop-a-task-timer-at-its-deadline).
 
-## Date-based task sidebar (0.1.8)
+## Project filters
 
-The sidebar groups each project's tasks by their first scheduled date on or after the day you are reviewing. Change the timeline date to move the focus between date groups. Unscheduled tasks remain visible. **Settled** keeps completed tasks and tasks whose final planned block is before the reviewed day available without crowding current planned work; opening or starting one never changes its task status.
-
-## Collapsible projects and task sections (0.1.9)
-
-Click a project name or chevron to expand or collapse it. Each project has **Scheduled**, open by default with date dividers, and **Unscheduled**, initially collapsed. Settled has the same structure, with scheduled dates ordered most recent first. Each project's collapse choices are remembered separately in active work and Settled. Search reveals matching tasks in collapsed groups. The list icon beside a project opens its task table.
+Click a project to filter the current view. Click it again or use **×** on the filter to clear it. Each project has a single row with a count and a three-dot menu. Use [Search](documentation/user-guide.md#filter-by-project-and-find-tasks) to open a task or control its timer directly from the sidebar.
 
 ## Linked due time and effort (0.1.12)
 
@@ -118,7 +114,7 @@ Each project can inherit workspace hours or use its own weekdays, all-day availa
 
 ## Cleaner sidebar (0.1.19)
 
-Unsettled and Settled sit above the bottom tools and start collapsed. Only one project opens at a time across all three lists. Empty Unscheduled sections are hidden; Scheduled remains available. Search temporarily reveals a matching project, then restores your previous view when cleared. Expanded history scrolls within its section while both history headings and Settings/Integrations stay accessible. These are presentation preferences; schema remains 6.
+Under **Time logs**, Unsettled and Settled start collapsed. Open a project there to browse past work by date. Clearing Search restores your previous history view.
 
 ## Auto-start deadline repair (0.1.20)
 

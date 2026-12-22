@@ -2,7 +2,7 @@
 
 Today and Tomorrow share the task board beside the day timeline. The board shows each day's reservations, unscheduled work and completed tasks. Split reservations still appear as one row per task per day. Use a day's Add task button to set the intended start date, or drag a task onto Planned to open schedule review. For keyboard scheduling, select the task and choose Schedule task.
 
-Select a task from the board, project tree, task list or timeline. The inspector opens beside the timeline without moving its cards. Expand **Details** for the original estimate and deadline, priority, timer type, scenarios and project hours. Expand **Why it moved** for recorded impacts. Selecting actual work opens activity details and correction controls.
+Select a task from the board, sidebar search results, task list or timeline. The inspector opens beside the timeline without moving its cards. Expand **Details** for the original estimate and deadline, priority, timer type, scenarios and project hours. Expand **Why it moved** for recorded impacts. Selecting actual work opens activity details and correction controls.
 
 Start work with a task's play control. Capture an interruption to keep the prior activity's place, then resume it or explicitly record recovery. The bottom timer stays visible in Reports, Activity, Integrations and Settings. Restart/suspend gaps still need review. Closing a native window while tracking offers Cancel, Stop and close, or Keep tracking in background.
 
@@ -16,11 +16,11 @@ Drag a pane divider, or focus it and use arrow keys, Home or End, to resize. Set
 
 Reports can be edited, copied and saved as exact snapshots. CSV contains closed effective records; JSON retains complete history and may contain private notes. Zoho time exports require separate explicit review.
 
-The task tree/table shows at most 100 matching tasks; refine search for larger workspaces. The audit display and snapshot impact tail show the latest 200 entries; full history remains in SQLite and JSON export. The example workspace can be loaded only into an empty database and contains synthetic data.
+The sidebar shows up to 100 matching tasks. In All tasks, choose Show more to see additional results. The audit display and snapshot impact tail show the latest 200 entries; full history remains in SQLite and JSON export. The example workspace can be loaded only into an empty database and contains synthetic data.
 
 ## Timer controls and timeline reading (0.1.2)
 
-Start becomes Stop for the active task in the project tree, task list and inspector. The task row shows Running and a distinct icon; the inspector shows the timer state explicitly. Stop closes the recorded session without completing the task. Controls wait for the current save and remain disabled during unresolved timer-gap review.
+Start becomes Stop for the active task in sidebar search results, the task list and inspector. The task row shows Running and a distinct icon; the inspector shows the timer state explicitly. Stop closes the recorded session without completing the task. Controls wait for the current save and remain disabled during unresolved timer-gap review.
 
 A task may reserve several blocks when work spans a break, another reservation or another workday. The calendar labels these as parts of the same task. Blue blocks with dashed borders show planned work. Green fill shows recorded work, and green hatching shows time until a scheduled timer stop. Dotted outlines mark the original plan. Select an actual session for its exact times.
 
@@ -70,11 +70,13 @@ Every project header has a keyboard-accessible three-dot menu for editing workin
 
 Review freezes the fields and shows previous/revised forecasts, unchanged due dates, deadline warnings and conflicts. Back returns to editable settings; closing cancels the draft. Rebuild future schedule is selected when hours change, and may be cleared to preserve accepted reservations. Rebuilding changes only that project's movable future work, retaining other reservations, pins and started work. A stale review cannot overwrite newer work. Archive review explains retained history, timer stopping and released reservations; restoration keeps old starts disarmed.
 
-## Bottom history and project accordion (0.1.19)
+## Project filters and Time logs
 
-Active projects scroll above a bottom history area. Unsettled and Settled each have a labelled disclosure and count, start collapsed and remember the user's choice. Their contents have bounded scrolling so the two history headings and utility buttons remain available in the minimum desktop layout. A single stored project key controls expansion across Active, Unsettled and Settled; old independent open flags cannot reopen multiple projects. Task-section choices still persist per project/scope. Empty Unscheduled sections are omitted in all scopes, while Scheduled remains visible inside an expanded project.
+Each row under Projects has a filter button with a task count and a separate project menu. The filter button uses `aria-pressed`. Selecting a project keeps the current view and date. Clicking the selected project again or removing the filter clears it. Saved expansion preferences for active projects have no effect.
 
-Search reveals one matching project and its containing groups without changing saved browsing preferences. Other matches remain accessible through their project headers. Clearing search restores the prior project and history state. Disclosure controls retain Enter/Space operation, aria-expanded and aria-controls. Only local presentation preferences change; work records, scheduling and schema remain unchanged.
+Search shows matching current and upcoming tasks directly below the search field. The shortcuts include task details, timers and task menus.
+
+Under Time logs, Unsettled and Settled start collapsed and remember the user's choices. One history project can open at a time. Scheduled groups entries by date and Unscheduled appears when it contains tasks. Search can reveal matching history without overwriting saved preferences. These controls support Enter and Space and expose `aria-expanded` and `aria-controls`.
 
 ## Explain and repair deadline-blocked auto-starts (0.1.20)
 

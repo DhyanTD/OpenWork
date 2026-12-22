@@ -102,19 +102,19 @@ To set a task aside, drag it onto **Later** below **Unscheduled** or right-click
 
 Click **Later** to see the tasks you put there. The board remembers whether you left it open. Drag a task back to **Unscheduled** or onto a day to schedule it. Starting a task also takes it out of Later.
 
-### Read the sidebar by scheduled date
-
-Each project groups tasks by their intended start date in the workspace timezone. The actual reservation may be later when that time is occupied. Move to another day with the date controls and the sidebar updates with it. Unscheduled tasks use their creation date. Forecasts alone do not count as reservations in the sidebar or Planned lane.
+### Filter by project and find tasks
 
 Click a name under **Projects** to filter the current view without changing the date. The filter follows you between **Today**, **All tasks**, **Reports** and **Activity**. New tasks default to the selected project. Shared breaks, calendar events and the running timer stay visible.
 
 Choose another project to switch. Click **×** beside the project name or click the selected project again to clear the filter. Your search stays in place. For more than 100 matches in **All tasks**, use **Show more** at the bottom of the list.
 
-To browse tasks in the sidebar, use the chevron beside a project. Only one project opens at a time. **Scheduled** opens by default and groups tasks by date. **Unscheduled** appears when it has tasks and starts collapsed. Use Tab to focus a control and Enter or Space to toggle it.
+Each project has one row. Its count includes unfinished tasks dated on or after the day in view, using the creation date for unscheduled tasks. Hover over the row or focus it with Tab to reach the **three-dot menu**.
+
+Type in **Search** to see matching current and upcoming tasks below the search box. Select a result to open its details or use its timer and task menu directly. Clear the search to hide the shortcuts.
 
 **Unsettled** contains unfinished tasks from dates before the day you are reviewing, with their original work dates separated by lines. They stay open until you explicitly settle or reschedule them; they are not silently carried forward into tomorrow's plan. When the app stays open across midnight while viewing today, it follows the new day automatically.
 
-**Settled** contains completed tasks. Unsettled and Settled sit at the bottom of the sidebar, just above Integrations and Settings, and both start collapsed. Click their headings to expand them; your choices are remembered. Their content scrolls within the sidebar while the bottom tools stay accessible. Both use the same project/date groups and Scheduled/Unscheduled sections. Settled scheduled tasks use their last reserved date, most recent first; completed tasks without reservations stay in Unscheduled. Search reveals a matching project and its containing sections while keeping only one project expanded. You can open another matching project; clearing search restores your browsing choices.
+**Settled** contains completed tasks. Under **Time logs**, expand **Unsettled** or **Settled** and choose a project to browse its **Scheduled** and **Unscheduled** tasks. Settled scheduled tasks use their last reserved date, most recent first. Completed tasks without reservations stay in Unscheduled. Clearing Search restores your previous Time logs view.
 
 Right-click a task on the board, sidebar or timeline, or a row in the Tasks list. **Shift+F10** opens the same menu from a focused task. Every sidebar task also has a **three-dot menu**. Choose Edit, Reschedule, Settle, status (Open, In progress, Blocked, Completed), priority or Delete. **Settle marks the task completed and moves it to Settled**; Reopen clears settlement. Blocking, settling or deleting releases future reservations and stops only that task's timer. Choosing In progress changes status without starting a timer. Delete asks for confirmation, hides the task from current lists, and preserves recorded time, reports and audit evidence. An earlier reopened task remains Unsettled until rescheduled. The menu supports arrow keys, Home/End and Escape.
 
