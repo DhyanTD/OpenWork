@@ -633,10 +633,9 @@ function WorkspaceApp({ profiles }: { profiles: ProfileList }) {
       date: card.closest<HTMLElement>("[data-task-date]")?.dataset.taskDate,
     });
   }
-  const projectFilter =
-    page === "Tasks"
-      ? state.projects.find((p) => p.id === projectFilterId && !p.archived)
-      : undefined;
+  const projectFilter = state.projects.find(
+    (p) => p.id === projectFilterId && (!p.archived || page === "Reports"),
+  );
   const search = filter.trim().toLowerCase();
   const searchedTasks = state.tasks.filter(
     (t) =>
@@ -696,6 +695,8 @@ function WorkspaceApp({ profiles }: { profiles: ProfileList }) {
   };
   const select = (task: Task) => {
     setDrawer(false);
+    if (projectFilter && projectFilter.id !== task.project_id)
+      setProjectFilterId(task.project_id);
     setSelectedId(task.id);
     setSelectedSegment(null);
     setInspectorOpen(true);
@@ -704,10 +705,10 @@ function WorkspaceApp({ profiles }: { profiles: ProfileList }) {
     setSelectedSegment(segment);
     setInspectorOpen(true);
   };
-  const navigate = (next: Page, projectId: string | null = null) => {
+  const navigate = (next: Page) => {
     setDrawer(false);
     setPage(next);
-    setProjectFilterId(projectId);
+    if (projectFilter?.archived) setProjectFilterId(null);
     setSelectedSegment(null);
   };
   const reviewZohoExports = () => {
@@ -715,14 +716,31 @@ function WorkspaceApp({ profiles }: { profiles: ProfileList }) {
     navigate("Integrations");
   };
   const chooseProject = (id: string | null) => {
-    navigate("Tasks", id);
-    if (id)
-      setSelectedId(searchedTasks.find((t) => t.project_id === id)?.id ?? "");
+    setDrawer(false);
+    setProjectFilterId(id);
+    if (id && inspectedSegment?.activity.project_id !== id)
+      setSelectedSegment(null);
   };
+  const projectChip = projectFilter && (
+    <button
+      className="project-filter-chip"
+      aria-label={`Remove ${projectFilter.name} filter`}
+      title={`Remove ${projectFilter.name} filter`}
+      onClick={() => chooseProject(null)}
+    >
+      <Folder size={14} style={{ color: projectFilter.color }} />
+      <span>{projectFilter.name}</span>
+      <X size={14} />
+    </button>
+  );
   const changedPlan = state.audit
     .filter((a) => ["apply_plan", "apply_timeline"].includes(a.kind))
     .at(-1);
-  const overdue = overdueTasks(snapshot, Math.max(now, snapshot.now));
+  const overdue = overdueTasks(
+    snapshot,
+    Math.max(now, snapshot.now),
+    projectFilter?.id,
+  );
   const commands: Command[] = [
     {
       id: "interrupt",
@@ -809,7 +827,6 @@ function WorkspaceApp({ profiles }: { profiles: ProfileList }) {
         detail:
           state.projects.find((p) => p.id === task.project_id)?.name ?? "Task",
         run: () => {
-          setProjectFilterId(null);
           setFilter("");
           setPage("Day plan");
           select(task);
@@ -974,6 +991,7 @@ function WorkspaceApp({ profiles }: { profiles: ProfileList }) {
   const dark = appearance === "dark" || (appearance !== "light" && systemDark);
   const recorded = state.segments.reduce((sum, segment) => {
     if (
+      (projectFilter && segment.activity.project_id !== projectFilter.id) ||
       segment.superseded ||
       !["confirmed", "approximate"].includes(segment.status) ||
       ["break", "recovery"].includes(segment.activity.category)
@@ -1040,10 +1058,7 @@ function WorkspaceApp({ profiles }: { profiles: ProfileList }) {
           page={page}
           navigate={navigate}
           selected={selected?.id ?? null}
-          select={(task) => {
-            if (projectFilter) setProjectFilterId(task.project_id);
-            select(task);
-          }}
+          select={select}
           projectFilter={projectFilter?.id ?? null}
           project={chooseProject}
           searchedTasks={searchedTasks}
@@ -1111,18 +1126,7 @@ function WorkspaceApp({ profiles }: { profiles: ProfileList }) {
             {!isDayBoard && (
               <header className="workspace-toolbar">
                 <h1>{page === "Day plan" ? "Week plan" : page}</h1>
-                {projectFilter && (
-                  <button
-                    className="project-filter-chip"
-                    aria-label={`Remove ${projectFilter.name} filter`}
-                    title={`Remove ${projectFilter.name} filter`}
-                    onClick={() => setProjectFilterId(null)}
-                  >
-                    <Folder size={14} style={{ color: projectFilter.color }} />
-                    <span>{projectFilter.name}</span>
-                    <X size={14} />
-                  </button>
-                )}
+                {projectChip}
                 {dateControls}
                 <div className="toolbar-spacer" />
                 {timelineTools}
@@ -1186,6 +1190,8 @@ function WorkspaceApp({ profiles }: { profiles: ProfileList }) {
                 className={`day-workspace ${mobileTimeline ? "show-timeline" : ""}`}
               >
                 <DayBoard
+                  projectId={projectFilter?.id}
+                  projectChip={projectChip}
                   now={now}
                   dateInput={dateInput}
                   goTo={setDate}
@@ -1226,10 +1232,12 @@ function WorkspaceApp({ profiles }: { profiles: ProfileList }) {
                 <section className="day-calendar" aria-label="Timeline">
                   <header className="day-calendar-heading">
                     <h2>Timeline</h2>
+                    {mobileTimeline && projectChip}
                     {timelineTools}
                   </header>
                   <div className="workspace-content schedule-content">
                     <Timeline
+                      projectId={projectFilter?.id}
                       run={run}
                       busy={pending > 0}
                       snapshot={snapshot}
@@ -1269,6 +1277,7 @@ function WorkspaceApp({ profiles }: { profiles: ProfileList }) {
               >
                 {page === "Day plan" && (
                   <Week
+                    projectId={projectFilter?.id}
                     run={run}
                     busy={pending > 0}
                     date={date}
@@ -1302,6 +1311,8 @@ function WorkspaceApp({ profiles }: { profiles: ProfileList }) {
                 )}
                 {page === "Reports" && (
                   <ReportsPage
+                    scope={projectFilter?.id ?? null}
+                    chooseProject={chooseProject}
                     snapshot={snapshot}
                     date={date}
                     act={act}
@@ -1310,6 +1321,7 @@ function WorkspaceApp({ profiles }: { profiles: ProfileList }) {
                 )}
                 {page === "Activity" && (
                   <ActivityPage
+                    projectId={projectFilter?.id}
                     snapshot={snapshot}
                     act={act}
                     correct={(segment) => setModal({ kind: "manual", segment })}
@@ -1511,6 +1523,9 @@ function WorkspaceApp({ profiles }: { profiles: ProfileList }) {
         <TaskForm
           snapshot={snapshot}
           task={modal.task}
+          initialProjectId={
+            projectFilter?.archived ? undefined : projectFilter?.id
+          }
           initialTitle={modal.imported?.title}
           initialExternal={modal.imported?.external}
           act={act}
@@ -1797,6 +1812,7 @@ function MoveDayForm({
 }
 
 function Week({
+  projectId,
   run,
   busy,
   date,
@@ -1810,6 +1826,7 @@ function Week({
   proposal,
   focusNow,
 }: {
+  projectId?: string;
   run: (action: Action, expected?: number) => void;
   busy: boolean;
   date: string;
@@ -1845,6 +1862,7 @@ function Week({
           </header>
           {queries[i].data ? (
             <Timeline
+              projectId={projectId}
               run={run}
               busy={busy}
               snapshot={queries[i].data!}

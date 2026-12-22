@@ -35,18 +35,19 @@ import {
 import { type Act, Dialog, Empty, Form } from "./components";
 export function ReportsPage({
   snapshot,
+  scope,
+  chooseProject,
   date,
   act,
   notify,
 }: {
   snapshot: Snapshot;
+  scope: string | null;
+  chooseProject: (id: string | null) => void;
   date: string;
   act: Act;
   notify: (message: string) => void;
 }) {
-  const [projectId, setProjectId] = useState("");
-  const scope =
-    snapshot.state.projects.find((p) => p.id === projectId)?.id ?? null;
   const report = useQuery({
     queryKey: ["report", date, scope, snapshot.state.meta.version],
     queryFn: async () =>
@@ -121,7 +122,7 @@ export function ReportsPage({
             Project
             <select
               value={scope ?? ""}
-              onChange={(event) => setProjectId(event.target.value)}
+              onChange={(event) => chooseProject(event.target.value || null)}
             >
               <option value="">All projects</option>
               {snapshot.state.projects.map((project) => (
@@ -256,14 +257,33 @@ export function ReportsPage({
 }
 export function ActivityPage({
   snapshot,
+  projectId,
   act,
   correct,
 }: {
   snapshot: Snapshot;
+  projectId?: string;
   correct: (segment: Segment) => void;
   act: Act;
 }) {
   const [incident, setIncident] = useState<Interruption | null>(null);
+  const segments = projectId
+    ? snapshot.state.segments.filter((s) => s.activity.project_id === projectId)
+    : snapshot.state.segments;
+  let interruptions = snapshot.state.interruptions;
+  if (projectId) {
+    const recordedIds = new Set(segments.map((s) => s.interruption_id));
+    const taskIds = new Set(
+      snapshot.state.tasks
+        .filter((t) => t.project_id === projectId)
+        .map((t) => t.id),
+    );
+    interruptions = interruptions.filter(
+      (i) =>
+        recordedIds.has(i.id) ||
+        (i.displaced_task_id && taskIds.has(i.displaced_task_id)),
+    );
+  }
   return (
     <div className="activity-grid">
       <section className="panel padded">
@@ -271,8 +291,8 @@ export function ActivityPage({
           <h2>Recorded work</h2>
           <History size={20} />
         </div>
-        {snapshot.state.segments.length ? (
-          [...snapshot.state.segments].reverse().map((s) => (
+        {segments.length ? (
+          [...segments].reverse().map((s) => (
             <button
               className="activity-row"
               key={s.id}
@@ -300,7 +320,11 @@ export function ActivityPage({
           ))
         ) : (
           <Empty
-            title="An honest record starts here"
+            title={
+              projectId
+                ? "No recorded work for this project"
+                : "An honest record starts here"
+            }
             text="Task work and the interruptions between it will appear as you track them."
           />
         )}
@@ -311,7 +335,7 @@ export function ActivityPage({
           Revise the reason, private requester or estimate without changing
           recorded time.
         </p>
-        {snapshot.state.interruptions.map((i) => (
+        {interruptions.map((i) => (
           <button
             className="history-link"
             key={i.id}
@@ -325,7 +349,7 @@ export function ActivityPage({
             </span>
           </button>
         ))}
-        <h2>Change history</h2>
+        <h2>{projectId ? "Workspace change history" : "Change history"}</h2>
         <p className="hint">
           Corrections preserve the earlier records. This history is locally
           auditable; it is not tamper-proof evidence.
