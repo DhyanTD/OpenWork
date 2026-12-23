@@ -1,0 +1,28 @@
+{
+  "name": "@open-work/backend",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "packageManager": "bun@1.5.0",
+  "scripts": {
+    "dev": "bun --watch src/index.ts",
+    "start": "bun src/index.ts",
+    "check": "tsc --noEmit",
+    "db:generate": "drizzle-kit generate",
+    "db:migrate": "bun src/migrate.ts",
+    "test:postgres": "sh tests/test-postgres.sh",
+    "verify": "bun run check && bun test"
+  },
+  "dependencies": {
+    "@elysia/openapi": "1.4.17",
+    "@workos-inc/node": "12.6.0",
+    "drizzle-orm": "0.45.4",
+    "elysia": "1.4.34",
+    "jose": "6.3.1"
+  },
+  "devDependencies": {
+    "@types/bun": "1.5.0",
+    "drizzle-kit": "0.31.11",
+    "typescript": "7.1.2"
+  }
+}
