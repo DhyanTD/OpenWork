@@ -6592,6 +6592,94 @@ test("move a started task to a future day from its menu or by dragging", async (
   );
 });
 
+test("re-estimate exhausted work when moving a task without changing recorded time", async ({
+  page,
+}, testInfo) => {
+  await page.emulateMedia({ colorScheme: "dark" });
+  const { next, get, execute, draft, project } = await boardFixture(
+    page,
+    "Payments",
+  );
+  const title = "Check payment callbacks";
+  await execute({
+    ...draft,
+    title,
+    estimate_seconds: 1,
+    planned_start: Date.now(),
+    auto_start: false,
+  });
+  const task = (await get()).state.tasks.find((t) => t.title === title)!;
+  await execute({
+    kind: "start",
+    activity: {
+      category: "focus",
+      task_id: task.id,
+      project_id: project.id,
+      title,
+      notes: "",
+    },
+  });
+  await expect
+    .poll(
+      async () =>
+        (await get()).forecast.forecasts.find((f) => f.task_id === task.id)
+          ?.remaining_seconds,
+    )
+    .toBe(0);
+  await execute({ kind: "stop" });
+  const before = (await get()).state;
+  await page.goto("/");
+  const board = page.getByRole("region", { name: "Tasks by day" });
+  const card = board.getByRole("button", {
+    name: `Open ${title} details`,
+    exact: true,
+  });
+  await card.click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Move to future day…" }).click();
+  const dialog = page.getByRole("dialog");
+  const minutes = dialog.getByLabel("Remaining work (min)");
+  const preview = dialog.getByRole("button", { name: "Preview move" });
+  await expect(minutes).toHaveJSProperty("required", true);
+  await expect(preview).toBeDisabled();
+  await dialog.screenshot({ path: testInfo.outputPath("reestimate.png") });
+  await dialog.getByRole("button", { name: "30m", exact: true }).click();
+  await expect(minutes).toHaveValue("30");
+  await preview.click();
+  await expect(dialog.getByText(/30m remaining/)).toBeVisible();
+  await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
+  const cancelled = (await get()).state;
+  expect(cancelled.tasks).toEqual(before.tasks);
+  expect(cancelled.meta.plan).toEqual(before.meta.plan);
+  expect(cancelled.segments).toEqual(before.segments);
+
+  await card.click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Reschedule…" }).click();
+  const schedule = dialog.getByRole("button", { name: "Preview schedule" });
+  await expect(schedule).toBeDisabled();
+  await taskDateTime(dialog, "Start").fill(`${next}T08:00`);
+  await dialog.getByRole("button", { name: "15m", exact: true }).click();
+  await schedule.click();
+  await expect(dialog.getByText(/08:00 .*15m remaining/)).toBeVisible();
+  await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
+
+  await card.dragTo(board.getByRole("heading", { name: "Tomorrow" }));
+  await expect(dialog.getByLabel("Move to", { exact: true })).toHaveValue(next);
+  await minutes.fill("25");
+  await preview.click();
+  await expect(dialog.getByText(/25m remaining/)).toBeVisible();
+  await dialog.getByRole("button", { name: "Apply", exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  const after = (await get()).state;
+  expect(after.segments).toEqual(before.segments);
+  expect(after.tasks.find((t) => t.id === task.id)?.estimate_seconds).toBe(
+    1500,
+  );
+  const booking = after.meta.plan.find(
+    (b) => b.task_id === task.id && b.start >= Date.parse(next + "T00:00:00Z"),
+  )!;
+  expect(booking.end - booking.start).toBe(1500000);
+});
+
 test("Later keeps unscheduled tasks folded until they are needed", async ({
   page,
 }, testInfo) => {

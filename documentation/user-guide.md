@@ -92,6 +92,8 @@ Drag an **Unscheduled** task onto either day to review its next available start.
 
 To move unfinished work, drag its card onto another day or right-click it and choose **Move to future day…**. Pick the date and choose **Preview move**. You can move yesterday’s task to **Today** even if its booking has ended. To choose an exact time, drag the card onto **Planned**.
 
+In **Move to future day** or **Schedule task**, use **Remaining work (min)** to revise how much time you still need. Choose **15m**, **30m** or **1h**, or type a number of minutes. Leave it blank to keep the current estimate. If you’ve used it up, enter a new amount before previewing. Applying the change keeps your recorded time intact.
+
 When a booking has started and you move the task to another day, the original day shows its start time and **Moved to** followed by the new date. Select that entry to open the task. Use the new card to drag it or resume its timer.
 
 To reverse a move, right-click the **Moved to** entry and choose **Undo move**. You can also focus the entry and press **Shift+F10**. This restores the task’s previous booking and keeps your recorded time. If its timer is running, pause it first. If the booking has changed or the previous slot is occupied, use **Reschedule…**.

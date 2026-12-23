@@ -31,6 +31,7 @@ import type {
   TimelineEdit,
 } from "./contracts";
 import { call, clock, duration, instant, localDate, localInput } from "./api";
+import { remainingWork, useRemainingWork } from "./RemainingWork";
 import { Dialog, Form, OutsideHoursNotice } from "./components";
 import { DateTimeField } from "./TimePicker";
 import {
@@ -99,7 +100,10 @@ export default function Timeline({
   }, [from, to, compact, focusNow]);
   const [editor, setEditor] = useState<Block | null>(null);
   const [earlierDate, setEarlierDate] = useState<number | null>(null);
-  const [liveSchedule, setLiveSchedule] = useState<Task | null>(null);
+  const [liveSchedule, setLiveSchedule] = useState<{
+    task: Task;
+    start?: number;
+  } | null>(null);
   const [breakEditor, setBreakEditor] = useState<PlannedBreak | null>(null);
   const [breakMenu, setBreakMenu] = useState<
     (ContextMenuAnchor & { id: string }) | null
@@ -366,6 +370,8 @@ export default function Timeline({
             start,
             end: start + block.end - block.start,
           });
+      } else if (remainingWork(item, snapshot) === 0) {
+        setLiveSchedule({ task: item, start });
       } else {
         const reply = await call({
           kind: "schedule_task",
@@ -844,7 +850,9 @@ export default function Timeline({
                       );
                     await preview(block);
                   }}
-                  schedule={item ? () => setLiveSchedule(item) : undefined}
+                  schedule={
+                    item ? () => setLiveSchedule({ task: item }) : undefined
+                  }
                   notify={notify}
                 />
               );
@@ -867,7 +875,8 @@ export default function Timeline({
       {liveSchedule && (
         <ScheduleTaskForm
           snapshot={snapshot}
-          task={liveSchedule}
+          task={liveSchedule.task}
+          initialStart={liveSchedule.start}
           date={localInput(from, state.meta.calendar.timezone).slice(0, 10)}
           close={() => setLiveSchedule(null)}
           propose={(preview) => {
@@ -936,12 +945,14 @@ export function ScheduleTaskForm({
   snapshot,
   task,
   date,
+  initialStart,
   close,
   propose,
 }: {
   snapshot: Snapshot;
   task: Task;
   date: string;
+  initialStart?: number;
   close: () => void;
   propose: (preview: Preview, date: string) => void;
 }) {
@@ -956,32 +967,36 @@ export function ScheduleTaskForm({
     calendar.timezone,
   );
   const [start, setStart] = useState(
-    existing && localInput(existing.start, calendar.timezone).startsWith(date)
-      ? localInput(existing.start, calendar.timezone)
-      : defaultStart < nextStart
-        ? nextStart
-        : defaultStart,
+    initialStart !== undefined
+      ? localInput(initialStart, calendar.timezone)
+      : existing &&
+          localInput(existing.start, calendar.timezone).startsWith(date)
+        ? localInput(existing.start, calendar.timezone)
+        : defaultStart < nextStart
+          ? nextStart
+          : defaultStart,
   );
-  const remaining =
-    snapshot.forecast.forecasts.find((f) => f.task_id === task.id)
-      ?.remaining_seconds ?? task.estimate_seconds;
+  const effort = useRemainingWork(task, snapshot);
   return (
     <Dialog title="Schedule task" close={close}>
       <Form
         label="Preview schedule"
+        disabled={effort.missing}
         submit={async () => {
           const reply = await call({
-            kind: "schedule_task",
-            task_id: task.id,
-            start: await instant(start),
+            kind: "preview_timeline",
+            edit: {
+              kind: "task_schedule",
+              task_id: task.id,
+              start: await instant(start),
+              exact: true,
+              remaining_seconds: effort.seconds,
+            },
           });
           if (reply.preview) propose(reply.preview, start.slice(0, 10));
         }}
       >
         <h3>{task.title}</h3>
-        <p>
-          Reserve {duration(remaining)} of remaining work from a specific start.
-        </p>
         <DateTimeField
           title={`Scheduled start · ${calendar.timezone}`}
           name="Start"
@@ -989,6 +1004,7 @@ export function ScheduleTaskForm({
           value={start}
           onChange={setStart}
         />
+        {effort.field}
       </Form>
     </Dialog>
   );
@@ -1351,6 +1367,8 @@ export function ScheduleReview({
               : taskSchedule.planned_start === null
                 ? "Move to Unscheduled"
                 : `Scheduled start ${shortTime(taskSchedule.planned_start)}`}
+            {scheduleEdit?.remaining_seconds != null &&
+              ` · ${duration(scheduleEdit.remaining_seconds)} remaining`}
           </p>
         )}
         {pauseOnMove && (

@@ -2702,6 +2702,12 @@ kbd {
 .move-day-shortcuts {
   margin-top: 8px;
 }
+.remaining-work {
+  align-items: flex-end;
+}
+.remaining-work .move-day-shortcuts {
+  margin: 0 0 4px;
+}
 .move-day-shortcuts button[aria-pressed="true"] {
   background: var(--accent-bg);
   border-color: var(--accent);

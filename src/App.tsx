@@ -71,6 +71,7 @@ import {
   type Command,
 } from "./desktop";
 import Timeline, { ScheduleReview, ScheduleTaskForm } from "./Timeline";
+import { remainingWork, useRemainingWork } from "./RemainingWork";
 import type { CorrectTime } from "./ActualBlock";
 import type { TimeRange } from "./timeline-gestures";
 import { ActivityPage, IntegrationsPage, ReportsPage } from "./pages";
@@ -116,7 +117,12 @@ type Modal =
   | { kind: "break"; preset: string }
   | { kind: "event"; event?: CalendarEvent }
   | { kind: "schedule"; task: Task; date?: string }
-  | { kind: "move-day"; task: Task; sourceDay?: string }
+  | {
+      kind: "move-day";
+      task: Task;
+      sourceDay?: string;
+      destinationDay?: string;
+    }
   | { kind: "resume-manually"; task: Task };
 function addDays(date: string, days: number): string {
   const day = new Date(`${date}T12:00:00Z`);
@@ -675,6 +681,14 @@ function WorkspaceApp({ profiles }: { profiles: ProfileList }) {
           task_id: task.id,
           later: destination === "later",
         });
+        return;
+      }
+      if (
+        typeof destination !== "string" &&
+        snapshot &&
+        remainingWork(task, snapshot) === 0
+      ) {
+        setModal({ kind: "move-day", task, destinationDay: destination.day });
         return;
       }
       propose(await previewBoardMove(task, destination));
@@ -1493,6 +1507,8 @@ function WorkspaceApp({ profiles }: { profiles: ProfileList }) {
       {modal?.kind === "move-day" && (
         <MoveDayForm
           task={modal.task}
+          snapshot={snapshot}
+          destinationDay={modal.destinationDay}
           today={localDate(snapshot.now, timezone)}
           sourceDay={
             modal.sourceDay ??
@@ -1733,13 +1749,18 @@ function WorkspaceApp({ profiles }: { profiles: ProfileList }) {
   );
 }
 
-async function previewBoardMove(task: Task, destination: BoardDestination) {
+async function previewBoardMove(
+  task: Task,
+  destination: BoardDestination,
+  remainingSeconds?: number,
+) {
   const { preview } = await call({
     kind: "preview_timeline",
     edit: {
       kind: "task_schedule",
       task_id: task.id,
       later: destination === "later" ? true : undefined,
+      remaining_seconds: remainingSeconds,
       move_to_day:
         typeof destination === "string" ? undefined : destination.day,
       start: null,
@@ -1751,25 +1772,35 @@ async function previewBoardMove(task: Task, destination: BoardDestination) {
 
 function MoveDayForm({
   task,
+  snapshot,
   today,
   sourceDay,
+  destinationDay,
   close,
   review,
 }: {
   task: Task;
+  snapshot: Snapshot;
   today: string;
   sourceDay?: string;
+  destinationDay?: string;
   close: () => void;
   review: (preview: Preview, day: string) => void;
 }) {
   const firstDay =
-    sourceDay && sourceDay < today ? today : addDays(sourceDay ?? today, 1);
-  const [day, setDay] = useState(firstDay);
+    destinationDay || (sourceDay && sourceDay < today)
+      ? today
+      : addDays(sourceDay ?? today, 1);
+  const [day, setDay] = useState(destinationDay ?? firstDay);
+  const effort = useRemainingWork(task, snapshot);
   return (
     <Dialog title="Move to future day" close={close}>
       <Form
         label="Preview move"
-        submit={async () => review(await previewBoardMove(task, { day }), day)}
+        disabled={effort.missing}
+        submit={async () =>
+          review(await previewBoardMove(task, { day }, effort.seconds), day)
+        }
       >
         <h3>{task.title}</h3>
         <label>
@@ -1803,9 +1834,12 @@ function MoveDayForm({
             },
           )}
         </div>
-        <p className="hint">
-          Remaining work moves to the first available slot.
-        </p>
+        {effort.field}
+        {!effort.required && (
+          <p className="hint">
+            Remaining work moves to the first available slot.
+          </p>
+        )}
       </Form>
     </Dialog>
   );
