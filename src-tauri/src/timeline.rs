@@ -172,6 +172,17 @@ pub(crate) fn undo_task_move(
 
     let task = state.tasks.iter_mut().find(|t| t.id == task_id).unwrap();
     task.planned_start = previous.planned_start;
+    // Undo the estimate made with the move, but keep any later re-estimate.
+    if task.estimate_at == moved.estimate_at
+        && task.estimate_seconds == moved.estimate_seconds
+        && task.low_seconds == moved.low_seconds
+        && task.high_seconds == moved.high_seconds
+    {
+        task.estimate_at = previous.estimate_at;
+        task.estimate_seconds = previous.estimate_seconds;
+        task.low_seconds = previous.low_seconds;
+        task.high_seconds = previous.high_seconds;
+    }
     if task.deadline == moved.deadline && task.warn_if_overdue == moved.warn_if_overdue {
         task.deadline = previous.deadline;
         task.warn_if_overdue = previous.warn_if_overdue;
@@ -300,11 +311,41 @@ pub(crate) fn moving_session<'a>(state: &'a Workspace, edit: &TimelineEdit) -> O
     })
 }
 
+// A new estimate is what is left at this instant. Earlier work stays recorded
+// and must not be deducted again. Shift the low/high scenarios by the same delta.
+fn revise_remaining(
+    task: &mut Task,
+    segments: &[std::sync::Arc<Segment>],
+    at: i64,
+    seconds: i64,
+) -> AppResult<()> {
+    if !(0..=31_536_000).contains(&seconds) {
+        return Err(AppError::new(
+            "validation",
+            "The change must leave a valid remaining effort estimate",
+        ));
+    }
+    let delta = seconds - planner::remaining(task, segments, at);
+    let adjusted = |old| {
+        let mut scenario = task.clone();
+        scenario.estimate_seconds = old;
+        (planner::remaining(&scenario, segments, at) + delta).max(0)
+    };
+    let low = task.low_seconds.map(adjusted);
+    let high = task.high_seconds.map(adjusted);
+    task.low_seconds = low.map(|value| value.min(seconds));
+    task.high_seconds = high.map(|value| value.max(seconds));
+    task.estimate_seconds = seconds;
+    task.estimate_at = at;
+    Ok(())
+}
+
 fn preview_task_schedule(state: &Workspace, at: i64, edit: &TimelineEdit) -> AppResult<Preview> {
     let TimelineEdit::TaskSchedule {
         task_id,
         start,
         move_to_day,
+        remaining_seconds,
         exact,
         extend_hours,
         later,
@@ -366,6 +407,15 @@ fn preview_task_schedule(state: &Workspace, at: i64, edit: &TimelineEdit) -> App
     if let Some(segment) = moving_session(state, edit) {
         actions::pause_task(&mut next, &segment.id, at)?;
     }
+    if let Some(seconds) = remaining_seconds {
+        if !booking || *seconds <= 0 {
+            return Err(AppError::new(
+                "validation",
+                "Choose a start and enter a positive remaining effort.",
+            ));
+        }
+        revise_remaining(&mut next.tasks[index], &next.segments, at, *seconds)?;
+    }
     next.meta.plan.retain_mut(|block| {
         if block.task_id == task_id {
             block.end = block.end.min(at);
@@ -390,14 +440,14 @@ fn preview_task_schedule(state: &Workspace, at: i64, edit: &TimelineEdit) -> App
     let mut outside_hours = None;
     let mut exact_outside = false;
     let reason = if let Some(start) = start {
-        let task = &state.tasks[index];
+        let task = &next.tasks[index];
         outside_hours = task_planning::outside_hours_option(
-            state,
+            &next,
             Some(task_id),
             &task.project_id,
             at,
             start,
-            planner::remaining_millis(task, &state.segments, at),
+            planner::remaining_millis(task, &next.segments, at),
         )?;
         // An explicit drop outside hours is reviewed at that time. A busy
         // start still fails the exact check below. Board suggestions stay opt-in.
@@ -637,6 +687,7 @@ pub fn schedule_task(state: &Workspace, at: i64, task_id: &str, start: i64) -> A
         at,
         &TimelineEdit::TaskSchedule {
             move_to_day: None,
+            remaining_seconds: None,
             later: None,
             extend_hours: None,
             task_id: task_id.into(),
@@ -789,35 +840,8 @@ pub fn preview(state: &Workspace, at: i64, edit: &TimelineEdit) -> AppResult<Pre
                     .sum();
                 let future_millis = kept_millis + (block.end - block.start.max(at)).max(0);
                 let next = (future_millis + 999) / 1000;
-                let left = planner::remaining(task, &state.segments, at);
-                let delta = next - left;
                 capacity.insert(block.task_id.clone(), future_millis);
-                if !(0..=31_536_000).contains(&next) {
-                    return Err(AppError::new(
-                        "validation",
-                        "The change must leave a valid remaining effort estimate",
-                    ));
-                }
-                for high in [false, true] {
-                    let old = if high {
-                        task.high_seconds
-                    } else {
-                        task.low_seconds
-                    };
-                    if let Some(old) = old {
-                        let mut scenario = task.clone();
-                        scenario.estimate_seconds = old;
-                        let value =
-                            (planner::remaining(&scenario, &state.segments, at) + delta).max(0);
-                        if high {
-                            task.high_seconds = Some(value.max(next));
-                        } else {
-                            task.low_seconds = Some(value.min(next));
-                        }
-                    }
-                }
-                task.estimate_seconds = next;
-                task.estimate_at = at;
+                revise_remaining(task, &state.segments, at, next)?;
                 task.version += 1;
                 task_changes.push(task.clone());
             }

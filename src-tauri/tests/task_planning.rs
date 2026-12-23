@@ -158,6 +158,7 @@ fn later_preserves_unscheduled_work_across_upgrade_restart_and_schedule_undo() {
     assert_eq!(store.state.impacts, before.impacts);
     let edit = TimelineEdit::TaskSchedule {
         move_to_day: None,
+        remaining_seconds: None,
         later: None,
         task_id: task.id.clone(),
         start: Some(at(11, 0)),
@@ -194,9 +195,14 @@ fn later_preserves_unscheduled_work_across_upgrade_restart_and_schedule_undo() {
 }
 
 fn move_day(task: &Task, day: &str) -> TimelineEdit {
+    move_with_estimate(task, day, None)
+}
+
+fn move_with_estimate(task: &Task, day: &str, remaining_seconds: Option<i64>) -> TimelineEdit {
     TimelineEdit::TaskSchedule {
         task_id: task.id.clone(),
         move_to_day: Some(day.into()),
+        remaining_seconds,
         start: None,
         later: None,
         exact: None,
@@ -257,6 +263,73 @@ fn undo_move(task: &Task) -> Action {
         task_id: task.id.clone(),
         source_day: "2026-11-16".into(),
     }
+}
+
+#[test]
+fn exhausted_task_can_be_reestimated_and_moved_together_then_undone() {
+    let (dir, mut store) = setup();
+    let task = create(&mut store, Some(at(10, 0)));
+    let tomorrow = at(9, 0) + 86_400_000;
+    let other = create(&mut store, Some(tomorrow));
+    apply(&mut store, start(&task), at(10, 0));
+    apply(&mut store, Action::Stop, at(10, 35));
+    let before = store.state.clone();
+    let day = "2026-11-17";
+    for amount in [None, Some(0), Some(-60), Some(31_536_001)] {
+        let edit = move_with_estimate(&task, day, amount);
+        assert!(timeline::preview(&store.state, at(11, 0), &edit).is_err());
+    }
+    let edit = move_with_estimate(&task, day, Some(25 * 60));
+    let preview = timeline::preview(&store.state, at(11, 0), &edit).unwrap();
+    assert_eq!(store.state, before);
+    assert_eq!(preview.task_changes[0].estimate_seconds, 25 * 60);
+    let block = preview.blocks.last().unwrap();
+    assert_eq!(block.start, tomorrow + 30 * 60_000);
+    assert_eq!(block.end - block.start, 25 * 60_000);
+    apply(&mut store, confirm_move(preview), at(11, 1));
+    drop(store);
+
+    let mut store = Store::open(dir.path()).unwrap();
+    let saved = &store.state.tasks[0];
+    assert_eq!(saved.original_seconds, task.original_seconds);
+    assert_eq!(saved.deadline, task.deadline);
+    assert_eq!(
+        planner::remaining(saved, &store.state.segments, at(11, 2)),
+        25 * 60
+    );
+    assert_eq!(store.state.tasks[1], other);
+    assert_eq!(
+        store.state.meta.baseline_blocks,
+        before.meta.baseline_blocks
+    );
+    assert_eq!(store.state.segments, before.segments);
+    apply(&mut store, undo_move(&task), at(11, 3));
+    assert_eq!(store.state.tasks[0].estimate_at, task.estimate_at);
+    assert_eq!(store.state.tasks[0].estimate_seconds, task.estimate_seconds);
+    assert_eq!(store.state.meta.plan, before.meta.plan);
+    assert_eq!(store.state.segments, before.segments);
+}
+
+#[test]
+fn explicit_remaining_effort_starts_when_the_live_move_is_confirmed() {
+    let (_dir, mut store) = setup();
+    let task = create(&mut store, Some(at(10, 0)));
+    apply(&mut store, start(&task), at(10, 0));
+    let edit = move_with_estimate(&task, "2026-11-17", Some(45 * 60));
+    let preview = timeline::preview(&store.state, at(10, 10), &edit).unwrap();
+    assert!(actions::active(&store.state).is_some());
+    apply(&mut store, confirm_move(preview), at(10, 12));
+    let moved = &store.state.tasks[0];
+    assert_eq!(moved.estimate_at, at(10, 12));
+    assert_eq!(store.state.segments[0].end, Some(at(10, 12)));
+    let block = store.state.meta.plan.last().unwrap();
+    assert_eq!(block.end - block.start, 45 * 60_000);
+    apply(&mut store, start(&task), at(10, 20));
+    apply(&mut store, Action::Stop, at(10, 25));
+    assert_eq!(
+        planner::remaining(&store.state.tasks[0], &store.state.segments, at(10, 25)),
+        40 * 60
+    );
 }
 
 #[test]
@@ -382,6 +455,7 @@ fn unscheduling_preserves_elapsed_reservations_and_recorded_work() {
     let other = create(&mut store, Some(at(12, 0)));
     let edit = TimelineEdit::TaskSchedule {
         move_to_day: None,
+        remaining_seconds: None,
         later: None,
         task_id: task.id.clone(),
         start: None,
@@ -811,6 +885,7 @@ fn reviewed_extra_hours_use_the_project_calendar_and_keep_fixed_time_and_history
     let before = store.state.clone();
     let edit = |extend_hours| TimelineEdit::TaskSchedule {
         move_to_day: None,
+        remaining_seconds: None,
         later: None,
         task_id: task.id.clone(),
         start: Some(at(19, 15)),
@@ -900,6 +975,7 @@ fn regular_board_slot_survives_an_expired_overtime_alternative() {
         at(20, 0),
         &TimelineEdit::TaskSchedule {
             move_to_day: None,
+            remaining_seconds: None,
             later: None,
             task_id: task.id,
             start: Some(at(20, 1)),
